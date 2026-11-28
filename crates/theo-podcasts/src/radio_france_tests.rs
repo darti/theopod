@@ -285,3 +285,26 @@ fn enclosure_length_parses_zero_and_absent_as_unknown() {
         assert_eq!(sizes, [expected], "length attribute {length:?}");
     }
 }
+
+#[test]
+fn init_in_place_parses_like_new_on_poisoned_memory() {
+    // Regression (t-205): the in-place parser must not depend on what the memory held.
+    let mut memory = std::boxed::Box::new(core::mem::MaybeUninit::<RadioFranceFeed>::uninit());
+    // SAFETY: the allocation is valid for one parser; bytes are poison, not a value.
+    unsafe {
+        memory
+            .as_mut_ptr()
+            .cast::<u8>()
+            .write_bytes(0xAA, size_of::<RadioFranceFeed>())
+    };
+    let parser = RadioFranceFeed::init_in_place(&mut memory);
+    let body = b"<rss><channel><item><guid>g</guid><title>T</title><enclosure url=\"https://media.radiofrance-podcast.net/a.mp3\" length=\"4\"/></item></channel></rss>";
+    let mut items = Vec::new();
+    for &byte in body {
+        if let Some(item) = parser.push(byte).unwrap() {
+            items.push((item.guid.as_str().into(), item.title.as_str().into()));
+        }
+    }
+    assert_eq!(parser.finish().unwrap(), None);
+    assert_eq!(items, parse(body).unwrap().0);
+}

@@ -483,3 +483,30 @@ fn restarted_session_syncs_like_a_new_one() {
     assert_eq!(saved.pages, 1);
     assert_eq!(saved.generation, prior.generation + 1);
 }
+
+#[test]
+fn init_idle_matches_idle_on_poisoned_memory() {
+    // Regression (t-205): the in-place idle session is the same value as `idle()`.
+    let mut memory = std::boxed::Box::new(core::mem::MaybeUninit::<SyncSession>::uninit());
+    // SAFETY: the allocation is valid for one session; bytes are poison, not a value.
+    unsafe {
+        memory
+            .as_mut_ptr()
+            .cast::<u8>()
+            .write_bytes(0xAA, size_of::<SyncSession>())
+    };
+    let built = SyncSession::init_idle(&mut memory);
+    let idle = SyncSession::idle();
+    assert_eq!(built.id, idle.id);
+    assert_eq!(built.url, idle.url);
+    assert_eq!(built.checkpoint, idle.checkpoint);
+    assert_eq!(built.prior, idle.prior);
+    assert!(built.phase == Phase::Failed);
+    assert_eq!((built.page, built.unchanged), (0, false));
+    assert_eq!(built.progress, idle.progress);
+    assert_eq!(built.seen.inserted(), 0);
+    assert!(built.cursor.is_none());
+    assert!(!built.parser.finish().is_ok());
+    // It restarts like any idle session.
+    built.restart(ID, ROOT, None).unwrap();
+}

@@ -5,6 +5,7 @@
 //! There are no false negatives, so a listed episode's tombstone is never
 //! deleted.
 use crate::catalogue::IdentityKey;
+use core::{mem::MaybeUninit, ptr::addr_of_mut};
 
 /// Filter size in bits (8 KiB).
 const SEEN_BITS: usize = 1 << 16;
@@ -29,6 +30,19 @@ impl Seen {
             bits: [0; SEEN_BITS / 64],
             salt: 0,
             inserted: 0,
+        }
+    }
+    /// Build an empty filter in `out` without a stack temporary: `new()` is
+    /// an 8 KiB value (t-205).
+    pub(crate) fn init_in_place(out: &mut MaybeUninit<Self>) -> &mut Self {
+        let this = out.as_mut_ptr();
+        // SAFETY: `this` is valid, aligned and writable; every field is
+        // written before the reference is formed, `u64` zero is valid.
+        unsafe {
+            addr_of_mut!((*this).bits).write_bytes(0, 1);
+            addr_of_mut!((*this).salt).write(0);
+            addr_of_mut!((*this).inserted).write(0);
+            &mut *this
         }
     }
     /// Forget every identity and salt the positions with `salt`.

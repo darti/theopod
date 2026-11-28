@@ -1345,3 +1345,46 @@ fn play_stop_whose_save_fails_still_releases_the_lease() {
         assert!(owner.playing.is_none());
     });
 }
+
+#[test]
+fn new_in_builds_a_working_runtime_in_the_allocation() {
+    // Regression (t-205): the runtime built in place behaves like `Runtime::new`.
+    block_on(async {
+        let image = Image::new();
+        let media = HostMedia::new(root_for(&image));
+        let mut owner =
+            Runtime::new_in(image.create(), media, allocator_api2::alloc::Global).unwrap();
+        let mut scratch = [0; MAX_RECORD_BYTES];
+        let Reply::Followed(id) = owner
+            .handle(Command::Follow(FEED.try_into().unwrap()), &mut scratch)
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(id, SubscriptionId(1));
+        owner
+            .handle(
+                Command::SyncStart(id, FEED.try_into().unwrap()),
+                &mut scratch,
+            )
+            .await
+            .unwrap();
+        owner
+            .handle(
+                Command::SyncHeaders {
+                    status: 200,
+                    etag: Default::default(),
+                    modified: Default::default(),
+                },
+                &mut scratch,
+            )
+            .await
+            .unwrap();
+        sync_all(&mut owner, b"<rss><channel></channel></rss>", &mut scratch).await;
+        assert!(matches!(
+            end_sync(&mut owner, &mut scratch).await,
+            Reply::Synced(_)
+        ));
+    });
+}

@@ -97,6 +97,34 @@ impl SyncSession {
             cursor: None,
         }
     }
+    /// Build [`Self::idle`] in `out` without the 28 KB stack temporary
+    /// (t-205).
+    pub(crate) fn init_idle(out: &mut core::mem::MaybeUninit<Self>) -> &mut Self {
+        use core::ptr::addr_of_mut;
+        let this = out.as_mut_ptr();
+        // SAFETY: `this` is valid, aligned and writable; each field is
+        // written exactly once before the reference is formed. The large
+        // members are initialised in place by their own constructors.
+        unsafe {
+            addr_of_mut!((*this).id).write(SubscriptionId(0));
+            addr_of_mut!((*this).url).write(String::new());
+            let checkpoint = addr_of_mut!((*this).checkpoint);
+            addr_of_mut!((*checkpoint).feed).write(String::new());
+            addr_of_mut!((*checkpoint).etag).write(String::new());
+            addr_of_mut!((*checkpoint).last_modified).write(String::new());
+            addr_of_mut!((*checkpoint).pages).write(0);
+            addr_of_mut!((*checkpoint).generation).write(0);
+            addr_of_mut!((*this).prior).write(None);
+            RadioFranceFeed::init_in_place(&mut *addr_of_mut!((*this).parser).cast());
+            addr_of_mut!((*this).phase).write(Phase::Failed);
+            addr_of_mut!((*this).page).write(0);
+            addr_of_mut!((*this).progress).write(Progress::default());
+            addr_of_mut!((*this).unchanged).write(false);
+            Seen::init_in_place(&mut *addr_of_mut!((*this).seen).cast());
+            addr_of_mut!((*this).cursor).write(None);
+            &mut *this
+        }
+    }
     /// Starts a sync in place, as [`Self::new`] would; on error `self` is
     /// unchanged. Building a new session is a 28 KB stack temporary, which
     /// core1's SD owner cannot afford (t-133).

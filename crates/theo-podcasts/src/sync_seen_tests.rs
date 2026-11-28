@@ -63,3 +63,23 @@ fn seen_kind_is_part_of_the_identity() {
     seen.insert(&(1, hash));
     assert!(!seen.contains(&(2, hash)));
 }
+
+#[test]
+fn init_in_place_builds_an_empty_filter() {
+    // Regression (t-205): the in-place constructor must not depend on what the memory held.
+    let mut memory = std::boxed::Box::new(MaybeUninit::<Seen>::uninit());
+    // SAFETY: the allocation is valid for one `Seen`; bytes are poison, not a value.
+    unsafe {
+        memory
+            .as_mut_ptr()
+            .cast::<u8>()
+            .write_bytes(0xAA, size_of::<Seen>())
+    };
+    let seen = Seen::init_in_place(&mut memory);
+    assert_eq!(seen.inserted(), 0);
+    assert!(!seen.contains(&key(1)));
+    seen.reset(7);
+    seen.insert(&key(1));
+    assert!(seen.contains(&key(1)));
+    assert_eq!(seen.inserted(), 1);
+}

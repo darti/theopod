@@ -79,6 +79,47 @@ impl RadioFranceFeed {
     pub fn new() -> Self {
         Self::default()
     }
+    /// Build the state of [`Self::new`] in `out`, field by field, without a
+    /// 16 KB stack temporary (t-205).
+    pub fn init_in_place(out: &mut core::mem::MaybeUninit<Self>) -> &mut Self {
+        use core::ptr::addr_of_mut;
+        let this = out.as_mut_ptr();
+        // SAFETY: `this` is valid, aligned and writable; each field is
+        // written exactly once (`ptr::write`, nothing dropped) and the
+        // reference is formed after the last write. A field added to the
+        // struct must be added here (`init_in_place_matches_new` guards
+        // the observable state).
+        unsafe {
+            let item = addr_of_mut!((*this).item);
+            addr_of_mut!((*item).guid).write(String::new());
+            addr_of_mut!((*item).title).write(String::new());
+            addr_of_mut!((*item).enclosure).write(String::new());
+            addr_of_mut!((*item).description).write(String::new());
+            addr_of_mut!((*item).published).write(None);
+            addr_of_mut!((*item).enclosure_bytes).write(None);
+            addr_of_mut!((*item).duration_seconds).write(None);
+            addr_of_mut!((*this).stack).write(Vec::new());
+            addr_of_mut!((*this).token).write(Vec::new());
+            addr_of_mut!((*this).text).write(Vec::new());
+            addr_of_mut!((*this).entity).write(Vec::new());
+            addr_of_mut!((*this).in_entity).write(false);
+            addr_of_mut!((*this).overflow).write(false);
+            addr_of_mut!((*this).mode).write(Mode::Text);
+            addr_of_mut!((*this).quote).write(0);
+            addr_of_mut!((*this).tail).write(0);
+            addr_of_mut!((*this).root).write(false);
+            addr_of_mut!((*this).channel).write(false);
+            addr_of_mut!((*this).done).write(false);
+            addr_of_mut!((*this).failed).write(false);
+            addr_of_mut!((*this).next).write(String::new());
+            addr_of_mut!((*this).utf8).write(Vec::new());
+            addr_of_mut!((*this).utf8_left).write(0);
+            addr_of_mut!((*this).text_brackets).write(0);
+            addr_of_mut!((*this).bytes_seen).write(0);
+            addr_of_mut!((*this).namespaces).write(Vec::new());
+            &mut *this
+        }
+    }
     /// Returns to the state of [`Self::new`] in place.
     ///
     /// `self = Self::new()` builds a 16 KB temporary on the caller's stack,

@@ -201,6 +201,37 @@ impl<M: MediaStore> Runtime<M> {
             enabled: true,
         }
     }
+    /// [`Self::new`] built directly in a fresh allocation from `allocator`:
+    /// the runtime (tens of KB) never exists as a by-value temporary, so it
+    /// cannot overflow core1's stack whatever the optimiser does (t-205).
+    pub fn new_in<A: allocator_api2::alloc::Allocator>(
+        catalogue: Catalogue,
+        media: M,
+        allocator: A,
+    ) -> Result<allocator_api2::boxed::Box<Self, A>, allocator_api2::alloc::AllocError> {
+        use core::ptr::addr_of_mut;
+        let mut memory = allocator_api2::boxed::Box::<Self, A>::try_new_uninit_in(allocator)?;
+        let this = memory.as_mut_ptr();
+        // SAFETY: `this` is valid, aligned and writable; each field is
+        // written exactly once (the moved-in `catalogue` and `media` are
+        // small handles) before `assume_init`. The sync session is built
+        // in place by `SyncSession::init_idle`.
+        unsafe {
+            addr_of_mut!((*this).catalogue).write(catalogue);
+            addr_of_mut!((*this).media).write(media);
+            addr_of_mut!((*this).recovery).write(Recovery::new());
+            addr_of_mut!((*this).reclaim).write(Reclaim::new());
+            let sync = addr_of_mut!((*this).sync);
+            SyncSession::init_idle(&mut *addr_of_mut!((*sync).session).cast());
+            addr_of_mut!((*sync).active).write(false);
+            addr_of_mut!((*this).download).write(None);
+            addr_of_mut!((*this).resume).write(Resume::new());
+            addr_of_mut!((*this).playing).write(None);
+            addr_of_mut!((*this).chunks).write(None);
+            addr_of_mut!((*this).enabled).write(true);
+            Ok(memory.assume_init())
+        }
+    }
     /// Set where `Reply::Audio` chunks are allocated (PSRAM on the board).
     /// Without it `ReadAudio` is rejected.
     pub fn set_chunk_allocator(&mut self, allocator: ChunkAllocator) {

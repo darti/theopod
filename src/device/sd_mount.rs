@@ -6,7 +6,6 @@ use super::provision;
 use super::{Psram, card_io::CardIo, is_disabled};
 use alloc::rc::Rc;
 use allocator_api2::alloc::AllocError;
-use allocator_api2::boxed::Box;
 use embassy_time::Instant;
 use littlefs_rust::{Error, Filesystem};
 use theo_podcasts::{
@@ -236,9 +235,10 @@ fn open_catalogue(db: RegionIo<CardIo>, layout: CardLayout) -> Option<Catalogue>
 /// owner's frame. Whether the runtime was installed.
 #[inline(never)]
 fn install(slot: &mut Option<Psram<PodcastOwner>>, catalogue: Catalogue, units: UnitStore) -> bool {
-    match Box::try_new_uninit_in(&esp_alloc::ExternalMemory) {
-        Ok(memory) => {
-            let mut runtime = Box::write(memory, Runtime::new(catalogue, units));
+    // Built field by field in its PSRAM allocation: no by-value `Runtime`
+    // crosses core1's stack, whatever the optimiser does (t-205).
+    match Runtime::new_in(catalogue, units, &esp_alloc::ExternalMemory) {
+        Ok(mut runtime) => {
             // `ReadAudio` replies are allocated in PSRAM (t-199).
             runtime.set_chunk_allocator(&esp_alloc::ExternalMemory);
             *slot = Some(runtime);

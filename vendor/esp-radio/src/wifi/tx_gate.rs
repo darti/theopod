@@ -109,6 +109,8 @@ pub(crate) struct HealLog {
     window_start: AtomicU32,
     /// Heals not yet reported.
     pending: AtomicU32,
+    /// Every heal since boot, wrapping (t-182).
+    total: AtomicU32,
 }
 
 impl HealLog {
@@ -117,12 +119,14 @@ impl HealLog {
         Self {
             window_start: AtomicU32::new(NOT_HELD),
             pending: AtomicU32::new(0),
+            total: AtomicU32::new(0),
         }
     }
 
     /// Records a heal at `now_ms` (wrapping). Returns the number of heals to
     /// report now, or `None` while the current window is still open.
     pub(crate) fn record(&self, now_ms: u32) -> Option<u32> {
+        self.total.fetch_add(1, Ordering::Relaxed);
         self.pending.fetch_add(1, Ordering::SeqCst);
         let start = self.window_start.load(Ordering::SeqCst);
         if start != NOT_HELD && now_ms.wrapping_sub(start) < REPORT_MS {
@@ -134,6 +138,12 @@ impl HealLog {
             .compare_exchange(start, now_ms.max(1), Ordering::SeqCst, Ordering::SeqCst)
             .ok()?;
         Some(self.pending.swap(0, Ordering::SeqCst))
+    }
+
+    /// Every heal recorded since boot, wrapping. The warning is compiled
+    /// out without esp-radio's `log-04`, so the firmware reports this (t-182).
+    pub(crate) fn total(&self) -> u32 {
+        self.total.load(Ordering::Relaxed)
     }
 
     /// Heals counted but not yet reported.

@@ -56,7 +56,7 @@ license.workspace = true
 
 [dependencies]
 nanomp3-core = { version = "0.2", default-features = false, optional = true }
-esp-radio = { version = "=1.0.0-beta.1", features = ["esp32s3", "wifi", "esp-alloc", "unstable", "log-04"] }
+esp-radio = { version = "=1.0.0-beta.1", features = ["esp32s3", "wifi", "esp-alloc", "unstable"] }
 embassy-net = { version = "0.9", features = ["tcp", "dhcpv4", "dns", "medium-ethernet"] }
 reqwless = { version = "0.14", default-features = false, features = [] }
 embedded-tls = { git = "https://github.com/embassy-rs/embedded-tls", rev = "6487c62bb084c33361822022e21836ddfd48388f", default-features = false, features = ["webpki", "p256", "p384", "ed25519", "rsa"] }

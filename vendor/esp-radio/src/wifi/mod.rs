@@ -1287,6 +1287,14 @@ unsafe extern "C" fn recv_cb_ap(
 static WIFI_TX_GATE: tx_gate::TxGate = tx_gate::TxGate::new();
 static WIFI_HEAL_LOG: tx_gate::HealLog = tx_gate::HealLog::new();
 
+/// Theo patch (t-182): TX in-flight count heals since boot, wrapping.
+///
+/// The heal warning needs the `log-04` feature, which the firmware leaves
+/// off, so it reports this count itself.
+pub fn tx_heals() -> u32 {
+    WIFI_HEAL_LOG.total()
+}
+
 fn decrement_inflight_counter() {
     WIFI_TX_GATE.done();
 }

@@ -181,3 +181,16 @@ fn heal_log_first_heal_at_time_zero_opens_a_window() {
     assert_eq!(log.record(0), Some(1));
     assert_eq!(log.record(10), None);
 }
+
+// Regression (t-182): without esp-radio's `log-04` the heal warning is
+// compiled out, so the firmware reads a running total instead.
+#[test]
+fn heal_log_total_counts_reported_and_pending_heals() {
+    let log = HealLog::new();
+    assert_eq!(log.total(), 0);
+    assert_eq!(log.record(1_000), Some(1));
+    assert_eq!(log.record(1_001), None);
+    assert_eq!(log.total(), 2);
+    assert_eq!(log.record(1_000 + REPORT_MS), Some(2));
+    assert_eq!(log.total(), 3);
+}

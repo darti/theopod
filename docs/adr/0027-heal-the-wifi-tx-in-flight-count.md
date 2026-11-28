@@ -39,8 +39,17 @@ recover, but would also cut every download in progress.
   Heals after the last line stay counted until the next heal reports them.
 - The gate is unit-tested on the host by `just test` (`rustc --test`; the
   crate itself only builds for the ESP target).
-- esp-radio's `log-04` feature is enabled so that the heal warning, and
-  the driver's other warnings, reach the firmware log.
+- esp-radio's `log-04` feature was enabled so that the heal warning, and
+  the driver's other warnings, reached the firmware log. Superseded
+  (t-182, 2026-11-28): `log-04` on esp-radio pulls in esp-hal's, which
+  cost about 17 % of download throughput on the board (A/B runs with
+  alternating images, 3 to 4 episodes of 52 MiB each: 462 and 480 KB/s
+  with it, 567 and 554 KB/s without; esp-hal's `log-04` alone: 480 KB/s).
+  It also cost about 46 KB of flash and 6.3 KB of internal RAM. It is
+  off; the patch exposes the heal count (`esp_radio::wifi::tx_heals()`),
+  which `src/device/network.rs` logs once per job when it changed and
+  adds to every link-state log. The driver's other warnings and
+  esp-hal's log lines (PSRAM details at boot) are no longer printed.
 - `src/device/network.rs` logs connect and DHCP failures with the
   controller state (connected, RSSI, link, DHCP, free internal heap),
   watches for disconnects during a job, and adds that state to retry and

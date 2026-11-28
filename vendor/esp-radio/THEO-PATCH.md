@@ -10,8 +10,9 @@ Decision record: ADR-0027 (task t-172, 2026-11-15).
   listed below. `.cargo_vcs_info.json` and `.cargo-ok` are dropped. The
   crate is licensed MIT OR Apache-2.0, like this repository, whose
   `LICENSE-*` files apply.
-- As a path dependency, the copy makes the root `Cargo.lock` list every
-  chip's optional `esp-wifi-sys-*` crate. Only the ESP32-S3 one is built.
+- As a path dependency with `log-04` enabled, the copy made the root
+  `Cargo.lock` list every chip's optional `esp-wifi-sys-*` crate; with
+  `log-04` off (t-182) only the ESP32-S3 one is listed and built.
 
 ## Defect
 
@@ -48,6 +49,9 @@ has the same code.
   through `rustc --test` (the crate itself does not build on the host).
 - `src/wifi/mod.rs`: `WIFI_TX_INFLIGHT` is replaced by the gate, and
   `can_send()` asks it and logs a rate-limited warning when it heals.
+  The warning only exists with the `log-04` feature, which the firmware
+  leaves off (t-182), so `HealLog` also keeps a running total, exposed as
+  `esp_radio::wifi::tx_heals()`; the firmware logs it after each job.
 
 ## Drift check
 

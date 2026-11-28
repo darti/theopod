@@ -263,13 +263,14 @@ impl core::fmt::Display for LinkState<'_, '_> {
         let Self(controller, stack) = self;
         write!(
             f,
-            "at {} ms: station connected {}, rssi {:?}, link up {}, config up {}, internal heap free {} B",
+            "at {} ms: station connected {}, rssi {:?}, link up {}, config up {}, internal heap free {} B, TX heals {}",
             Instant::now().as_millis(),
             controller.is_connected(),
             controller.rssi(),
             stack.is_link_up(),
             stack.is_config_up(),
             internal_free(),
+            esp_radio::wifi::tx_heals(),
         )
     }
 }
@@ -282,6 +283,7 @@ async fn work(
     let mut failure = 0usize;
     let mut next_sync = Instant::now();
     let mut download_after = None;
+    let mut reported_heals = esp_radio::wifi::tx_heals();
     loop {
         if STOP.load(Ordering::Acquire) {
             STATUS.store(9, Ordering::Release);
@@ -380,6 +382,16 @@ async fn work(
             Either::First(result) => result,
             Either::Second(never) => match never {},
         };
+        // The driver's own heal warning needs esp-radio's `log-04`, left off
+        // for throughput (t-182): report heals once per job instead.
+        let heals = esp_radio::wifi::tx_heals();
+        if heals != reported_heals {
+            log::warn!(
+                "wifi: {} TX in-flight heal(s) during the last job (ADR-0027)",
+                heals.wrapping_sub(reported_heals)
+            );
+            reported_heals = heals;
+        }
         match result {
             Ok(true) => {
                 failure = 0;

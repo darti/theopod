@@ -162,7 +162,7 @@ fn resumed_unit_media_continues_its_unsynced_tail() {
     // Regression (t-156): the raw-unit store keeps the temp, its extents and its RAM tail sector.
     use crate::{media_test_support::Disk, unit_media::UnitMedia};
     use allocator_api2::alloc::Global;
-    use theo_storage::{card_layout::UNIT_SECTORS, littlefs::SectorIo};
+    use theo_storage::{card_layout::UNIT_SECTORS, sector::SectorIo};
     block_on(async {
         let image = Image::new();
         let mut cat = image.create();

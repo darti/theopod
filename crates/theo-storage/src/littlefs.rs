@@ -3,8 +3,7 @@
 use littlefs_rust::{Config, Error, Filesystem, OpenFlags, SeekFrom, Storage};
 
 use crate::LogBuffer;
-// Compatibility re-export, kept only for `src/device/sd_worker.rs` (owned by t-103); remove once it imports from `sector`.
-pub use crate::sector::{SECTOR_SIZE, SectorIo, whole_sectors};
+use crate::sector::{SECTOR_SIZE, SectorIo};
 use allocator_api2::{
     alloc::{Allocator, Global},
     vec::Vec,

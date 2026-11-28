@@ -31,7 +31,8 @@ use theo_podcasts::{
 };
 use theo_storage::{
     LogBuffer,
-    littlefs::{self, Geometry, LogTail, RequestGuard, SectorIo, SectorStorage},
+    littlefs::{self, Geometry, LogTail, RequestGuard, SectorStorage},
+    sector::SectorIo,
 };
 use theo_storage::{
     card_layout::{CardLayout, LayoutError},

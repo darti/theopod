@@ -292,9 +292,14 @@ unit; `nanomp3-core` still pinned at opt-level 1), same harness and clips:
   within 5 % of Helix MP3, at the same opt-level 1 (cross-crate inlining of
   `minimp3` helpers is the likely cause; not profiled).
 - Helix AAC with internal state measured 27.7 MHz in this run against 22.2
-  before; the PSRAM run agrees with before (21.6 vs 21.7). One run only:
-  treat ±25 % between runs of the internal-state AAC case as noise until
-  repeated.
+  before; the PSRAM run agrees with before (21.6 vs 21.7). Repeated on
+  2026-11-28 (t-171, main e01fe1a, two complete runs; a third lost its log
+  start to the monitor): Helix AAC 20.24 / 20.24 MHz with internal state
+  and 20.38 / 20.37 MHz in PSRAM, opencore-aacdec 22.08 / 22.08 MHz in
+  PSRAM (its 108 KB state does not fit internal RAM), Helix MP3 32.5 and
+  `nanomp3-core` 33.8 MHz either way. Runs agree within 0.1 % and internal
+  and PSRAM state within 1 %: the 27.7 MHz was a one-off, not a
+  regression of the internal-state case.
 - Both RPSL/RCSL decoders now have a licence-clean equivalent at the same
   CPU cost: opencore-aacdec (Apache-2.0; unmaintained, dropped from AOSP in 2012, fuzzed
   and patched since, ADR-0028; inputs to treat as untrusted) and `nanomp3-core` (MIT/Apache, pure

@@ -74,7 +74,7 @@ use esp_hal::{
 use static_cell::StaticCell;
 
 #[cfg(not(feature = "audio-bench"))]
-pub use self::audio_out::spawn_control as spawn_audio;
+pub use self::audio_out::{set_volume, spawn_control as spawn_audio};
 pub use self::expander::{Expander, Touch};
 #[expect(
     unused_imports,

@@ -106,7 +106,7 @@ pub async fn run(hw: ToneHw) {
         }
     };
     if let Err(error) = async {
-        codec.init().await?;
+        codec.init(super::es8311::DEFAULT_VOLUME).await?;
         codec.unmute().await
     }
     .await

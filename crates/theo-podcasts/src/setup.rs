@@ -9,6 +9,9 @@ pub enum SetupCommand {
     /// `PLAY` (the first downloaded episode) or `PLAY <id>`.
     Play(Option<EpisodeId>),
     Stop,
+    /// `VOL <0-100>`: playback volume in percent, 0.5 dB per step up to
+    /// 0 dB at 100 (t-204).
+    Volume(u8),
     Sync,
     Retry,
     Status,
@@ -40,6 +43,12 @@ pub fn parse(line: &str) -> Result<SetupCommand, InvalidSetup> {
             return Err(InvalidSetup);
         }
         SetupCommand::Play(Some(EpisodeId(id)))
+    } else if let Some(percent) = line.strip_prefix("VOL ") {
+        let percent = percent.parse().map_err(|_| InvalidSetup)?;
+        if percent > 100 {
+            return Err(InvalidSetup);
+        }
+        SetupCommand::Volume(percent)
     } else {
         match line {
             "PLAY" => SetupCommand::Play(None),

@@ -73,9 +73,17 @@ async fn setup(usb: USB_DEVICE<'static>) {
                         crate::device::player::request(crate::device::player::Request::Stop);
                         Ok(())
                     }
+                    #[cfg(not(feature = "audio-bench"))]
+                    Ok(SetupCommand::Volume(percent)) => {
+                        crate::device::set_volume(percent);
+                        log::info!("podcasts: volume {percent} %");
+                        Ok(())
+                    }
                     // The bench owns the speaker (t-164).
                     #[cfg(feature = "audio-bench")]
-                    Ok(SetupCommand::Play(_) | SetupCommand::Stop) => Err(()),
+                    Ok(SetupCommand::Play(_) | SetupCommand::Stop | SetupCommand::Volume(_)) => {
+                        Err(())
+                    }
                     Err(_) => Err(()),
                 };
                 if result.is_err() {

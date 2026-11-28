@@ -12,6 +12,28 @@ use super::I2cDevice;
 /// The codec's I2C address.
 pub const ADDRESS: u8 = 0x18;
 
+/// Volume in percent at boot: −19.5 dB, the level before `VOL` (t-204).
+pub const DEFAULT_VOLUME: u8 = 61;
+
+/// DAC volume register (0x32) for `percent`: 0.5 dB per percent from
+/// −49.5 dB at 1 % to 0 dB at 100 %, which no podcast clips; 0 is the
+/// register's floor (−95.5 dB, near silent; the DAC mute bit stays clear).
+pub const fn volume_register(percent: u8) -> u8 {
+    match percent {
+        0 => 0x00,
+        1..=100 => 0x5b + percent,
+        _ => 0xbf,
+    }
+}
+
+const _: () = assert!(
+    volume_register(0) == 0x00
+        && volume_register(1) == 0xbf - 99
+        && volume_register(DEFAULT_VOLUME) == 0x98
+        && volume_register(100) == 0xbf
+        && volume_register(u8::MAX) == 0xbf
+);
+
 /// The ES8311 on one shared-bus handle.
 pub struct Es8311(I2cDevice);
 
@@ -21,6 +43,7 @@ impl Es8311 {
         Self(device)
     }
 
+    /// Writes one register.
     pub async fn write(&mut self, reg: u8, value: u8) -> Result<(), &'static str> {
         self.0
             .write(ADDRESS, &[reg, value])
@@ -28,6 +51,7 @@ impl Es8311 {
             .map_err(|_| "i2c write")
     }
 
+    /// Reads one register.
     pub async fn read(&mut self, reg: u8) -> Result<u8, &'static str> {
         let mut value = [0];
         self.0
@@ -43,8 +67,8 @@ impl Es8311 {
     }
 
     /// `es8311_init` for MCLK 256 x Fs from the pin, slave, 16-bit; leaves
-    /// the DAC muted so the amplifier can come up silently.
-    pub async fn init(&mut self) -> Result<(), &'static str> {
+    /// the DAC muted so the amplifier can come up silently, at `percent`.
+    pub async fn init(&mut self, percent: u8) -> Result<(), &'static str> {
         for value in [0x1f, 0x00, 0x80] {
             self.write(0x00, value).await?;
         }
@@ -67,8 +91,13 @@ impl Es8311 {
         self.write(0x13, 0x10).await?; // output to the HP driver
         self.write(0x1c, 0x6a).await?; // ADC EQ bypass, DC cancel
         self.write(0x37, 0x08).await?; // DAC EQ bypass
-        self.write(0x32, 0x98).await?; // volume 60 %: 60 * 256 / 100 - 1
+        self.set_volume(percent).await?;
         self.mute().await
+    }
+
+    /// Sets the DAC volume in percent; see [`volume_register`].
+    pub async fn set_volume(&mut self, percent: u8) -> Result<(), &'static str> {
+        self.write(0x32, volume_register(percent)).await
     }
 
     /// Mutes the DAC (register 0x31 bits 5-6).

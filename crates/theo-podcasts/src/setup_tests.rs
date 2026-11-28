@@ -43,3 +43,17 @@ fn setup_parse_play_with_zero_or_junk_id_is_invalid() {
     assert!(parse("PLAY -1").is_err());
     assert!(parse("STOP 1").is_err());
 }
+
+#[test]
+fn setup_parse_vol_returns_the_percentage() {
+    assert!(matches!(parse("VOL 0"), Ok(SetupCommand::Volume(0))));
+    assert!(matches!(parse("VOL 61"), Ok(SetupCommand::Volume(61))));
+    assert!(matches!(parse(" VOL 100 "), Ok(SetupCommand::Volume(100))));
+}
+
+#[test]
+fn setup_parse_vol_out_of_range_or_missing_is_invalid() {
+    for line in ["VOL", "VOL 101", "VOL 256", "VOL -1", "VOL x", "VOL 5 6"] {
+        assert!(parse(line).is_err(), "{line}");
+    }
+}

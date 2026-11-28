@@ -16,10 +16,11 @@
 
 use core::{
     cell::RefCell,
-    sync::atomic::{AtomicBool, AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
 };
 
 use embassy_executor::Spawner;
+use embassy_futures::select::{Either, select};
 use embassy_sync::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
     signal::Signal,
@@ -36,7 +37,10 @@ use esp_hal::{
 };
 use theo_audio::Consumer;
 
-use super::{I2cBus, I2cDevice, es8311::Es8311};
+use super::{
+    I2cBus, I2cDevice,
+    es8311::{DEFAULT_VOLUME, Es8311},
+};
 
 /// DMA descriptor size in bytes.
 const DMA_CHUNK: usize = 3072;
@@ -129,6 +133,11 @@ static FEED: Signal<CriticalSectionRawMutex, Feed> = Signal::new();
 static FEED_DONE: Signal<CriticalSectionRawMutex, bool> = Signal::new();
 static CODEC: Signal<CriticalSectionRawMutex, Codec> = Signal::new();
 static CODEC_DONE: Signal<CriticalSectionRawMutex, bool> = Signal::new();
+/// Playback volume in percent, applied at each [`start`] and live by
+/// [`set_volume`] (t-204). Not kept across reboots.
+static VOLUME: AtomicU8 = AtomicU8::new(DEFAULT_VOLUME);
+/// Wakes [`control`] to apply a new [`VOLUME`] while the codec is on.
+static VOLUME_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// Bytes pushed with silence while playing because the ring was short.
 static UNDERRUN_BYTES: AtomicU32 = AtomicU32::new(0);
@@ -206,6 +215,13 @@ pub async fn stop() {
     }
 }
 
+/// Sets the playback volume in percent (0 is −95.5 dB, 100 is 0 dB), now if
+/// playing and for every later [`start`].
+pub fn set_volume(percent: u8) {
+    VOLUME.store(percent.min(100), Ordering::Relaxed);
+    VOLUME_CHANGED.signal(());
+}
+
 async fn codec(command: Codec) -> bool {
     CODEC_DONE.reset();
     CODEC.signal(command);
@@ -217,12 +233,33 @@ async fn codec(command: Codec) -> bool {
 async fn control(hw: ControlHw) {
     let mut codec = Es8311::new(I2cDevice::new(hw.i2c));
     let mut amp = Output::new(hw.amp, Level::Low, OutputConfig::default());
+    // The codec has been initialised and not powered down since.
+    let mut on = false;
     loop {
-        let command = CODEC.wait().await;
+        let command = match select(CODEC.wait(), VOLUME_CHANGED.wait()).await {
+            Either::First(command) => command,
+            Either::Second(()) => {
+                if on {
+                    let percent = VOLUME.load(Ordering::Relaxed);
+                    // One retry: a lost write would leave the codec at the
+                    // old level while `VOL` was acknowledged.
+                    for attempt in 1..=2 {
+                        let result = with_timeout(CODEC_TIMEOUT, codec.set_volume(percent)).await;
+                        if matches!(result, Ok(Ok(()))) {
+                            break;
+                        }
+                        log::warn!(
+                            "audio: volume {percent} % attempt {attempt} failed: {result:?}"
+                        );
+                    }
+                }
+                continue;
+            }
+        };
         let result = with_timeout(CODEC_TIMEOUT, async {
             match command {
                 Codec::On => {
-                    codec.init().await?;
+                    codec.init(VOLUME.load(Ordering::Relaxed)).await?;
                     amp.set_high();
                     // NS4150B start-up before the first sample.
                     Timer::after_millis(20).await;
@@ -237,6 +274,7 @@ async fn control(hw: ControlHw) {
         })
         .await;
         let ok = matches!(result, Ok(Ok(())));
+        on = ok && matches!(command, Codec::On);
         if !ok {
             amp.set_low();
             log::warn!("audio: codec {command:?} failed: {result:?}");

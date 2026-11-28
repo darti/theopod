@@ -13,6 +13,7 @@ redb.workspace = true
 theo-storage.workspace = true
 allocator-api2.workspace = true
 sha2.workspace = true
+strum.workspace = true
 
 # Host builds (tests, clippy) use redb's std mode, as in theo-storage.
 [target.'cfg(not(target_os = "none"))'.dependencies]

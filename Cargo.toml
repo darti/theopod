@@ -39,6 +39,8 @@ slint-build = "1.18"
 sha2 = { version = "0.11", default-features = false }
 speculoos = "0.13"
 static_cell = "2.1"
+# `IntoStaticStr` only; no_std without default features.
+strum = { version = "0.28", default-features = false, features = ["derive"] }
 theo-drivers = { path = "crates/theo-drivers" }
 theo-frame-dump = { path = "crates/theo-frame-dump" }
 theo-storage = { path = "crates/theo-storage" }

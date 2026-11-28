@@ -38,6 +38,7 @@ pub fn audio_chunk(bytes: &[u8], allocator: ChunkAllocator) -> Option<AudioChunk
     clippy::large_enum_variant,
     reason = "every request is boxed in PSRAM; `SyncChunk` stays inline (t-162)"
 )]
+#[derive(strum::IntoStaticStr)]
 pub enum Command {
     Recover,
     Follow(String<256>),
@@ -86,6 +87,7 @@ pub enum Command {
         position: u64,
     },
 }
+#[derive(strum::IntoStaticStr)]
 pub enum Reply {
     Offline,
     Rejected,
@@ -133,52 +135,13 @@ pub enum Reply {
 impl Command {
     /// The variant name, for logs.
     pub fn name(&self) -> &'static str {
-        match self {
-            Self::Recover => "Recover",
-            Self::Follow(_) => "Follow",
-            Self::MarkRead(_) => "MarkRead",
-            Self::Subscription(_) => "Subscription",
-            Self::SyncStart(..) => "SyncStart",
-            Self::SyncConditionals => "SyncConditionals",
-            Self::SyncHeaders { .. } => "SyncHeaders",
-            Self::SyncChunk(_) => "SyncChunk",
-            Self::SyncEnd => "SyncEnd",
-            Self::NextJob(_) => "NextJob",
-            Self::DownloadStart(_) => "DownloadStart",
-            Self::DownloadRange => "DownloadRange",
-            Self::DownloadHeaders { .. } => "DownloadHeaders",
-            Self::DownloadChunk(_) => "DownloadChunk",
-            Self::DownloadEnd(_) => "DownloadEnd",
-            Self::Abort => "Abort",
-            Self::PlayStart(_) => "PlayStart",
-            Self::ReadAudio { .. } => "ReadAudio",
-            Self::PlayStop { .. } => "PlayStop",
-        }
+        self.into()
     }
 }
 impl Reply {
     /// The variant name, for logs.
     pub fn name(&self) -> &'static str {
-        match self {
-            Self::Offline => "Offline",
-            Self::Rejected => "Rejected",
-            Self::Done => "Done",
-            Self::Recovered(_) => "Recovered",
-            Self::Followed(_) => "Followed",
-            Self::Subscription(_) => "Subscription",
-            Self::Url(_) => "Url",
-            Self::Synced(_) => "Synced",
-            Self::Conditionals { .. } => "Conditionals",
-            Self::Job { .. } => "Job",
-            Self::Ready => "Ready",
-            Self::Range { .. } => "Range",
-            Self::Downloaded(_) => "Downloaded",
-            Self::Consumed(_) => "Consumed",
-            Self::Pending => "Pending",
-            Self::Playing { .. } => "Playing",
-            Self::NothingToPlay => "NothingToPlay",
-            Self::Audio(_) => "Audio",
-        }
+        self.into()
     }
 }
 /// The one sync session, kept in place in the runtime (PSRAM): starting or

@@ -16,10 +16,21 @@ pub fn spawn(spawner: Spawner, wifi: WIFI<'static>, usb: USB_DEVICE<'static>) {
     spawner.spawn(setup(usb).expect("USB setup once"));
 }
 pub async fn follow(feed: heapless::String<256>) -> Result<(), ()> {
-    if !matches!(
-        storage::command(Command::Follow(feed)).await?,
-        Reply::Followed(_)
-    ) {
+    let started = embassy_time::Instant::now();
+    let reply = storage::command(Command::Follow(feed)).await;
+    match &reply {
+        Ok(Reply::Followed(_)) => (),
+        Ok(other) => log::warn!(
+            "podcasts: FOLLOW answered {} after {} ms",
+            other.name(),
+            started.elapsed().as_millis()
+        ),
+        Err(()) => log::warn!(
+            "podcasts: FOLLOW storage request failed after {} ms",
+            started.elapsed().as_millis()
+        ),
+    }
+    if !matches!(reply?, Reply::Followed(_)) {
         return Err(());
     }
     network::sync();

@@ -101,6 +101,44 @@ impl Admission {
         self.active = None;
     }
 }
+/// Counts callers waiting for a shared client lock.
+///
+/// A caller that releases the lock and re-takes it without an await point
+/// in between (a download storing chunks between buffered TLS reads) keeps
+/// it from a woken waiter forever: the waiter is only polled once the lock
+/// is taken again (t-206). Waiters `enter` before locking; the releasing
+/// caller then calls `yield_to_waiters`.
+#[derive(Default)]
+pub struct Contention(core::sync::atomic::AtomicUsize);
+/// One caller waiting for the lock; dropping it, on success or on
+/// cancellation, ends the wait.
+pub struct Waiting<'a>(&'a Contention);
+impl Contention {
+    pub const fn new() -> Self {
+        Self(core::sync::atomic::AtomicUsize::new(0))
+    }
+    pub fn enter(&self) -> Waiting<'_> {
+        self.0.fetch_add(1, core::sync::atomic::Ordering::AcqRel);
+        Waiting(self)
+    }
+    pub fn waiters(&self) -> usize {
+        self.0.load(core::sync::atomic::Ordering::Acquire)
+    }
+    /// Yield until no caller waits, at most `max` times.
+    pub async fn yield_to_waiters(&self, max: usize) {
+        for _ in 0..max {
+            if self.waiters() == 0 {
+                return;
+            }
+            embassy_futures::yield_now().await;
+        }
+    }
+}
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.0.fetch_sub(1, core::sync::atomic::Ordering::AcqRel);
+    }
+}
 #[cfg(test)]
 #[path = "service_tests.rs"]
 mod tests;

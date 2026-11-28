@@ -11,12 +11,13 @@ use embassy_sync::{channel::Channel, mutex::Mutex};
 use embassy_time::{Duration, Timer, with_timeout};
 use theo_podcasts::{
     runtime::{Command, Reply},
-    service::{Scheduler, Work},
+    service::{Contention, Scheduler, Work},
 };
 use theo_storage::LogBuffer;
 static REQUESTS: Channel<CriticalSectionRawMutex, sd::PodcastRequest, 1> = Channel::new();
 static RESPONSE: Signal<CriticalSectionRawMutex, Result<Reply, ()>> = Signal::new();
 static CLIENT: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
+static CONTENTION: Contention = Contention::new();
 static STOPPED: AtomicBool = AtomicBool::new(false);
 /// A podcast request waits in `persist`, not yet relayed to core1.
 static RELAYING: AtomicBool = AtomicBool::new(false);
@@ -31,8 +32,10 @@ pub fn handed_off() -> bool {
 /// All clients share this one serialized owned-message exchange. Cancelling
 /// after admission invalidates the shared sector owner rather than reusing a late reply.
 pub async fn command(command: Command) -> Result<Reply, ()> {
-    with_timeout(Duration::from_millis(2500), async {
+    let result = with_timeout(Duration::from_millis(2500), async {
+        let waiting = CONTENTION.enter();
         let _client = CLIENT.lock().await;
+        drop(waiting);
         if STOPPED.load(Ordering::Acquire) {
             return Err(());
         }
@@ -49,7 +52,11 @@ pub async fn command(command: Command) -> Result<Reply, ()> {
         result
     })
     .await
-    .map_err(|_| ())?
+    .map_err(|_| ())?;
+    // Let a caller woken by this release take the client before this task
+    // can re-take it (t-206).
+    CONTENTION.yield_to_waiters(16).await;
+    result
 }
 const IO_TIMEOUT: Duration = Duration::from_millis(500);
 /// Bound on the stop before sleep: an in-flight podcast request

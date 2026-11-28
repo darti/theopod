@@ -221,8 +221,12 @@ async fn start(wifi: WIFI<'static>) -> Result<(), Error> {
         // buffers, a BA window of 3 and an RX queue of 2, the socket ran dry
         // and a download stayed near 150 KB/s whatever the TCP window; with
         // these, ~195 KB/s and 66-77 KB of internal heap left free (t-161).
-        .with_static_rx_buf_num(16)
-        .with_dynamic_rx_buf_num(32)
+        // With AMPDU RX off (below), 10/16 downloads as fast as 16/32 (about
+        // 555 KB/s over 7 episodes of 52-68 MiB) and leaves 9.7 KB more
+        // internal heap (58.8 KB at the lowest during a download, 86 KB at
+        // connect); 6/12 lost about 20 % (431-451 KB/s, t-180).
+        .with_static_rx_buf_num(10)
+        .with_dynamic_rx_buf_num(16)
         .with_dynamic_tx_buf_num(4)
         // Inert while AMPDU RX is off (below); kept for when it returns.
         .with_rx_ba_win(16)

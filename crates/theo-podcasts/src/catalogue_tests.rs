@@ -961,3 +961,22 @@ fn batch_errors_keep_or_drop_held_writes() {
     let mut cat = image.reopen();
     assert!(!cat.get(id, &mut scratch).unwrap().unwrap().state.read);
 }
+
+#[test]
+fn upsert_zero_enclosure_bytes_stores_unknown_size() {
+    // Regression (t-194): a stored `Some(0)` made every download start a
+    // Protocol error; the catalogue keeps sizes non-zero for any source.
+    let image = Image::new();
+    let mut cat = image.create();
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    let zero = EpisodeMetadata {
+        enclosure_bytes: Some(0),
+        ..metadata(Some("guid"), "t", "https://media/a")
+    };
+    let id = cat
+        .upsert(SubscriptionId(1), zero, &mut scratch)
+        .unwrap()
+        .id;
+    let stored = cat.get(id, &mut scratch).unwrap().unwrap();
+    assert_eq!(stored.metadata.enclosure_bytes, None);
+}

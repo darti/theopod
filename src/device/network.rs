@@ -147,6 +147,10 @@ fn at(stage: &'static str) -> impl Fn(Error) -> Error {
         error
     }
 }
+/// A `Protocol` error, logged with the stage that raised it.
+fn protocol(stage: &'static str) -> Error {
+    at(stage)(Error::Protocol)
+}
 async fn idle(seconds: u64) -> Result<(), Error> {
     match bounded(seconds, WAKE.wait()).await {
         Ok(()) | Err(Error::Network) => Ok(()),
@@ -163,12 +167,16 @@ async fn domain(command: Command) -> Result<Reply, Error> {
 }
 /// One owner request, without STOP: the caller races it against STOP.
 async fn request(command: Command) -> Result<Reply, Error> {
+    let name = command.name();
     match super::storage::command(command)
         .await
         .map_err(|_| Error::Storage)?
     {
         Reply::Offline => Err(Error::Storage),
-        Reply::Rejected => Err(Error::Protocol),
+        Reply::Rejected => {
+            log::warn!("network: storage rejected {name}");
+            Err(Error::Protocol)
+        }
         reply => Ok(reply),
     }
 }
@@ -220,7 +228,8 @@ async fn transfer(
     purpose: Purpose,
     buffers: &mut Buffers,
 ) -> Result<(), Error> {
-    let mut redirects = Redirects::new(original, purpose).map_err(|_| Error::Protocol)?;
+    let mut redirects =
+        Redirects::new(original, purpose).map_err(|_| protocol("redirect policy"))?;
     let mut url = heapless_url(original)?;
     let mut range = heapless::String::<32>::new();
     loop {
@@ -228,7 +237,7 @@ async fn transfer(
             return Err(Error::Trust);
         }
         let requested = url.clone();
-        let target = endpoint(&requested, purpose).map_err(|_| Error::Protocol)?;
+        let target = endpoint(&requested, purpose).map_err(|_| protocol("endpoint"))?;
         let ips = bounded(
             10,
             stack.dns_query(target.host, embassy_net::dns::DnsQueryType::A),
@@ -281,7 +290,10 @@ async fn transfer(
                     Reply::Conditionals { etag, modified } => (etag, modified, 0),
                     // The If-Range validator travels in `etag`.
                     Reply::Range { from, validator } => (validator, heapless::String::new(), from),
-                    _ => return Err(Error::Protocol),
+                    reply => {
+                        log::warn!("network: conditionals got {}", reply.name());
+                        return Err(Error::Protocol);
+                    }
                 }
             } else {
                 (heapless::String::new(), heapless::String::new(), 0)
@@ -322,11 +334,12 @@ async fn transfer(
         })?;
         let status = response.status.0;
         log::info!("network: {purpose:?} {} {status}", target.host);
-        let facts = ResponseHeaders::parse(response.headers()).map_err(|_| Error::Protocol)?;
+        let facts =
+            ResponseHeaders::parse(response.headers()).map_err(|_| protocol("response headers"))?;
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
             url = redirects
                 .follow(&facts.location)
-                .map_err(|_| Error::Protocol)?;
+                .map_err(|_| protocol("redirect"))?;
             continue;
         }
         if matches!(status, 429 | 503) {
@@ -334,7 +347,7 @@ async fn transfer(
         }
         if status == 304 && purpose == Purpose::Feed {
             if !redirects.accepts_not_modified(!etag.is_empty() || !modified.is_empty()) {
-                return Err(Error::Protocol);
+                return Err(protocol("not modified"));
             }
             domain(Command::SyncHeaders {
                 status,
@@ -345,10 +358,10 @@ async fn transfer(
             return Ok(());
         }
         if status != 200 && !(status == 206 && from > 0) {
-            return Err(Error::Protocol);
+            return Err(protocol("status"));
         }
         if facts.length.is_none() && !facts.chunked {
-            return Err(Error::Protocol);
+            return Err(protocol("unframed body"));
         }
         match purpose {
             Purpose::Feed => {
@@ -407,8 +420,17 @@ async fn transfer(
             BodyReader::ToEnd(_) => false,
         };
         return if complete {
+            log::info!(
+                "network: {purpose:?} body complete, {} B in {} s",
+                body.total,
+                body.started.elapsed().as_secs()
+            );
             Ok(())
         } else {
+            log::warn!(
+                "network: {purpose:?} body ended early after {} B",
+                body.total
+            );
             Err(Error::Protocol)
         };
     }
@@ -507,7 +529,7 @@ impl theo_podcasts::body::ChunkSink for Store<'_> {
                 Purpose::Feed => {
                     let piece = n.min(at + FEED_CHUNK) - at;
                     let chunk = FeedChunk::from_slice(&bytes[at..at + piece])
-                        .map_err(|_| Error::Protocol)?;
+                        .map_err(|_| protocol("feed chunk"))?;
                     (piece, Command::SyncChunk(chunk))
                 }
                 Purpose::Audio => {
@@ -544,11 +566,15 @@ impl theo_podcasts::body::ChunkSink for Store<'_> {
                 }
                 (_, reply) => {
                     // `request` already turned Rejected/Offline into errors.
-                    let kind = match reply {
-                        Reply::Consumed(_) => "bad consumed count",
-                        _ => "unexpected reply",
-                    };
-                    log::warn!("network: {purpose:?} chunk: {kind}");
+                    match reply {
+                        Reply::Consumed(used) => {
+                            log::warn!("network: {purpose:?} chunk: bad consumed count {used}");
+                        }
+                        reply => log::warn!(
+                            "network: {purpose:?} chunk: unexpected reply {}",
+                            reply.name()
+                        ),
+                    }
                     return Err(Error::Protocol);
                 }
             }
@@ -562,7 +588,7 @@ impl theo_podcasts::body::ChunkSink for Store<'_> {
     }
 }
 fn heapless_url(url: &str) -> Result<heapless::String<MAX_URL_BYTES>, Error> {
-    url.try_into().map_err(|_| Error::Protocol)
+    url.try_into().map_err(|_| protocol("url length"))
 }
 /// Sweep steps one sync may take: 16 identities each, so 64 Ki identities,
 /// ten times the episode cap (ADR-0031).
@@ -570,8 +596,12 @@ const MAX_SWEEP_STEPS: u32 = 4096;
 async fn synchronize(stack: embassy_net::Stack<'_>, buffers: &mut Buffers) -> Result<(), Error> {
     let mut after = None;
     loop {
-        let Reply::Subscription(subscription) = domain(Command::Subscription(after)).await? else {
-            return Err(Error::Protocol);
+        let subscription = match domain(Command::Subscription(after)).await? {
+            Reply::Subscription(subscription) => subscription,
+            reply => {
+                log::warn!("network: subscription got {}", reply.name());
+                return Err(Error::Protocol);
+            }
         };
         let Some(subscription) = subscription else {
             return Ok(());
@@ -605,7 +635,10 @@ async fn synchronize(stack: embassy_net::Stack<'_>, buffers: &mut Buffers) -> Re
                     );
                     break;
                 }
-                _ => return Err(Error::Protocol),
+                reply => {
+                    log::warn!("network: sync end got {}", reply.name());
+                    return Err(Error::Protocol);
+                }
             }
         }
     }
@@ -613,10 +646,45 @@ async fn synchronize(stack: embassy_net::Stack<'_>, buffers: &mut Buffers) -> Re
 struct AudioIo<'a, 's> {
     stack: embassy_net::Stack<'s>,
     buffers: &'a mut Buffers,
+    /// The episode whose `DownloadStart` got `Ready`, for the outcome log.
+    job: Option<theo_podcasts::catalogue::EpisodeId>,
+}
+/// The download command kinds whose replies `AudioIo` logs.
+#[derive(Clone, Copy)]
+enum Step {
+    Next,
+    Start(theo_podcasts::catalogue::EpisodeId),
+    End,
+    Other,
 }
 impl worker::DownloadIo for AudioIo<'_, '_> {
     async fn command(&mut self, command: Command) -> Result<Reply, Error> {
-        domain(command).await
+        let name = command.name();
+        let step = match &command {
+            Command::NextJob(_) => Step::Next,
+            Command::DownloadStart(job) => Step::Start(job.id),
+            Command::DownloadEnd(_) => Step::End,
+            _ => Step::Other,
+        };
+        let reply = domain(command).await?;
+        match (step, &reply) {
+            (Step::Next, Reply::Job { .. })
+            | (Step::Start(_), Reply::Pending)
+            | (Step::Other, _) => (),
+            (Step::Start(id), Reply::Ready) => self.job = Some(id),
+            // `download_one` skips the episode on any other start reply.
+            (Step::Start(id), Reply::Downloaded(outcome)) => {
+                log::info!("podcasts: episode {id:?} not started: {outcome:?}");
+            }
+            (Step::End, Reply::Downloaded(outcome)) => match self.job.take() {
+                Some(id) => log::info!("podcasts: episode {id:?} download {outcome:?}"),
+                None => log::info!("podcasts: download {outcome:?}"),
+            },
+            (Step::Start(_) | Step::Next | Step::End, reply) => {
+                log::warn!("network: {name} got {}", reply.name());
+            }
+        }
+        Ok(reply)
     }
     async fn transfer(&mut self, url: &str) -> Result<(), Error> {
         transfer(self.stack, url, Purpose::Audio, self.buffers).await
@@ -833,6 +901,7 @@ async fn work(
                     &mut AudioIo {
                         stack,
                         buffers: &mut *buffers,
+                        job: None,
                     },
                     &mut download_after,
                 )

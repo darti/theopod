@@ -262,3 +262,26 @@ fn reset_parser_parses_like_a_new_one() {
     parser.reset();
     assert_eq!(parse_with(&mut parser, page0), parse(page0));
 }
+
+#[test]
+fn enclosure_length_parses_zero_and_absent_as_unknown() {
+    // Regression (t-194): Radio France announces `length="0"` for most
+    // episodes; a zero size made every such download start a Protocol error.
+    for (length, expected) in [
+        (" length='0'", None),
+        ("", None),
+        (" length='1234'", Some(1234)),
+    ] {
+        let body = document(&std::format!(
+            "<title>T</title><guid>g</guid><enclosure url='https://cdn.example/a.m4a'{length}/>"
+        ));
+        let mut parser = RadioFranceFeed::new();
+        let mut sizes = Vec::new();
+        for &b in body.as_bytes() {
+            if let Some(item) = parser.push(b).unwrap() {
+                sizes.push(item.enclosure_bytes);
+            }
+        }
+        assert_eq!(sizes, [expected], "length attribute {length:?}");
+    }
+}

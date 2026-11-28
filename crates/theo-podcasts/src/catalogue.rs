@@ -900,6 +900,8 @@ fn valid_transition(state: EpisodeState, next: AudioState) -> bool {
 }
 fn normalized(mut metadata: EpisodeMetadata<'_>) -> Result<EpisodeMetadata<'_>, Error> {
     metadata.guid = metadata.guid.filter(|guid| !guid.is_empty());
+    // A zero size means unknown: admission rejects `Some(0)` (t-194).
+    metadata.enclosure_bytes = metadata.enclosure_bytes.filter(|&bytes| bytes > 0);
     if metadata.title.is_empty() || metadata.enclosure.is_empty() {
         return Err(Error::InvalidMetadata);
     }

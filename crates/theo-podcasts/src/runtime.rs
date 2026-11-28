@@ -100,6 +100,51 @@ pub enum Reply {
     /// command again.
     Pending,
 }
+impl Command {
+    /// The variant name, for logs.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Recover => "Recover",
+            Self::Follow(_) => "Follow",
+            Self::MarkRead(_) => "MarkRead",
+            Self::Subscription(_) => "Subscription",
+            Self::SyncStart(..) => "SyncStart",
+            Self::SyncConditionals => "SyncConditionals",
+            Self::SyncHeaders { .. } => "SyncHeaders",
+            Self::SyncChunk(_) => "SyncChunk",
+            Self::SyncEnd => "SyncEnd",
+            Self::NextJob(_) => "NextJob",
+            Self::DownloadStart(_) => "DownloadStart",
+            Self::DownloadRange => "DownloadRange",
+            Self::DownloadHeaders { .. } => "DownloadHeaders",
+            Self::DownloadChunk(_) => "DownloadChunk",
+            Self::DownloadEnd(_) => "DownloadEnd",
+            Self::Abort => "Abort",
+        }
+    }
+}
+impl Reply {
+    /// The variant name, for logs.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Offline => "Offline",
+            Self::Rejected => "Rejected",
+            Self::Done => "Done",
+            Self::Recovered(_) => "Recovered",
+            Self::Followed(_) => "Followed",
+            Self::Subscription(_) => "Subscription",
+            Self::Url(_) => "Url",
+            Self::Synced(_) => "Synced",
+            Self::Conditionals { .. } => "Conditionals",
+            Self::Job { .. } => "Job",
+            Self::Ready => "Ready",
+            Self::Range { .. } => "Range",
+            Self::Downloaded(_) => "Downloaded",
+            Self::Consumed(_) => "Consumed",
+            Self::Pending => "Pending",
+        }
+    }
+}
 /// The one sync session, kept in place in the runtime (PSRAM): starting or
 /// ending a sync never moves its 28 KB through core1's stack (t-133).
 struct SyncSlot {

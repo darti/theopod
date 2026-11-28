@@ -451,8 +451,10 @@ impl RadioFranceFeed {
                             .map_err(|_| FeedError::Limit)?;
                     }
                     "length" => {
-                        self.item.enclosure_bytes =
-                            Some(decoded.parse().map_err(|_| FeedError::Metadata)?);
+                        // Radio France sends `0` for an unknown size; any
+                        // feed's `0` reads as unknown, bounded by capacity (t-194).
+                        let bytes: u64 = decoded.parse().map_err(|_| FeedError::Metadata)?;
+                        self.item.enclosure_bytes = (bytes > 0).then_some(bytes);
                     }
                     _ => (),
                 }

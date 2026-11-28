@@ -873,3 +873,103 @@ fn sync_end_sweeps_in_pending_steps_before_its_checkpoint() {
         assert_eq!(progress.created, 2, "a and b were forgotten");
     });
 }
+
+#[test]
+fn command_name_each_variant_returns_its_variant_name() {
+    let commands = [
+        (Command::Recover, "Recover"),
+        (Command::Follow(String::new()), "Follow"),
+        (Command::MarkRead(EpisodeId(1)), "MarkRead"),
+        (Command::Subscription(None), "Subscription"),
+        (
+            Command::SyncStart(SubscriptionId(1), String::new()),
+            "SyncStart",
+        ),
+        (Command::SyncConditionals, "SyncConditionals"),
+        (
+            Command::SyncHeaders {
+                status: 200,
+                etag: String::new(),
+                modified: String::new(),
+            },
+            "SyncHeaders",
+        ),
+        (
+            Command::SyncChunk(FeedChunk::from_slice(b"x").unwrap()),
+            "SyncChunk",
+        ),
+        (Command::SyncEnd, "SyncEnd"),
+        (Command::NextJob(None), "NextJob"),
+        (
+            Command::DownloadStart(DownloadJob {
+                id: EpisodeId(1),
+                enclosure: String::new(),
+                expected_bytes: None,
+            }),
+            "DownloadStart",
+        ),
+        (Command::DownloadRange, "DownloadRange"),
+        (
+            Command::DownloadHeaders {
+                status: 200,
+                length: None,
+                range: None,
+                etag: String::new(),
+                modified: String::new(),
+            },
+            "DownloadHeaders",
+        ),
+        (
+            Command::DownloadChunk(audio_chunk(b"x", &allocator_api2::alloc::Global).unwrap()),
+            "DownloadChunk",
+        ),
+        (Command::DownloadEnd(true), "DownloadEnd"),
+        (Command::Abort, "Abort"),
+    ];
+    for (command, name) in commands {
+        assert_eq!(command.name(), name);
+    }
+}
+
+#[test]
+fn reply_name_each_variant_returns_its_variant_name() {
+    let replies = [
+        (Reply::Offline, "Offline"),
+        (Reply::Rejected, "Rejected"),
+        (Reply::Done, "Done"),
+        (Reply::Recovered(true), "Recovered"),
+        (Reply::Followed(SubscriptionId(1)), "Followed"),
+        (Reply::Subscription(None), "Subscription"),
+        (Reply::Url(String::new()), "Url"),
+        (Reply::Synced(Progress::default()), "Synced"),
+        (
+            Reply::Conditionals {
+                etag: String::new(),
+                modified: String::new(),
+            },
+            "Conditionals",
+        ),
+        (
+            Reply::Job {
+                job: None,
+                after: None,
+                done: true,
+            },
+            "Job",
+        ),
+        (Reply::Ready, "Ready"),
+        (
+            Reply::Range {
+                from: 0,
+                validator: String::new(),
+            },
+            "Range",
+        ),
+        (Reply::Downloaded(DownloadOutcome::Complete), "Downloaded"),
+        (Reply::Consumed(1), "Consumed"),
+        (Reply::Pending, "Pending"),
+    ];
+    for (reply, name) in replies {
+        assert_eq!(reply.name(), name);
+    }
+}

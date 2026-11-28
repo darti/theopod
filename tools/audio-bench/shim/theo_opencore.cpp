@@ -8,6 +8,9 @@
 #include "pvmp4audiodecoder_api.h"
 
 static tPVMP4AudioDecoderExternal ext;
+/* Upsampling factor of the last decoded frame, before the SoftAAC switch
+ * below can clear aacPlusEnabled (t-200). */
+static int last_factor = 1;
 
 extern "C" unsigned theo_opencore_size(void)
 {
@@ -44,6 +47,7 @@ extern "C" int theo_opencore_decode(void *mem, const unsigned char *frame, int l
 	ext.pOutputBuffer_plus = pcm + 2048;
 	ext.repositionFlag = false;
 	int err = PVMP4AudioDecodeFrame(&ext, mem);
+	last_factor = ext.aacPlusUpsamplingFactor == 2 && ext.aacPlusEnabled ? 2 : 1;
 	/* SoftAAC: a plain LC/LTP stream decoded with SBR upsampling turns the
 	 * SBR path off (AAC+ would only double the output rate). */
 	if (err == MP4AUDEC_SUCCESS && ext.aacPlusUpsamplingFactor == 2
@@ -52,4 +56,13 @@ extern "C" int theo_opencore_decode(void *mem, const unsigned char *frame, int l
 		ext.aacPlusEnabled = 0;
 	*used = ext.inputBufferUsedLength;
 	return err;
+}
+
+/* The last decoded frame's output (t-200): samples per channel (1024, or
+ * 2048 when SBR doubled the rate), channels and sample rate in Hz. */
+extern "C" void theo_opencore_output(int *samples, int *channels, int *rate)
+{
+	*samples = ext.frameLength * last_factor;
+	*channels = ext.desiredChannels;
+	*rate = ext.samplingRate;
 }

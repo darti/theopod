@@ -118,6 +118,8 @@ pub struct UnitMedia<D: SectorIo, A: Allocator + Clone> {
     pub(crate) table: UnitTable<A>,
     buf: Vec<u8, A>,
     temp: Box<Temp, A>,
+    /// The episode whose published audio a player reads (ADR-0026 §4).
+    leased: Option<EpisodeId>,
     enabled: bool,
     #[cfg(test)]
     pub(crate) commits: usize,
@@ -170,6 +172,7 @@ impl<D: SectorIo, A: Allocator + Clone> UnitMedia<D, A> {
             table,
             buf,
             temp,
+            leased: None,
             enabled: true,
             #[cfg(test)]
             commits: 0,
@@ -252,6 +255,10 @@ impl<D: SectorIo, A: Allocator + Clone> UnitMedia<D, A> {
         id: EpisodeId,
         state: RecordState,
     ) -> Result<(), UnitError> {
+        // A leased episode is read by the player: refuse before any change.
+        if state == RecordState::Published && self.leased == Some(id) {
+            return Err(UnitError::Invalid);
+        }
         if state == RecordState::Temp && self.temp.id == Some(id) {
             self.temp.clear();
         }
@@ -608,6 +615,58 @@ impl<D: SectorIo, A: Allocator + Clone> UnitMedia<D, A> {
         Ok(())
     }
 
+    /// Copy published bytes of `id` from `offset` into `out`, whole sectors
+    /// at a time through its extents; no commit.
+    fn read_published(
+        &mut self,
+        cat: &mut Catalogue,
+        id: EpisodeId,
+        offset: u64,
+        out: &mut [u8],
+    ) -> Result<usize, UnitError> {
+        let record = cat
+            .unit_record(id, &mut self.buf)
+            .map_err(UnitError::Catalogue)?
+            .filter(|r| r.state == RecordState::Published)
+            .ok_or(UnitError::Invalid)?;
+        let want = u64::try_from(out.len()).map_err(|_| UnitError::Invalid)?;
+        let end = record.len.min(offset.saturating_add(want));
+        let mut at = offset;
+        let mut done = 0usize;
+        let mut sector = [0u8; SECTOR];
+        while at < end {
+            // Sector of byte `at`: skip whole extents, then whole units.
+            let mut index = u32::try_from(at / UNIT_BYTES).map_err(|_| UnitError::Invalid)?;
+            let within =
+                u32::try_from((at % UNIT_BYTES) / SECTOR as u64).map_err(|_| UnitError::Invalid)?;
+            let mut first = None;
+            for extent in record.extents() {
+                match index.checked_sub(extent.count) {
+                    Some(rest) => index = rest,
+                    None => {
+                        first = extent
+                            .start
+                            .checked_add(index)
+                            .and_then(|unit| unit.checked_mul(UNIT_SECTORS))
+                            .and_then(|s| s.checked_add(within));
+                        break;
+                    }
+                }
+            }
+            let first = first.ok_or(UnitError::Catalogue(Error::Corrupt))?;
+            self.device.check().map_err(UnitError::Device)?;
+            self.device
+                .read_sector(first, &mut sector)
+                .map_err(UnitError::Device)?;
+            let from = (at % SECTOR as u64) as usize;
+            let n = (SECTOR - from).min((end - at) as usize);
+            out[done..done + n].copy_from_slice(&sector[from..from + n]);
+            done += n;
+            at += n as u64;
+        }
+        Ok(done)
+    }
+
     fn published_len(
         &mut self,
         cat: &mut Catalogue,
@@ -630,10 +689,22 @@ impl<D: SectorIo, A: Allocator + Clone> MediaStore for UnitMedia<D, A> {
             UnitError::Invalid | UnitError::Exists | UnitError::Full
         )
     }
-    /// Always false: playback must not read units before leases exist
-    /// (ADR-0020), so nothing is ever active.
-    fn active(&self, _: EpisodeId) -> bool {
-        false
+    fn active(&self, id: EpisodeId) -> bool {
+        self.leased == Some(id)
+    }
+    fn lease(&mut self, id: Option<EpisodeId>) {
+        self.leased = id;
+    }
+    async fn read_audio(
+        &mut self,
+        cat: &mut Catalogue,
+        id: EpisodeId,
+        offset: u64,
+        out: &mut [u8],
+    ) -> Result<usize, Self::Error> {
+        self.check()?;
+        let result = self.read_published(cat, id, offset, out);
+        self.guard(result)
     }
     fn temp_len(&self, id: EpisodeId) -> Option<u64> {
         self.check().ok()?;

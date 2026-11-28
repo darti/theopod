@@ -15,7 +15,7 @@ install:
     espup install
     cargo install cargo-espflash --locked
 
-check:
+check: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo check
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo check -p theo-podcasts
 
@@ -30,67 +30,71 @@ lint: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sleep-check -- -D warnings
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-check -- -D warnings
     THEO_SD_PROVISION=format LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-provision -- -D warnings
-    RUSTUP_TOOLCHAIN=stable cargo clippy -p theo-drivers -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png --target {{host_target}} --all-targets -- -D warnings
+    RUSTUP_TOOLCHAIN=stable cargo clippy -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png --target {{host_target}} --all-targets -- -D warnings
 
-build:
+build: opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo build --release
 
 # Bound each task's deepest call chain (release network build, placeholder
 # credentials): core1's 48 KiB SD owner stack, and core0's main stack (the
 # linker's remainder) less 8 KiB for interrupts and unresolved calls (t-133).
+# The player shares core1's stack with the owner (one executor: the larger of
+# the two); the I2S feeder interrupts either of them on it, so it adds to both:
+# 43,008 B for each plus 2,048 B for the feeder fill the 45,056 B (ADR-0026). The `.xt.prop` tables of the C++ decoder
+# make objdump print code as data: they are stripped first (t-200).
 frame-check: (build-network "config/wifi.example.toml")
-    PATH="{{gcc_path}}:${PATH}" xtensa-esp32s3-elf-objdump -d --no-show-raw-insn -C target/xtensa-esp32s3-none-elf/release/theo-pod > target/theo-pod.dis
-    main=$(PATH="{{gcc_path}}:${PATH}" xtensa-esp32s3-elf-size -A target/xtensa-esp32s3-none-elf/release/theo-pod | awk '$1 == ".stack" { print $2 }'); python3 -I tools/frame-check.py target/theo-pod.dis "__worker_task=45056" "TaskStorage<=$((main - 8192))"
+    PATH="{{gcc_path}}:${PATH}" xtensa-esp32s3-elf-objcopy -R .xt.prop -R .xt.lit target/xtensa-esp32s3-none-elf/release/theo-pod target/theo-pod.code && PATH="{{gcc_path}}:${PATH}" xtensa-esp32s3-elf-objdump -d --no-show-raw-insn -C target/theo-pod.code > target/theo-pod.dis
+    main=$(PATH="{{gcc_path}}:${PATH}" xtensa-esp32s3-elf-size -A target/xtensa-esp32s3-none-elf/release/theo-pod | awk '$1 == ".stack" { print $2 }'); python3 -I tools/frame-check.py target/theo-pod.dis "__worker_task=43008" "player::__run_task=43008" "audio_out::__feed_task=2048" "TaskStorage<=$((main - 8192))"
 
 # Compile a credential-bearing local image only with explicit opt-in. No hardware operation.
-build-network config="config/wifi.local.toml":
+build-network config="config/wifi.local.toml": opencore-aacdec
     THEO_WIFI_CONFIG={{quote(config)}} ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo build --release --features local-network
 
 # Retain a linker map for the fully enabled memory-placement check.
-network-map config="config/wifi.local.toml":
+network-map config="config/wifi.local.toml": opencore-aacdec
     THEO_WIFI_CONFIG={{quote(config)}} ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo rustc --release --features local-network -- -C link-arg=-Map=/tmp/theopod-network.map
 
 # Create a NEW regular host image; never accepts an existing card/device path.
 prepare-image path sectors:
     RUSTUP_TOOLCHAIN=stable cargo run -p theo-podcasts --example prepare_image --target {{host_target}} -- --create-image {{quote(path)}} --sectors {{quote(sectors)}}
 
-flash port="":
+flash port="": opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
 
 monitor port="":
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash monitor --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
 
-run port="":
+run port="": opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --monitor --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
 
 # Like `run`, but flash, hard-reset, then monitor as separate espflash calls.
-flash-monitor port="":
+flash-monitor port="": opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash reset --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash monitor --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
 
 # Flash a build that dumps the framebuffer, recording the log from boot
 # (Ctrl-C once `theo-frame-end` is printed).
-flash-dump log="target/frame.log" port="":
+flash-dump log="target/frame.log" port="": opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features frame-dump --monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee {{log}}
 
 # Flash normal firmware and capture serial logs from boot without a TTY.
-flash-log log="target/serial.log" port="":
+flash-log log="target/serial.log" port="": opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee {{log}}
 
 # Non-destructive SD diagnostics: full, readonly, removed, timeout, absent, rotate,
 # stress (back-to-back isolated appends for physical power-cut/removal tests).
-sd-check fault log="target/sd-check.log" port="":
+sd-check fault log="target/sd-check.log" port="": opencore-aacdec
     THEO_SD_FAULT={{quote(fault)}} ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features sd-check --monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee {{quote(log)}}
 
 # Three real deep-sleep/timer-wake cycles; passive monitor preserves wake causes.
-sd-sleep-check log="target/sd-sleep.log" port="":
+sd-sleep-check log="target/sd-sleep.log" port="": opencore-aacdec
     THEO_SD_FAULT=sleep ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features sd-check --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
     python3 -I tools/passive-monitor.py {{quote(log)}} {{ if port != "" { quote(port) } else { "" } }}
 
 # Flash a build that keeps the view upright and logs the raw accelerometer
 # axes once a second, to measure `IMU_AXES` in `src/device/mod.rs`.
-imu-calibrate port="":
+imu-calibrate port="": opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features imu-calibration --monitor --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
 
 # Fetch Helix AAC and MP3 (pinned, RPSL/RCSL, kept under target/) and 30 s AAC/MP3
@@ -148,20 +152,20 @@ audio-bench log="target/audio-bench.log" port="": audio-bench-inputs
 
 # Flash a build that hangs once to trip the watchdog, and record the log
 # from boot: the next start must report the display reboot count it set.
-watchdog-check log="target/watchdog.log" port="":
+watchdog-check log="target/watchdog.log" port="": opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features watchdog-check --monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee {{log}}
 
 # Flash a build that hangs at every start, then record the log with
 # `monitor-passive`: the third watchdog reset in a row must stop into deep
 # sleep (t-66); a BOOT press starts the loop again.
-watchdog-loop log="target/watchdog-loop.log" port="":
+watchdog-loop log="target/watchdog-loop.log" port="": opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features watchdog-loop --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
     python3 -I tools/passive-monitor.py {{quote(log)}} {{ if port != "" { quote(port) } else { "" } }}
 
 # Flash a build that counts deep sleeps in an always-on RTC register and
 # logs the count and the raw reset state at each start (t-67), then record
 # the log with `monitor-passive`: stop, wake, and read the start after it.
-sleep-check log="target/sleep.log" port="":
+sleep-check log="target/sleep.log" port="": opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features sleep-check --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
     python3 -I tools/passive-monitor.py {{quote(log)}} {{ if port != "" { quote(port) } else { "" } }}
 
@@ -187,7 +191,7 @@ sd-format device sectors="":
 
 # Run the HAL-independent unit tests on the host.
 test: opencore-aacdec
-    RUSTUP_TOOLCHAIN=stable cargo test -p theo-drivers -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png --target {{host_target}}
+    RUSTUP_TOOLCHAIN=stable cargo test -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png --target {{host_target}}
     RUSTUP_TOOLCHAIN=stable cargo test -p theo-podcasts --example prepare_image --target {{host_target}}
     # The vendored esp-radio's TX gate (t-172) is dependency-free: test it alone.
     mkdir -p target/host
@@ -215,6 +219,7 @@ miri:
     trap 'rm -rf "$scratch"' EXIT
     cd "$scratch"
     PATH="$nightly_bin:$PATH" cargo miri test --manifest-path "{{justfile_directory()}}/crates/theo-drivers/Cargo.toml" --target {{host_target}}
+    PATH="$nightly_bin:$PATH" cargo miri test --manifest-path "{{justfile_directory()}}/crates/theo-audio/Cargo.toml" --target {{host_target}}
 
 # Check dependencies for security advisories and license compatibility.
 audit:
@@ -242,9 +247,9 @@ clean:
 # Explicitly ERASE the SD card inside the board and publish layout v3 (ADR-0021, ADR-0022).
 # `sectors` and `card` must match the boot log ("microSD capacity: N blocks",
 # "microSD card id: ID"); any other card, or one already on v3, is untouched.
-sd-provision-v3 sectors card log="target/sd-provision-v3.log" port="":
+sd-provision-v3 sectors card log="target/sd-provision-v3.log" port="": opencore-aacdec
     set -o pipefail; THEO_SD_PROVISION={{quote("v3:" + sectors + ":" + card)}} ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features sd-provision --monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee {{quote(log)}}
 
 # Explicitly provision the SD card inside the board, preserving an existing LittleFS.
-sd-provision log="target/sd-provision.log" port="":
+sd-provision log="target/sd-provision.log" port="": opencore-aacdec
     THEO_SD_PROVISION=format ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features sd-provision --monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee {{quote(log)}}

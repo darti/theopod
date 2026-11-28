@@ -28,15 +28,22 @@
 //! providing another `device` module with the same items, where `Display`
 //! implements [`theo_drivers::Panel`].
 
+#[cfg(not(feature = "audio-bench"))]
+mod aac;
 #[cfg(feature = "audio-bench")]
 pub(crate) mod audio_bench;
+#[cfg(not(feature = "audio-bench"))]
+mod audio_out;
 #[cfg(feature = "audio-bench")]
 pub(crate) mod audio_tone;
+mod es8311;
 mod esp_qspi;
 mod expander;
 mod i2c_bus;
 mod logging;
 pub mod network;
+#[cfg(not(feature = "audio-bench"))]
+pub(crate) mod player;
 mod psram_tx_buf;
 mod restart;
 mod sd;
@@ -66,6 +73,8 @@ use esp_hal::{
 };
 use static_cell::StaticCell;
 
+#[cfg(not(feature = "audio-bench"))]
+pub use self::audio_out::spawn_control as spawn_audio;
 pub use self::expander::{Expander, Touch};
 #[expect(
     unused_imports,
@@ -289,6 +298,23 @@ impl Board {
             dout: peripherals.GPIO8,
             amp: peripherals.GPIO46,
         });
+        // The podcast player (t-201): codec control on core0, I2S on core1.
+        #[cfg(not(feature = "audio-bench"))]
+        audio_out::store(
+            audio_out::ControlHw {
+                i2c,
+                amp: peripherals.GPIO46,
+            },
+            audio_out::FeedHw {
+                i2s: peripherals.I2S0,
+                dma: peripherals.DMA_CH2,
+                mclk: peripherals.GPIO16,
+                bclk: peripherals.GPIO9,
+                ws: peripherals.GPIO45,
+                dout: peripherals.GPIO8,
+            },
+            peripherals.FROM_CPU_INTR2,
+        );
         let deep_sleep = DeepSleep::new(peripherals.LPWR);
         // Before the panel bring-up, which a hang may be in.
         let park = match start {

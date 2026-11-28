@@ -6,6 +6,9 @@ pub enum SetupCommand {
     Time(u32),
     Follow(heapless::String<256>),
     Read(EpisodeId),
+    /// `PLAY` (the first downloaded episode) or `PLAY <id>`.
+    Play(Option<EpisodeId>),
+    Stop,
     Sync,
     Retry,
     Status,
@@ -31,8 +34,16 @@ pub fn parse(line: &str) -> Result<SetupCommand, InvalidSetup> {
             return Err(InvalidSetup);
         }
         SetupCommand::Read(EpisodeId(id))
+    } else if let Some(id) = line.strip_prefix("PLAY ") {
+        let id = id.parse().map_err(|_| InvalidSetup)?;
+        if id == 0 {
+            return Err(InvalidSetup);
+        }
+        SetupCommand::Play(Some(EpisodeId(id)))
     } else {
         match line {
+            "PLAY" => SetupCommand::Play(None),
+            "STOP" => SetupCommand::Stop,
             "SYNC" => SetupCommand::Sync,
             "RETRY" => SetupCommand::Retry,
             "STATUS" => SetupCommand::Status,

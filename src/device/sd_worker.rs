@@ -203,6 +203,9 @@ pub async fn init(
             return;
         }
         IDENTIFIED.signal(Ok(()));
+        // The player's feeder preempts this core's thread mode (t-201).
+        #[cfg(not(feature = "audio-bench"))]
+        let player = crate::device::player::start_core1();
         static EXECUTOR: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
         EXECUTOR
             .init(esp_rtos::embassy::Executor::new())
@@ -215,6 +218,10 @@ pub async fn init(
                 spawner.spawn(
                     crate::device::audio_bench::run(stack_bottom).expect("audio bench once"),
                 );
+                #[cfg(not(feature = "audio-bench"))]
+                if let Some(producer) = player {
+                    spawner.spawn(crate::device::player::run(producer).expect("player once"));
+                }
             });
     });
     let deadline = Instant::now() + IDENTIFY_BUDGET + Duration::from_millis(OWNER_MARGIN_MS);
@@ -830,7 +837,10 @@ fn open_catalogue(db: RegionIo<CardIo>, layout: CardLayout) -> Option<Catalogue>
 fn install(slot: &mut Option<Psram<PodcastOwner>>, catalogue: Catalogue, units: UnitStore) -> bool {
     match Box::try_new_uninit_in(&esp_alloc::ExternalMemory) {
         Ok(memory) => {
-            *slot = Some(Box::write(memory, Runtime::new(catalogue, units)));
+            let mut runtime = Box::write(memory, Runtime::new(catalogue, units));
+            // `ReadAudio` replies are allocated in PSRAM (t-199).
+            runtime.set_chunk_allocator(&esp_alloc::ExternalMemory);
+            *slot = Some(runtime);
             true
         }
         Err(_) => {

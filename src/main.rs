@@ -119,6 +119,8 @@ async fn main(spawner: Spawner) {
         usb,
     } = Board::init().await;
     device::spawn_storage(spawner, sd);
+    #[cfg(not(feature = "audio-bench"))]
+    device::spawn_audio(spawner);
     podcasts::spawn(spawner, wifi, usb);
     input::spawn(spawner, button, deep_sleep, touch, imu);
     #[cfg(feature = "audio-bench")]

@@ -9,7 +9,6 @@
 //! through I2S0 + GDMA and logs what the DMA consumed.
 
 use embassy_time::{Duration, Instant, Timer};
-use embedded_hal_async::i2c::I2c as _;
 use esp_hal::{
     dma_tx_stream_buffer,
     gpio::{Level, Output, OutputConfig},
@@ -18,9 +17,11 @@ use esp_hal::{
     time::Rate,
 };
 
-use super::{I2cBus, I2cDevice};
+use super::{
+    I2cBus, I2cDevice,
+    es8311::{ADDRESS as ES8311, Es8311},
+};
 
-const ES8311: u8 = 0x18;
 const RATE_HZ: u32 = 48_000;
 const PLAY: Duration = Duration::from_secs(3);
 /// One 1 kHz period at 48 kHz, amplitude 8000 (about −12 dBFS).
@@ -62,64 +63,11 @@ pub fn take() -> Option<ToneHw> {
     TONE.lock(|tone| tone.borrow_mut().take())
 }
 
-struct Codec(I2cDevice);
-
-impl Codec {
-    async fn write(&mut self, reg: u8, value: u8) -> Result<(), &'static str> {
-        self.0
-            .write(ES8311, &[reg, value])
-            .await
-            .map_err(|_| "i2c write")
-    }
-
-    async fn read(&mut self, reg: u8) -> Result<u8, &'static str> {
-        let mut value = [0];
-        self.0
-            .write_read(ES8311, &[reg], &mut value)
-            .await
-            .map_err(|_| "i2c read")?;
-        Ok(value[0])
-    }
-
-    async fn update(&mut self, reg: u8, keep: u8, set: u8) -> Result<(), &'static str> {
-        let value = self.read(reg).await? & keep | set;
-        self.write(reg, value).await
-    }
-
-    /// `es8311_init` for 48 kHz, MCLK 256 x Fs from the pin, slave, 16-bit.
-    async fn init(&mut self) -> Result<(), &'static str> {
-        for value in [0x1f, 0x00, 0x80] {
-            self.write(0x00, value).await?;
-        }
-        self.write(0x01, 0x3f).await?; // all clocks on, MCLK from the pin
-        // Coefficients {12288000, 48000}: pre_div 1, mult 0, adc/dac_div 1,
-        // fs_mode 0, lrck 0x00ff, bclk_div 4, osr 0x10.
-        self.update(0x02, 0x07, 0).await?;
-        self.write(0x03, 0x10).await?;
-        self.write(0x04, 0x10).await?;
-        self.write(0x05, 0x00).await?;
-        self.update(0x06, 0xc0, 4 - 1).await?; // SCLK not inverted
-        self.update(0x07, 0xc0, 0x00).await?;
-        self.write(0x08, 0xff).await?;
-        self.update(0x00, 0xbf, 0).await?; // slave serial port
-        self.write(0x09, 3 << 2).await?; // SDP in: I2S, 16-bit
-        self.write(0x0a, 3 << 2).await?; // SDP out: I2S, 16-bit
-        self.write(0x0d, 0x01).await?; // analog power up
-        self.write(0x0e, 0x02).await?; // PGA + ADC modulator
-        self.write(0x12, 0x00).await?; // DAC power up
-        self.write(0x13, 0x10).await?; // output to the HP driver
-        self.write(0x1c, 0x6a).await?; // ADC EQ bypass, DC cancel
-        self.write(0x37, 0x08).await?; // DAC EQ bypass
-        self.write(0x32, 0x98).await?; // volume 60 %: 60 * 256 / 100 - 1
-        self.update(0x31, !0x60, 0).await // unmute
-    }
-}
-
 /// Initializes the codec, plays the tone, then mutes and powers the amp off.
 #[embassy_executor::task]
 pub async fn run(hw: ToneHw) {
     Timer::after_secs(1).await;
-    let mut codec = Codec(I2cDevice::new(hw.i2c));
+    let mut codec = Es8311::new(I2cDevice::new(hw.i2c));
     match codec.read(0xfd).await {
         Ok(id) => log::info!("audio-tone: ES8311 at {ES8311:#04x}, chip id reg 0xfd = {id:#04x}"),
         Err(error) => {
@@ -157,7 +105,12 @@ pub async fn run(hw: ToneHw) {
             return;
         }
     };
-    if let Err(error) = codec.init().await {
+    if let Err(error) = async {
+        codec.init().await?;
+        codec.unmute().await
+    }
+    .await
+    {
         log::error!("audio-tone: ES8311 init: {error}");
         return;
     }
@@ -182,7 +135,7 @@ pub async fn run(hw: ToneHw) {
         });
     }
     let elapsed_ms = start.elapsed().as_millis();
-    let _ = codec.update(0x31, 0xff, 0x60).await; // mute
+    let _ = codec.mute().await;
     amp.set_low();
     drop(transfer);
     // At 48 kHz stereo 16-bit the DMA drains 192,000 B/s.

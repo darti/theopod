@@ -474,6 +474,18 @@ impl<M: MediaStore> MediaStore for Probe<'_, M> {
     fn active(&self, id: EpisodeId) -> bool {
         self.inner.active(id)
     }
+    fn lease(&mut self, id: Option<EpisodeId>) {
+        self.inner.lease(id)
+    }
+    async fn read_audio(
+        &mut self,
+        cat: &mut Cat,
+        id: EpisodeId,
+        offset: u64,
+        out: &mut [u8],
+    ) -> Result<usize, M::Error> {
+        probed!(self, self.inner.read_audio(cat, id, offset, out))
+    }
     fn temp_len(&self, id: EpisodeId) -> Option<u64> {
         self.inner.temp_len(id)
     }
@@ -1039,4 +1051,98 @@ fn store_futures_hold_no_extent_sized_state() {
     for (name, size) in sizes {
         assert!(size <= MAX_FUTURE, "{name} future is {size} bytes");
     }
+}
+
+// Regression (t-199): playback reads whole sectors through the extents, at
+// any offset and length, across sector and 1 MiB unit boundaries.
+#[test]
+fn read_audio_round_trips_across_sector_and_unit_boundaries() {
+    block_on(async {
+        let image = Image::new();
+        let mut cat = image.create();
+        let mut disk = Disk::storing(4 * SECTORS);
+        let id = EpisodeId(9);
+        let len = UNIT_BYTES as usize + 5000;
+        let data: Vec<u8> = (0..len).map(|i| (i * 31 + i / 509) as u8).collect();
+        let mut media = open(&mut cat, &mut disk, 4);
+        media.reset_temp(&mut cat, id, None).await.unwrap();
+        for piece in data.chunks(3000) {
+            media.append_temp(&mut cat, id, piece).await.unwrap();
+        }
+        // Not published yet: nothing to read.
+        let mut out = [0u8; 8];
+        assert!(media.read_audio(&mut cat, id, 0, &mut out).await.is_err());
+        media.publish_temp(&mut cat, id).await.unwrap();
+        for (offset, n) in [
+            (0usize, 1usize),
+            (511, 2),
+            (512, 512),
+            (1, 4095),
+            (UNIT_BYTES as usize - 3, 9),
+            (UNIT_BYTES as usize - 512, 1024),
+            (UNIT_BYTES as usize, 4000),
+            (len - 5, 5),
+            (len - 5, 50),
+        ] {
+            let mut out = std::vec![0u8; n];
+            let read = media
+                .read_audio(&mut cat, id, offset as u64, &mut out)
+                .await
+                .unwrap();
+            let end = (offset + n).min(len);
+            assert_eq!(read, end - offset);
+            assert!(out[..read] == data[offset..end], "offset {offset} n {n}");
+        }
+        let mut out = [0u8; 16];
+        assert_eq!(
+            media
+                .read_audio(&mut cat, id, len as u64, &mut out)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            media
+                .read_audio(&mut cat, id, len as u64 + 9, &mut out)
+                .await
+                .unwrap(),
+            0
+        );
+        // A whole-file walk in odd pieces equals the file.
+        let mut all = Vec::new();
+        let mut buf = [0u8; 4093];
+        loop {
+            let n = media
+                .read_audio(&mut cat, id, all.len() as u64, &mut buf)
+                .await
+                .unwrap();
+            if n == 0 {
+                break;
+            }
+            all.extend_from_slice(&buf[..n]);
+        }
+        assert!(all == data);
+    });
+}
+
+// Regression (t-199): a leased published episode is never unlinked.
+#[test]
+fn unlink_audio_of_a_leased_episode_is_refused_until_released() {
+    block_on(async {
+        let image = Image::new();
+        let mut cat = image.create();
+        let mut media = open(&mut cat, Disk::counting(4 * SECTORS), 4);
+        let id = EpisodeId(3);
+        fill(&mut cat, &mut media, id, 5000).await;
+        media.lease(Some(id));
+        assert!(media.active(id));
+        assert!(matches!(
+            media.unlink_audio(&mut cat, id).await,
+            Err(UnitError::Invalid)
+        ));
+        assert_eq!(media.audio_len(&mut cat, id).await.unwrap(), Some(5000));
+        media.lease(None);
+        media.unlink_audio(&mut cat, id).await.unwrap();
+        assert_eq!(media.audio_len(&mut cat, id).await.unwrap(), None);
+    });
 }

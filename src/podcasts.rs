@@ -63,6 +63,19 @@ async fn setup(usb: USB_DEVICE<'static>) {
                         log::info!("podcasts: {}", network::status());
                         Ok(())
                     }
+                    #[cfg(not(feature = "audio-bench"))]
+                    Ok(SetupCommand::Play(id)) => {
+                        crate::device::player::request(crate::device::player::Request::Play(id));
+                        Ok(())
+                    }
+                    #[cfg(not(feature = "audio-bench"))]
+                    Ok(SetupCommand::Stop) => {
+                        crate::device::player::request(crate::device::player::Request::Stop);
+                        Ok(())
+                    }
+                    // The bench owns the speaker (t-164).
+                    #[cfg(feature = "audio-bench")]
+                    Ok(SetupCommand::Play(_) | SetupCommand::Stop) => Err(()),
                     Err(_) => Err(()),
                 };
                 if result.is_err() {

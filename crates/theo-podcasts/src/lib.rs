@@ -21,6 +21,7 @@ pub mod media;
 #[cfg(test)]
 mod media_test_support;
 pub mod network_policy;
+mod playback;
 pub mod provision;
 mod provision_guard;
 #[cfg(test)]

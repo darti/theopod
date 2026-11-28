@@ -6261,6 +6261,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
 
 [[package]]
+name = "theo-audio"
+version = "0.1.1"
+dependencies = [
+ "embassy-futures",
+ "speculoos",
+]
+
+[[package]]
 name = "theo-drivers"
 version = "0.1.1"
 dependencies = [
@@ -6316,6 +6324,7 @@ dependencies = [
  "slint",
  "slint-build",
  "static_cell",
+ "theo-audio",
  "theo-drivers",
  "theo-frame-dump",
  "theo-podcasts",

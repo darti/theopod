@@ -66,6 +66,25 @@ pub enum Command {
     DownloadChunk(AudioChunk),
     DownloadEnd(bool),
     Abort,
+    /// Lease the published audio of the episode (`None`: the first
+    /// `Available` one in id order within one bounded scan page) for
+    /// playback, replacing any previous lease. Answers `Playing`,
+    /// `NothingToPlay` (`None` and nothing found) or `Rejected` (an episode
+    /// that is not downloaded and published).
+    PlayStart(Option<EpisodeId>),
+    /// Up to `min(max, AUDIO_CHUNK)` bytes of the leased episode at `offset`;
+    /// `Audio`, empty at or after the end, `Rejected` unless `id` is leased.
+    ReadAudio {
+        id: EpisodeId,
+        offset: u64,
+        max: u32,
+    },
+    /// Save `position` (0 clears it) for `id` and release the lease if `id`
+    /// holds it.
+    PlayStop {
+        id: EpisodeId,
+        position: u64,
+    },
 }
 pub enum Reply {
     Offline,
@@ -99,6 +118,17 @@ pub enum Reply {
     /// (a commit, a reclaim scan or a tombstone sweep step): send the same
     /// command again.
     Pending,
+    /// `PlayStart`: the leased episode, its length and saved position (0
+    /// when none).
+    Playing {
+        id: EpisodeId,
+        len: u64,
+        position: u64,
+    },
+    /// `PlayStart(None)`: no downloaded episode found.
+    NothingToPlay,
+    /// `ReadAudio`: the bytes read.
+    Audio(AudioChunk),
 }
 impl Command {
     /// The variant name, for logs.
@@ -120,6 +150,9 @@ impl Command {
             Self::DownloadChunk(_) => "DownloadChunk",
             Self::DownloadEnd(_) => "DownloadEnd",
             Self::Abort => "Abort",
+            Self::PlayStart(_) => "PlayStart",
+            Self::ReadAudio { .. } => "ReadAudio",
+            Self::PlayStop { .. } => "PlayStop",
         }
     }
 }
@@ -142,6 +175,9 @@ impl Reply {
             Self::Downloaded(_) => "Downloaded",
             Self::Consumed(_) => "Consumed",
             Self::Pending => "Pending",
+            Self::Playing { .. } => "Playing",
+            Self::NothingToPlay => "NothingToPlay",
+            Self::Audio(_) => "Audio",
         }
     }
 }
@@ -178,6 +214,10 @@ pub struct Runtime<M: MediaStore> {
     download: Option<DownloadSession>,
     /// The partial kept for a same-boot resume (t-156), in place.
     resume: Resume,
+    /// The leased episode and its published length (`PlayStart`).
+    playing: Option<(EpisodeId, u64)>,
+    /// Allocator of `Reply::Audio` chunks; `ReadAudio` is refused without it.
+    chunks: Option<ChunkAllocator>,
     enabled: bool,
 }
 impl<M: MediaStore> Runtime<M> {
@@ -193,8 +233,15 @@ impl<M: MediaStore> Runtime<M> {
             },
             download: None,
             resume: Resume::new(),
+            playing: None,
+            chunks: None,
             enabled: true,
         }
+    }
+    /// Set where `Reply::Audio` chunks are allocated (PSRAM on the board).
+    /// Without it `ReadAudio` is rejected.
+    pub fn set_chunk_allocator(&mut self, allocator: ChunkAllocator) {
+        self.chunks = Some(allocator);
     }
     pub async fn handle(&mut self, command: Command, scratch: &mut [u8]) -> Result<Reply, Error> {
         if !self.enabled {
@@ -527,7 +574,89 @@ impl<M: MediaStore> Runtime<M> {
                 })
                 .await
             }
+            Command::PlayStart(id) => apart(self.play_start(*id, scratch)).await,
+            Command::ReadAudio { id, offset, max } => {
+                apart(self.read_audio(*id, *offset, *max)).await
+            }
+            Command::PlayStop { id, position } => {
+                apart(async move {
+                    // Regression (t-199): a failed save returned before this
+                    // release, so the episode stayed leased until reboot.
+                    if self.playing.is_some_and(|(leased, _)| leased == *id) {
+                        self.playing = None;
+                        self.media.lease(None);
+                    }
+                    self.catalogue
+                        .save_playback_position(*id, *position, scratch)
+                        .map_err(cat_error)?;
+                    Ok(Reply::Done)
+                })
+                .await
+            }
         }
+    }
+    async fn play_start(
+        &mut self,
+        id: Option<EpisodeId>,
+        scratch: &mut [u8],
+    ) -> Result<Reply, Error> {
+        let id = match id {
+            Some(id) => id,
+            None => {
+                let mut first = None;
+                self.catalogue
+                    .scan(None, scratch, |episode| {
+                        if first.is_none() && episode.state.audio == AudioState::Available {
+                            first = Some(episode.id);
+                        }
+                    })
+                    .map_err(cat_error)?;
+                match first {
+                    Some(id) => id,
+                    None => return Ok(Reply::NothingToPlay),
+                }
+            }
+        };
+        let available = self
+            .catalogue
+            .get(id, scratch)
+            .map_err(cat_error)?
+            .is_some_and(|e| e.state.audio == AudioState::Available);
+        let published = self.catalogue.completed_audio_len(id).map_err(cat_error)?;
+        let stored = self
+            .media
+            .audio_len(&mut self.catalogue, id)
+            .await
+            .map_err(|e| media_error::<M>(MediaError::Media(e)))?;
+        let len = match (available, published, stored) {
+            (true, Some(a), Some(b)) if a == b => a,
+            _ => return Err(Error::Invalid),
+        };
+        let position = self.catalogue.playback_position(id).map_err(cat_error)?;
+        self.media.lease(Some(id));
+        self.playing = Some((id, len));
+        Ok(Reply::Playing { id, len, position })
+    }
+    async fn read_audio(&mut self, id: EpisodeId, offset: u64, max: u32) -> Result<Reply, Error> {
+        let (leased, len) = self.playing.ok_or(Error::Invalid)?;
+        let allocator = self.chunks.ok_or(Error::Invalid)?;
+        if leased != id || !self.media.active(id) {
+            return Err(Error::Invalid);
+        }
+        let want = usize::try_from(len.saturating_sub(offset))
+            .unwrap_or(usize::MAX)
+            .min(AUDIO_CHUNK)
+            .min(max as usize);
+        let mut chunk = AudioChunk::new_in(allocator);
+        chunk.try_reserve_exact(want).map_err(|_| Error::Invalid)?;
+        chunk.resize(want, 0);
+        let read = self
+            .media
+            .read_audio(&mut self.catalogue, id, offset, &mut chunk)
+            .await
+            .map_err(|e| media_error::<M>(MediaError::Media(e)))?;
+        chunk.truncate(read);
+        Ok(Reply::Audio(chunk))
     }
 }
 fn cat_error(error: catalogue::Error) -> Error {

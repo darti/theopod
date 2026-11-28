@@ -100,6 +100,31 @@ impl MediaStore for HostMedia {
     fn active(&self, id: EpisodeId) -> bool {
         self.active.contains(&id.0)
     }
+    fn lease(&mut self, id: Option<EpisodeId>) {
+        self.active.clear();
+        self.active.extend(id.map(|id| id.0));
+    }
+    async fn read_audio(
+        &mut self,
+        _: &mut Catalogue,
+        id: EpisodeId,
+        offset: u64,
+        out: &mut [u8],
+    ) -> io::Result<usize> {
+        self.operation(|this| {
+            use std::io::{Read, Seek, SeekFrom};
+            let mut file = File::open(this.path(id, false))?;
+            file.seek(SeekFrom::Start(offset))?;
+            let mut n = 0;
+            while n < out.len() {
+                match file.read(&mut out[n..])? {
+                    0 => break,
+                    read => n += read,
+                }
+            }
+            Ok(n)
+        })
+    }
     fn temp_len(&self, id: EpisodeId) -> Option<u64> {
         fs::metadata(self.path(id, true)).ok().map(|m| m.len())
     }

@@ -33,8 +33,15 @@ fn main() {
         }
     }
 
+    let root = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let shim = root.join("tools/audio-bench/shim");
+    println!("cargo:rerun-if-changed={}", shim.display());
+    println!("cargo:rustc-link-search=native={}", out.display());
+    // The podcast player decodes AAC with it (t-200, ADR-0026).
+    opencore(&root, &shim, &out);
     if std::env::var_os("CARGO_FEATURE_AUDIO_BENCH").is_some() {
-        audio_bench();
+        audio_bench(&root, &shim, &out);
     }
 
     slint_build::compile_with_config(
@@ -50,15 +57,11 @@ fn main() {
 /// The RPSL/RCSL sources are fetched into `target/helix` by `just audio-bench`
 /// and never committed until the licence review; the clips stay in
 /// `target/audio-bench` (copyrighted audio).
-fn audio_bench() {
-    let root = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+fn audio_bench(root: &std::path::Path, shim: &std::path::Path, out: &std::path::Path) {
     let helix = root.join("target/helix");
-    let shim = root.join("tools/audio-bench/shim");
     let clips = root.join("target/audio-bench");
-    println!("cargo:rerun-if-changed={}", shim.display());
     println!("cargo:rerun-if-changed={}", clips.display());
     println!("cargo:rustc-env=THEO_AUDIO_CLIPS={}", clips.display());
-    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let mut objects = Vec::new();
     // Each decoder has its own coder.h/assembly.h: compile each directory
     // with only its own headers; symbols are prefixed (raac_, xmp3_).
@@ -111,22 +114,20 @@ fn audio_bench() {
         .status()
         .expect("xtensa-esp32s3-elf-ar on PATH");
     assert!(status.success(), "archiving Helix");
-    println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=helix");
-    opencore(&root, &shim, &out);
 }
 
 /// Builds the PacketVideo AAC decoder (opencore-aacdec, Apache-2.0) with
-/// HE-AAC v1/v2 for `audio-bench` (t-167).
+/// HE-AAC v1/v2 for the player (t-200) and `audio-bench` (t-167).
 ///
-/// `just audio-bench-inputs` fetches it from AOSP into `target/opencore-aacdec`
+/// `just opencore-aacdec` fetches it from AOSP into `target/opencore-aacdec`
 /// and applies `tools/opencore-aacdec/patches` (t-169, ADR-0028); the Android
 /// wrapper `SoftAAC.cpp` is left out, `theo_opencore.cpp` replaces it.
 fn opencore(root: &std::path::Path, shim: &std::path::Path, out: &std::path::Path) {
     let dir = root.join("target/opencore-aacdec");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut sources: Vec<_> = std::fs::read_dir(&dir)
-        .expect("run `just audio-bench-inputs` to fetch opencore-aacdec")
+        .expect("run `just opencore-aacdec` to fetch opencore-aacdec")
         .map(|entry| entry.unwrap().path())
         .filter(|path| {
             path.extension().is_some_and(|ext| ext == "cpp")

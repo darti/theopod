@@ -45,6 +45,10 @@ pub trait MediaStore {
     }
     /// Whether `id`'s audio is leased for playback.
     fn active(&self, id: EpisodeId) -> bool;
+    /// Lease `id`'s published audio for playback, replacing any previous
+    /// lease; `None` releases it. While leased, `active(id)` is true, so
+    /// reclaim, recovery and unlink leave the audio alone (ADR-0026 §4).
+    fn lease(&mut self, id: Option<EpisodeId>);
     /// Length of `id`'s temporary audio while it is the store's current
     /// one, from RAM without I/O; `None` otherwise. A partial kept for a
     /// same-boot resume continues from it (t-156).
@@ -79,6 +83,17 @@ pub trait MediaStore {
     /// Durably delete `id`'s published audio; idempotent when absent.
     async fn unlink_audio(&mut self, cat: &mut Catalogue, id: EpisodeId)
     -> Result<(), Self::Error>;
+    /// Read published audio of `id` from byte `offset` into `out`; returns
+    /// the bytes copied: `min(out.len(), len - offset)`, 0 at or after the
+    /// end. Changes nothing; never commits. `Invalid`-like errors for
+    /// absent audio are the store's choice.
+    async fn read_audio(
+        &mut self,
+        cat: &mut Catalogue,
+        id: EpisodeId,
+        offset: u64,
+        out: &mut [u8],
+    ) -> Result<usize, Self::Error>;
     /// Length of `id`'s published audio, if any.
     async fn audio_len(
         &mut self,

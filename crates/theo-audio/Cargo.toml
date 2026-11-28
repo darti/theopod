@@ -1,0 +1,10 @@
+[package]
+name = "theo-audio"
+version = "0.1.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dev-dependencies]
+embassy-futures.workspace = true
+speculoos.workspace = true

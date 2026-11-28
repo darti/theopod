@@ -25,3 +25,21 @@ fn setup_accepts_only_bounded_local_domain_commands_and_discards_overflow_line()
     }
     assert!(matches!(input.push(b'\n').unwrap(), Ok(SetupCommand::Sync)));
 }
+
+#[test]
+fn setup_parse_play_and_stop_returns_playback_commands() {
+    assert!(matches!(parse("PLAY"), Ok(SetupCommand::Play(None))));
+    assert!(matches!(
+        parse("PLAY 7"),
+        Ok(SetupCommand::Play(Some(crate::catalogue::EpisodeId(7))))
+    ));
+    assert!(matches!(parse(" STOP "), Ok(SetupCommand::Stop)));
+}
+
+#[test]
+fn setup_parse_play_with_zero_or_junk_id_is_invalid() {
+    assert!(parse("PLAY 0").is_err());
+    assert!(parse("PLAY x").is_err());
+    assert!(parse("PLAY -1").is_err());
+    assert!(parse("STOP 1").is_err());
+}

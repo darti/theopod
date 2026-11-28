@@ -417,6 +417,19 @@ impl MediaStore for Classified {
     fn active(&self, id: EpisodeId) -> bool {
         MediaStore::active(&self.inner, id)
     }
+    fn lease(&mut self, id: Option<EpisodeId>) {
+        MediaStore::lease(&mut self.inner, id)
+    }
+    async fn read_audio(
+        &mut self,
+        cat: &mut Catalogue,
+        id: EpisodeId,
+        offset: u64,
+        out: &mut [u8],
+    ) -> Result<usize, ClassifiedError> {
+        let r = self.inner.read_audio(cat, id, offset, out).await;
+        r.map_err(|_| ClassifiedError::Io)
+    }
     fn temp_len(&self, id: EpisodeId) -> Option<u64> {
         self.inner.temp_len(id)
     }
@@ -925,6 +938,22 @@ fn command_name_each_variant_returns_its_variant_name() {
         ),
         (Command::DownloadEnd(true), "DownloadEnd"),
         (Command::Abort, "Abort"),
+        (Command::PlayStart(None), "PlayStart"),
+        (
+            Command::ReadAudio {
+                id: EpisodeId(1),
+                offset: 0,
+                max: 1,
+            },
+            "ReadAudio",
+        ),
+        (
+            Command::PlayStop {
+                id: EpisodeId(1),
+                position: 0,
+            },
+            "PlayStop",
+        ),
     ];
     for (command, name) in commands {
         assert_eq!(command.name(), name);
@@ -968,8 +997,351 @@ fn reply_name_each_variant_returns_its_variant_name() {
         (Reply::Downloaded(DownloadOutcome::Complete), "Downloaded"),
         (Reply::Consumed(1), "Consumed"),
         (Reply::Pending, "Pending"),
+        (
+            Reply::Playing {
+                id: EpisodeId(1),
+                len: 1,
+                position: 0,
+            },
+            "Playing",
+        ),
+        (Reply::NothingToPlay, "NothingToPlay"),
+        (Reply::Audio(crate::test_support::audio_chunk(b"")), "Audio"),
     ];
     for (reply, name) in replies {
         assert_eq!(reply.name(), name);
     }
+}
+
+// Playback (t-199).
+use crate::media_test_support::available;
+
+fn bytes_of(len: usize) -> std::vec::Vec<u8> {
+    (0..len).map(|i| (i * 7 + i / 251) as u8).collect()
+}
+
+async fn read(
+    owner: &mut Runtime<HostMedia>,
+    id: u64,
+    offset: u64,
+    max: u32,
+) -> Option<std::vec::Vec<u8>> {
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    match owner
+        .handle(
+            Command::ReadAudio {
+                id: EpisodeId(id),
+                offset,
+                max,
+            },
+            &mut scratch,
+        )
+        .await
+    {
+        Ok(Reply::Audio(chunk)) => Some(chunk.to_vec()),
+        Err(Error::Invalid) => None,
+        _ => panic!("unexpected reply"),
+    }
+}
+
+fn playback_owner(
+    image: &Image,
+    files: &[(&str, bool, std::vec::Vec<u8>)],
+) -> (Runtime<HostMedia>, std::vec::Vec<EpisodeId>) {
+    let mut cat = image.create();
+    let mut media = HostMedia::new(root_for(image));
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    let ids = files
+        .iter()
+        .map(|(guid, read, bytes)| {
+            available(
+                &mut cat,
+                &mut media,
+                guid,
+                Some(1),
+                *read,
+                bytes,
+                &mut scratch,
+            )
+        })
+        .collect();
+    let mut owner = Runtime::new(cat, media);
+    owner.set_chunk_allocator(&allocator_api2::alloc::Global);
+    (owner, ids)
+}
+
+#[test]
+fn play_start_none_picks_the_first_available_episode() {
+    block_on(async {
+        let image = Image::new();
+        let (mut owner, ids) = playback_owner(
+            &image,
+            &[("a", false, bytes_of(10)), ("b", false, bytes_of(20))],
+        );
+        let mut scratch = [0; MAX_RECORD_BYTES];
+        let Ok(Reply::Playing { id, len, position }) =
+            owner.handle(Command::PlayStart(None), &mut scratch).await
+        else {
+            panic!()
+        };
+        assert_eq!((id, len, position), (ids[0], 10, 0));
+    });
+}
+
+#[test]
+fn play_start_explicit_id_replaces_the_previous_lease() {
+    block_on(async {
+        let image = Image::new();
+        let (mut owner, ids) = playback_owner(
+            &image,
+            &[("a", false, bytes_of(10)), ("b", false, bytes_of(20))],
+        );
+        let mut scratch = [0; MAX_RECORD_BYTES];
+        owner
+            .handle(Command::PlayStart(Some(ids[0])), &mut scratch)
+            .await
+            .unwrap();
+        let Ok(Reply::Playing { id, len, .. }) = owner
+            .handle(Command::PlayStart(Some(ids[1])), &mut scratch)
+            .await
+        else {
+            panic!()
+        };
+        assert_eq!((id, len), (ids[1], 20));
+        assert!(!owner.media.active(ids[0]));
+        assert!(owner.media.active(ids[1]));
+        assert!(read(&mut owner, ids[0].0, 0, 5).await.is_none());
+        assert_eq!(
+            read(&mut owner, ids[1].0, 0, 5).await.unwrap(),
+            bytes_of(20)[..5]
+        );
+    });
+}
+
+#[test]
+fn play_start_not_downloaded_or_unknown_is_rejected_and_none_has_nothing_to_play() {
+    block_on(async {
+        let image = Image::new();
+        let mut cat = image.create();
+        let mut scratch = [0; MAX_RECORD_BYTES];
+        let queued = cat
+            .upsert(
+                SubscriptionId(1),
+                EpisodeMetadata {
+                    guid: Some("q"),
+                    title: "q",
+                    enclosure: "https://cdn.example/audio",
+                    description: None,
+                    published: Some(1),
+                    enclosure_bytes: None,
+                    duration_seconds: None,
+                },
+                &mut scratch,
+            )
+            .unwrap()
+            .id;
+        let mut owner = Runtime::new(cat, HostMedia::new(root_for(&image)));
+        owner.set_chunk_allocator(&allocator_api2::alloc::Global);
+        assert!(matches!(
+            owner.handle(Command::PlayStart(None), &mut scratch).await,
+            Ok(Reply::NothingToPlay)
+        ));
+        assert!(matches!(
+            owner
+                .handle(Command::PlayStart(Some(queued)), &mut scratch)
+                .await,
+            Err(Error::Invalid)
+        ));
+        assert!(matches!(
+            owner
+                .handle(Command::PlayStart(Some(EpisodeId(99))), &mut scratch)
+                .await,
+            Err(Error::Invalid)
+        ));
+        assert!(!owner.media.active(queued));
+    });
+}
+
+#[test]
+fn read_audio_requires_the_lease_and_stops_at_the_end() {
+    block_on(async {
+        let image = Image::new();
+        let data = bytes_of(40_000);
+        let (mut owner, ids) = playback_owner(&image, &[("a", false, data.clone())]);
+        let id = ids[0].0;
+        let mut scratch = [0; MAX_RECORD_BYTES];
+        assert!(read(&mut owner, id, 0, 10).await.is_none());
+        owner
+            .handle(Command::PlayStart(Some(ids[0])), &mut scratch)
+            .await
+            .unwrap();
+        // Chunk cap, odd offset, short at EOF, empty at and after the end.
+        assert_eq!(
+            read(&mut owner, id, 0, u32::MAX).await.unwrap(),
+            data[..AUDIO_CHUNK]
+        );
+        assert_eq!(
+            read(&mut owner, id, 777, 100).await.unwrap(),
+            data[777..877]
+        );
+        assert_eq!(
+            read(&mut owner, id, 39_990, 100).await.unwrap(),
+            data[39_990..]
+        );
+        assert!(read(&mut owner, id, 40_000, 100).await.unwrap().is_empty());
+        assert!(read(&mut owner, id, 90_000, 100).await.unwrap().is_empty());
+        assert!(read(&mut owner, id, 0, 0).await.unwrap().is_empty());
+        // Round trip in odd-sized pieces.
+        let mut all = std::vec::Vec::new();
+        while let Some(piece) = read(&mut owner, id, all.len() as u64, 5003).await {
+            if piece.is_empty() {
+                break;
+            }
+            all.extend(piece);
+        }
+        assert!(all == data);
+    });
+}
+
+#[test]
+fn play_stop_saves_the_position_across_reopen_and_releases_the_lease() {
+    block_on(async {
+        let image = Image::new();
+        let (mut owner, ids) = playback_owner(&image, &[("a", false, bytes_of(10))]);
+        let mut scratch = [0; MAX_RECORD_BYTES];
+        owner
+            .handle(Command::PlayStart(Some(ids[0])), &mut scratch)
+            .await
+            .unwrap();
+        assert!(matches!(
+            owner
+                .handle(
+                    Command::PlayStop {
+                        id: ids[0],
+                        position: 321
+                    },
+                    &mut scratch
+                )
+                .await,
+            Ok(Reply::Done)
+        ));
+        assert!(!owner.media.active(ids[0]));
+        assert!(read(&mut owner, ids[0].0, 0, 5).await.is_none());
+        let Ok(Reply::Playing { position, .. }) = owner
+            .handle(Command::PlayStart(Some(ids[0])), &mut scratch)
+            .await
+        else {
+            panic!()
+        };
+        assert_eq!(position, 321);
+        drop(owner);
+        let mut cat = image.reopen();
+        assert_eq!(cat.playback_position(ids[0]).unwrap(), 321);
+    });
+}
+
+#[test]
+fn play_stop_of_a_non_leased_episode_saves_without_touching_the_lease() {
+    block_on(async {
+        let image = Image::new();
+        let (mut owner, ids) = playback_owner(
+            &image,
+            &[("a", false, bytes_of(10)), ("b", false, bytes_of(10))],
+        );
+        let mut scratch = [0; MAX_RECORD_BYTES];
+        owner
+            .handle(Command::PlayStart(Some(ids[0])), &mut scratch)
+            .await
+            .unwrap();
+        owner
+            .handle(
+                Command::PlayStop {
+                    id: ids[1],
+                    position: 8,
+                },
+                &mut scratch,
+            )
+            .await
+            .unwrap();
+        assert!(owner.media.active(ids[0]));
+        assert!(matches!(
+            owner
+                .handle(
+                    Command::PlayStop {
+                        id: EpisodeId(99),
+                        position: 8
+                    },
+                    &mut scratch
+                )
+                .await,
+            Err(Error::Invalid)
+        ));
+        assert!(owner.media.active(ids[0]));
+    });
+}
+
+// Regression (t-199): a read, leased episode is skipped by reclaim.
+#[test]
+fn leased_episode_is_not_reclaimed_while_playing() {
+    block_on(async {
+        let image = Image::new();
+        let (mut owner, ids) = playback_owner(
+            &image,
+            &[("a", true, bytes_of(10)), ("b", true, bytes_of(10))],
+        );
+        let mut scratch = [0; MAX_RECORD_BYTES];
+        owner
+            .handle(Command::PlayStart(Some(ids[0])), &mut scratch)
+            .await
+            .unwrap();
+        let victim = owner
+            .catalogue
+            .first_evictable(|id| owner.media.active(id))
+            .unwrap();
+        assert_eq!(victim, Some(ids[1]));
+        owner
+            .handle(
+                Command::PlayStop {
+                    id: ids[0],
+                    position: 0,
+                },
+                &mut scratch,
+            )
+            .await
+            .unwrap();
+        let victim = owner
+            .catalogue
+            .first_evictable(|id| owner.media.active(id))
+            .unwrap();
+        assert_eq!(victim, Some(ids[0]));
+    });
+}
+
+// Regression (t-199): a failed position save returned before the lease was
+// released, so reclaim skipped the episode until reboot.
+#[test]
+fn play_stop_whose_save_fails_still_releases_the_lease() {
+    block_on(async {
+        let image = Image::new();
+        let (mut owner, _) = playback_owner(&image, &[("a", false, bytes_of(10))]);
+        let mut scratch = [0; MAX_RECORD_BYTES];
+        // An episode the catalogue no longer knows, as after a delete.
+        let gone = EpisodeId(99);
+        owner.playing = Some((gone, 10));
+        owner.media.lease(Some(gone));
+
+        let reply = owner
+            .handle(
+                Command::PlayStop {
+                    id: gone,
+                    position: 5,
+                },
+                &mut scratch,
+            )
+            .await;
+
+        assert!(matches!(reply, Err(Error::Invalid)));
+        assert!(!owner.media.active(gone));
+        assert!(owner.playing.is_none());
+    });
 }

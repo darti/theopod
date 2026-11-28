@@ -1,9 +1,10 @@
 # ADR-0026: Decode podcast audio on the storage core and output it through I2S DMA
 
-- Status: Proposed (decoder benchmark and test tone measured on the board
-  2026-11-15, see "Board measurements"; playback not implemented)
+- Status: Accepted (2026-11-28, t-197: AAC playback of a downloaded episode
+  measured on the board, see "Playback measurements"; MP3, play while
+  downloading and the sparse seek index are not implemented yet)
 - Date: 2026-11-15
-- Related: t-164 (parent t-153), t-165 (licensing), t-167 (licence-clean
+- Related: t-197 (playback, sub-tasks t-198–t-203), t-164 (parent t-153), t-165 (licensing), t-167 (licence-clean
   decoders), t-168 (decoder decision revised); ADR-0004 (PSRAM DMA), ADR-0005 (shared I2C),
   ADR-0018 (bounded requests, `Scheduler`), ADR-0020 (media units, leases),
   ADR-0022 (one commit per podcast request), ADR-0023 (SD on core1), t-156
@@ -112,7 +113,7 @@ esp-alloc. Details and sources: side-session notes `t-164-decoders.md`.
   interrupts) but not its preemptive threads (`create_task` is `pub(crate)`
   for esp-radio).
 
-## Decision (proposed)
+## Decision
 
 1. **Decoders** (revised by t-168 after the t-165 licence review and the
    t-167 bench; Helix is no longer used, see Licensing).
@@ -300,6 +301,57 @@ unit; `nanomp3-core` still pinned at opt-level 1), same harness and clips:
   Rust, no `unsafe`). The decision above now uses them (t-168); the AAC
   patent licence is needed whichever decoder is used.
 
+## Playback measurements (t-197, 2026-11-28)
+
+First implementation (AAC only): `crates/theo-audio` (MP4 sniffing and
+`stbl` walk in 4 KiB pages, PCM ring), `src/device/aac.rs` (opencore-aacdec,
+state in PSRAM), `src/device/player.rs` (decoder task on core1),
+`src/device/audio_out.rs` (I2S feeder on core1, codec and amplifier on core0)
+and the podcast requests `PlayStart`, `ReadAudio` (16 KiB chunks) and
+`PlayStop` (position in the catalogue's `PLAYBACK` table). Started from the
+USB serial console with `PLAY [id]` and `STOP`.
+
+Board run, release build, episode 1 (Radio France, 8,154,376 B, AAC-LC
+48 kHz stereo), `PLAY` for 60 s, `STOP`, `PLAY` again for 25 s, `STOP`:
+
+| Run | Frames decoded | Mean cycles/frame | MHz for real time | Worst frame | Underruns | `ReadAudio` requests | Slowest request |
+|---|---|---|---|---|---|---|---|
+| 1 (from frame 0) | 2,890 | 621,524 | 28 (12 %) | 1,200,078 (5.0 ms) | 0 | 137 | 53 ms |
+| 2 (resumed at frame 2,797) | 1,254 | 591,220 | 27 (11 %) | 1,088,121 (4.5 ms) | 0 | 84 | 56 ms |
+| 3 (after review fixes, from frame 3,957) | 1,719 | 614,206 | 28 (12 %) | 1,166,320 (4.9 ms) | 0 | 101 | 52 ms |
+| 4 (resumed at frame 5,583) | 1,017 | 604,191 | 27 (11 %) | 1,171,339 (4.9 ms) | 0 | 78 | 58 ms |
+
+- 11,458,560 B played in run 1 = 59.7 s at 192,000 B/s: the output keeps
+  real time with no silent refill. The saved position (frame 2,797) trails
+  the decoded count by the PCM still queued at `STOP` (~2 s), and the second
+  `PLAY` resumed there.
+- Since the review fixes the feeder plays silence until the codec is
+  unmuted, so only audible PCM is counted: run 3 played 6,663,168 B
+  (1,626.75 frames) and the saved position moved by 1,626 frames.
+- Decoding costs 27–28 MHz here against 21.6 MHz in the bench (different
+  clip; the figure includes the downmix, ring pushes and the core1
+  interrupts that preempt it). The owner was idle (no download running).
+- Stacks (`just frame-check`, release network build): player task 26.5 KB
+  and SD owner 42.8 KB (one executor: the larger counts), feeder 1,056 B,
+  which interrupts either: frame-check bounds each task at 43,008 B and the
+  feeder at 2,048 B, so their sum stays within the 45,056 B core1 bound.
+
+Deviations from the decision above:
+- I2S0 (where the t-164 tone was confirmed), not I2S1.
+- The DMA ring is 4 × 3 KiB (64 ms at 48 kHz), not 8 × 4 KiB: internal RAM
+  left over is core0's main stack, and 32 KiB put the network task (74.8 KB)
+  over its bound. The feeder refills it at interrupt priority from the 2 s
+  PSRAM ring (96,000 frames); the board run had no underrun.
+- The speaker is mono: the player downmixes `(L + R) / 2` into both slots.
+- The decoder runs inside the player task's PSRAM future (`try_pin_in`),
+  which also holds the 4 KiB `stbl` pages and a 16 KiB read window.
+- `PlayStart` accepts only a fully downloaded (`Available`) episode, so play
+  while downloading (Decision 4) is not implemented; seeking walks `stsz`
+  page by page from the start (no sparse index yet); MP3 is not wired.
+- `.xt.prop` tables from the C++ objects made objdump print all code as
+  data, so `frame-check` read 0 B for every task; the recipe now strips them
+  and the script fails on an empty task frame.
+
 ## Licensing (t-165, 2026-11-15; not legal advice)
 
 Sources read: `RPSL.txt` (RPSL 1.0, rev. 28 Oct 2002), `RCSL.txt` and
@@ -431,7 +483,7 @@ licence choice; the decision takes that path (t-168).
   unit) and its opt-level 1 pin; any profile change re-runs
   `just audio-bench`.
 - New risks to verify on the board: core1 stack headroom with the feeder
-  interrupt (~2.4 KB today), owner request deadlines stretched by decode and
+  interrupt (owner 42.8 KB plus feeder 1.1 KB leave 1.1 KB under the 45 KB bound, t-197), owner request deadlines stretched by decode and
   feeder time, PIE state saving if PIE is ever used, PSRAM bandwidth with the
   display DMA (the PCM ring is in PSRAM; DMA reads stay in internal RAM).
 - Measured load on core1: ~9 % (AAC) or ~14 % (MP3) for decoding, so the

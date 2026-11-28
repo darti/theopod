@@ -40,6 +40,10 @@ pub(crate) const SUBSCRIPTION_EPISODES: TableDefinition<u64, u64> =
 /// largest is the last entry (ADR-0032).
 pub(crate) const SUBSCRIPTION_SIZES: TableDefinition<(u64, u64), ()> =
     TableDefinition::new("subscription_sizes");
+/// Episode id → saved playback position (opaque to the catalogue: the player
+/// stores an AAC frame index). An absent entry is position 0. Not opened by
+/// `validate`: a write transaction creates it, so no schema bump (t-199).
+pub(crate) const PLAYBACK: TableDefinition<u64, u64> = TableDefinition::new("playback");
 /// Named `u64` counters, keyed by the constants below.
 pub(crate) const COUNTERS: TableDefinition<&str, u64> = TableDefinition::new("counters");
 

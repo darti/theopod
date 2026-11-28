@@ -127,6 +127,10 @@ def main():
         if bound is None:
             continue
         used.add(bound[0])
+        if not frames.get(task):
+            # Regression (t-200): GCC objects' `.xt.prop` tables made objdump
+            # print the Rust code as data, so every task read 0 bytes.
+            sys.exit(f"frame-check: no frame in {task[:140]}: unreadable disassembly")
         size, chain = deepest(task, frames, calls)
         over = size > bound[1]
         print(f"{'OVER' if over else 'ok  '} {size:6} / {bound[1]:6} {task[:140]}")

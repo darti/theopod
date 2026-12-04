@@ -1,9 +1,12 @@
 //! One strict-TLS HTTP transfer: buffers, body reading and chunk storage.
 use super::{Clock, STOP, STOP_WAKE, at, bounded, domain, internal_free, protocol, request};
 use allocator_api2::vec::Vec;
-use core::{cell::Cell, sync::atomic::Ordering};
+use core::{
+    cell::Cell,
+    sync::atomic::{AtomicU32, Ordering},
+};
 use embassy_time::{Duration, Instant, with_timeout};
-use embedded_io_async::Read;
+use embedded_io_async::{Read, Write};
 use embedded_tls::{
     Aes128GcmSha256, Certificate, CertificateRef, CertificateVerifyRef, TlsCipherSuite, TlsClock,
     TlsConfig, TlsConnection, TlsContext, TlsError, TlsVerifier,
@@ -17,6 +20,7 @@ use theo_podcasts::{
     download::DownloadOutcome,
     media::AUDIO_CHUNK,
     network_policy::{Purpose, Redirects, ResponseHeaders, Root, endpoint},
+    recorded::Recorded,
     runtime::{Command, FEED_CHUNK, FeedChunk, Reply, audio_chunk},
     worker::{self, Error},
 };
@@ -48,6 +52,17 @@ const BODY_STEP_BYTES: usize = AUDIO_CHUNK;
 /// socket stays full during a download: the board, not the network, bounds
 /// it (t-161).
 const TCP_RX_BYTES: usize = 256 * 1024;
+/// Monotonic count of TLS errors that ended a request or body (t-207);
+/// timeouts are logged at their stage and not counted here.
+pub(super) static TRANSPORT_FAULTS: AtomicU32 = AtomicU32::new(0);
+/// Logs the TLS error behind a failed `stage`, which reqwless flattens
+/// into `Network(Other)` (t-207), and counts it.
+fn transport_fault(stage: &'static str, last: &Cell<Option<TlsError>>) {
+    if let Some(error) = last.take() {
+        TRANSPORT_FAULTS.fetch_add(1, Ordering::Relaxed);
+        log::warn!("network: {stage} transport {error:?}");
+    }
+}
 pub(super) struct Buffers {
     tcp_rx: Vec<u8, &'static esp_alloc::ExternalMemory>,
     tcp_tx: Vec<u8, &'static esp_alloc::ExternalMemory>,
@@ -132,6 +147,8 @@ pub(super) async fn transfer(
                 log::warn!("network: TLS {e:?}");
                 worker::handshake_error(e)
             })?;
+        let last_tls = Cell::new(None);
+        let mut tls = Recorded::new(&mut tls, &last_tls);
         // A kept audio partial resumes with `Range`/`If-Range` (t-156,
         // ADR-0029), sent on every hop: a redirect ignores them, and
         // If-Range makes the final host send the whole body unless its
@@ -176,11 +193,17 @@ pub(super) async fn transfer(
         )
         .await
         .map_err(at("request"))?
-        .map_err(|_| at("request")(Error::Network))?;
+        .map_err(|_| {
+            transport_fault("request", &last_tls);
+            at("request")(Error::Network)
+        })?;
         bounded(15, tls.flush())
             .await
             .map_err(at("flush"))?
-            .map_err(|_| at("flush")(Error::Network))?;
+            .map_err(|_| {
+                transport_fault("flush", &last_tls);
+                at("flush")(Error::Network)
+            })?;
         let response = bounded(
             15,
             reqwless::response::Response::read(&mut tls, Method::GET, &mut buffers.headers),
@@ -189,6 +212,7 @@ pub(super) async fn transfer(
         .map_err(at("response"))?
         .map_err(|e| {
             log::warn!("network: response {e:?}");
+            transport_fault("response", &last_tls);
             Error::Protocol
         })?;
         let status = response.status.0;
@@ -250,6 +274,7 @@ pub(super) async fn transfer(
             total: 0,
             started: Instant::now(),
             timing: &Timing::default(),
+            last_tls: &last_tls,
         };
         let mut sink = Store {
             purpose,
@@ -313,6 +338,8 @@ struct Body<'t, B> {
     total: usize,
     started: Instant,
     timing: &'t Timing,
+    /// The TLS error behind a failed read (t-207).
+    last_tls: &'t Cell<Option<TlsError>>,
 }
 impl<B: Read> theo_podcasts::body::BodyRead for Body<'_, B> {
     async fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
@@ -345,6 +372,7 @@ impl<B: Read> theo_podcasts::body::BodyRead for Body<'_, B> {
             })?
             .map_err(|e| {
                 log::warn!("network: body {e:?}");
+                transport_fault("body", self.last_tls);
                 Error::Network
             })?;
         t.read_us.set(t.read_us.get() + read.elapsed().as_micros());

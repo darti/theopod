@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 embedded-tls = { git = "https://github.com/embassy-rs/embedded-tls", rev = "6487c62bb084c33361822022e21836ddfd48388f", default-features = false }
 embassy-futures.workspace = true
+embedded-io-async.workspace = true
 heapless = { version = "0.9", default-features = false }
 redb.workspace = true
 theo-storage.workspace = true

@@ -31,7 +31,8 @@ the executor.
   `Range`/`If-Range`; `body`: chunk pump overlapping read N+1 with store N.
 - `worker`: transport-independent orchestration (`download_one`, shutdown,
   cancellation) over a `DownloadIo` trait; `service`: admission and fairness
-  of background work; `setup`: local USB setup grammar.
+  of background work; `setup`: local USB setup grammar; `recorded`: keeps
+  the TLS error reqwless flattens into `Network(Other)`.
 
 ## Data flow
 

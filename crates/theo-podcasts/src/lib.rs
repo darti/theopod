@@ -27,6 +27,7 @@ mod provision_guard;
 #[cfg(test)]
 mod prune_scale_tests;
 pub mod reclaim;
+pub mod recorded;
 pub mod recovery;
 pub mod resume;
 #[cfg(test)]

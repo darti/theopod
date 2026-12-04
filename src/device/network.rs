@@ -284,6 +284,7 @@ async fn work(
     let mut next_sync = Instant::now();
     let mut download_after = None;
     let mut reported_heals = esp_radio::wifi::tx_heals();
+    let mut reported_faults = transfer::TRANSPORT_FAULTS.load(Ordering::Relaxed);
     loop {
         if STOP.load(Ordering::Acquire) {
             STATUS.store(9, Ordering::Release);
@@ -391,6 +392,14 @@ async fn work(
                 heals.wrapping_sub(reported_heals)
             );
             reported_heals = heals;
+        }
+        let faults = transfer::TRANSPORT_FAULTS.load(Ordering::Relaxed);
+        if faults != reported_faults {
+            log::warn!(
+                "network: {} TLS error(s) during the last job (timeouts excluded)",
+                faults.wrapping_sub(reported_faults)
+            );
+            reported_faults = faults;
         }
         match result {
             Ok(true) => {

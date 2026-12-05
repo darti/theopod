@@ -52,6 +52,11 @@ const BODY_STEP_BYTES: usize = AUDIO_CHUNK;
 /// socket stays full during a download: the board, not the network, bounds
 /// it (t-161).
 const TCP_RX_BYTES: usize = 256 * 1024;
+/// Longest silence tolerated mid-body (t-208). At weak RSSI the link
+/// freezes for tens of seconds while TCP backs off its retransmissions;
+/// aborting at 15 s forced a new TCP + TLS handshake, which failed first.
+const BODY_STALL: Duration = Duration::from_secs(45);
+
 /// Monotonic count of TLS errors that ended a request or body (t-207);
 /// timeouts are logged at their stage and not counted here.
 pub(super) static TRANSPORT_FAULTS: AtomicU32 = AtomicU32::new(0);
@@ -356,7 +361,7 @@ impl<B: Read> theo_podcasts::body::BodyRead for Body<'_, B> {
         };
         let t = self.timing;
         let read = Instant::now();
-        let n = with_timeout(Duration::from_secs(15), self.reader.read(&mut buf[..limit]))
+        let n = with_timeout(BODY_STALL, self.reader.read(&mut buf[..limit]))
             .await
             .map_err(|_| {
                 log::warn!(

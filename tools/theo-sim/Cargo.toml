@@ -1,0 +1,36 @@
+[package]
+name = "theo-sim"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Host simulator for the Theo Pod UI (t-209)"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "theo-sim"
+path = "src/main.rs"
+
+[dependencies]
+# Own entry: the workspace one carries `unsafe-single-threaded` (firmware).
+# `live-preview` is only enabled on the command line (see the Justfile).
+# Bump `slint` and `i-slint-backend-winit` together with the workspace `slint`
+# entry (root Cargo.toml).
+# X11 only: `backend-winit` (and `unstable-winit-030`, which implies it) pulls
+# the Wayland stack and its quick-xml/ttf-parser advisories (ADR-0034).
+slint = { version = "1.18", default-features = false, features = ["compat-1-2", "std", "backend-winit-x11", "renderer-software", "software-renderer-systemfonts"] }
+# Winit event hook (`WinitWindowAccessor`) without `unstable-winit-030`: the
+# same crate `slint::winit_030` re-exports, pinned to slint's exact version.
+i-slint-backend-winit = { version = "=1.18.1", default-features = false, features = ["x11"] }
+theo-drivers.workspace = true
+png.workspace = true
+snafu.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+
+[dev-dependencies]
+speculoos.workspace = true

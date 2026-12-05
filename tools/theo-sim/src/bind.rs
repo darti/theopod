@@ -1,0 +1,246 @@
+//! Maps the fake backend onto the `Pod` global of the firmware UI.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use slint::{Model, ModelRc, VecModel};
+use theo_sim::backend as fake;
+
+use crate::{DownloadState, Episode, NetworkState, PlaybackState, Pod, Show};
+
+/// A request raised by the UI through a `Pod` callback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Intent {
+    /// `select-show(id)`.
+    SelectShow(i32),
+    /// `play(id)`.
+    Play(i32),
+    /// `pause()`.
+    Pause,
+    /// `resume()`.
+    Resume,
+    /// `seek-by(seconds)`.
+    SeekBy(i32),
+    /// `volume-up()`.
+    VolumeUp,
+    /// `volume-down()`.
+    VolumeDown,
+    /// `mark-played(id)`.
+    MarkPlayed(i32),
+}
+
+/// Applies an intent to the backend; negative ids are ignored.
+pub fn apply(backend: &mut fake::Backend, intent: Intent) {
+    match intent {
+        Intent::SelectShow(id) => {
+            if let Ok(id) = u32::try_from(id) {
+                backend.select_show(id);
+            }
+        }
+        Intent::Play(id) => {
+            if let Ok(id) = u32::try_from(id) {
+                backend.play(id);
+            }
+        }
+        Intent::Pause => backend.pause(),
+        Intent::Resume => backend.resume(),
+        Intent::SeekBy(seconds) => backend.seek_by(seconds),
+        Intent::VolumeUp => backend.volume_up(),
+        Intent::VolumeDown => backend.volume_down(),
+        Intent::MarkPlayed(id) => {
+            if let Ok(id) = u32::try_from(id) {
+                backend.mark_played(id);
+            }
+        }
+    }
+}
+
+/// Converts a backend value to a Slint `int`, saturating at `i32::MAX`.
+fn int(value: u32) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+/// Builds the row of one show.
+#[must_use]
+pub fn show_row(backend: &fake::Backend, show: &fake::Show) -> Show {
+    Show {
+        id: int(show.id),
+        title: show.title.as_str().into(),
+        unplayed: int(u32::try_from(backend.unplayed(show.id)).unwrap_or(u32::MAX)),
+    }
+}
+
+/// Builds the row of one episode.
+#[must_use]
+pub fn episode_row(episode: &fake::Episode) -> Episode {
+    let (download, download_percent) = download_state(&episode.download);
+    Episode {
+        id: int(episode.id),
+        show_id: int(episode.show_id),
+        title: episode.title.as_str().into(),
+        duration_s: int(episode.duration_s),
+        position_s: int(episode.position_s),
+        played: episode.played,
+        download,
+        download_percent,
+    }
+}
+
+/// Maps a download to its state and percentage (0 queued/failed, 100 done).
+#[must_use]
+pub fn download_state(download: &fake::Download) -> (DownloadState, i32) {
+    match *download {
+        fake::Download::Queued => (DownloadState::Queued, 0),
+        fake::Download::Downloading(percent) => (DownloadState::Downloading, i32::from(percent)),
+        fake::Download::Downloaded => (DownloadState::Downloaded, 100),
+        fake::Download::Failed => (DownloadState::Failed, 0),
+    }
+}
+
+/// One-line status shown in the control window.
+#[must_use]
+pub fn summary(backend: &fake::Backend, speed: u32) -> String {
+    let network = match backend.network() {
+        fake::Network::Offline => "offline",
+        fake::Network::Connecting => "connecting",
+        fake::Network::Online => "online",
+    };
+    let playback = match backend.playback() {
+        fake::Playback::Stopped => "stopped",
+        fake::Playback::Playing => "playing",
+        fake::Playback::Paused => "paused",
+    };
+    let charging = if backend.charging() {
+        " (charging)"
+    } else {
+        ""
+    };
+    format!(
+        "{} | Wi-Fi {network} | battery {}%{charging} | {playback} | x{speed}",
+        backend.scenario().name(),
+        backend.battery_percent(),
+    )
+}
+
+/// The two models bound to the `Pod` global, installed once.
+pub struct PodModels {
+    shows: Rc<VecModel<Show>>,
+    episodes: Rc<VecModel<Episode>>,
+}
+
+// By hand: Slint's `VecModel` has no `Debug`; row counts are what matters.
+impl std::fmt::Debug for PodModels {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PodModels")
+            .field("shows", &self.shows.row_count())
+            .field("episodes", &self.episodes.row_count())
+            .finish()
+    }
+}
+
+impl PodModels {
+    /// Creates the models and hands them to `pod`.
+    #[must_use]
+    pub fn install(pod: &Pod<'_>) -> Self {
+        let models = Self {
+            shows: Rc::new(VecModel::default()),
+            episodes: Rc::new(VecModel::default()),
+        };
+        pod.set_shows(ModelRc::from(models.shows.clone()));
+        pod.set_episodes(ModelRc::from(models.episodes.clone()));
+        models
+    }
+}
+
+/// Brings `model` in line with `rows`, touching as little as possible.
+///
+/// Replaces the whole vector when the id sequence changes (which resets a
+/// bound `ListView`'s scroll position), otherwise updates only the rows that
+/// differ.
+fn sync<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>, id: impl Fn(&T) -> i32) {
+    let same_ids = model.row_count() == rows.len()
+        && rows
+            .iter()
+            .enumerate()
+            .all(|(i, row)| model.row_data(i).is_some_and(|old| id(&old) == id(row)));
+    if !same_ids {
+        model.set_vec(rows);
+        return;
+    }
+    for (i, row) in rows.into_iter().enumerate() {
+        if model.row_data(i).as_ref() != Some(&row) {
+            model.set_row_data(i, row);
+        }
+    }
+}
+
+/// Writes the backend state into the `Pod` global.
+pub fn push(backend: &fake::Backend, models: &PodModels, pod: &Pod<'_>) {
+    pod.set_storage_ready(backend.storage_ready());
+    pod.set_selected_show(backend.selected_show().map_or(-1, int));
+    pod.set_playback(match backend.playback() {
+        fake::Playback::Stopped => PlaybackState::Stopped,
+        fake::Playback::Playing => PlaybackState::Playing,
+        fake::Playback::Paused => PlaybackState::Paused,
+    });
+    let playing = backend.now_playing();
+    pod.set_now_playing(playing.map_or(-1, |e| int(e.id)));
+    pod.set_now_playing_title(playing.map_or("", |e| e.title.as_str()).into());
+    pod.set_position_s(playing.map_or(0, |e| int(e.position_s)));
+    pod.set_duration_s(playing.map_or(0, |e| int(e.duration_s)));
+    pod.set_volume(i32::from(backend.volume()));
+    pod.set_network(match backend.network() {
+        fake::Network::Offline => NetworkState::Offline,
+        fake::Network::Connecting => NetworkState::Connecting,
+        fake::Network::Online => NetworkState::Online,
+    });
+    pod.set_battery_percent(i32::from(backend.battery_percent()));
+    pod.set_charging(backend.charging());
+
+    let shows = backend
+        .shows()
+        .iter()
+        .map(|show| show_row(backend, show))
+        .collect();
+    sync(&models.shows, shows, |row| row.id);
+    let episodes = backend
+        .episodes_of_selected()
+        .into_iter()
+        .map(episode_row)
+        .collect();
+    sync(&models.episodes, episodes, |row| row.id);
+}
+
+/// Builds a callback that applies an intent to the backend.
+///
+/// It does not push: the 250 ms tick does, which keeps property changes
+/// within the contract's 4 Hz cap however fast the input comes.
+fn handler(
+    backend: &Rc<RefCell<fake::Backend>>,
+    intent: impl Fn(i32) -> Intent + 'static,
+) -> impl Fn(i32) + 'static {
+    let backend = backend.clone();
+    move |arg| apply(&mut backend.borrow_mut(), intent(arg))
+}
+
+/// Registers every `Pod` callback; each applies its intent, and the next
+/// tick pushes the result.
+pub fn connect(backend: &Rc<RefCell<fake::Backend>>, pod: &Pod<'_>) {
+    let with_id = |intent: fn(i32) -> Intent| handler(backend, intent);
+    pod.on_select_show(with_id(Intent::SelectShow));
+    pod.on_play(with_id(Intent::Play));
+    pod.on_seek_by(with_id(Intent::SeekBy));
+    pod.on_mark_played(with_id(Intent::MarkPlayed));
+    let bare = |intent: Intent| {
+        let call = handler(backend, move |_| intent);
+        move || call(0)
+    };
+    pod.on_pause(bare(Intent::Pause));
+    pod.on_resume(bare(Intent::Resume));
+    pod.on_volume_up(bare(Intent::VolumeUp));
+    pod.on_volume_down(bare(Intent::VolumeDown));
+}
+
+#[cfg(test)]
+#[path = "bind_tests.rs"]
+mod bind_tests;

@@ -35,3 +35,4 @@
 | [0031](0031-collect-tombstones-after-a-complete-sync.md) | Collect tombstones after a complete sync | Accepted |
 | [0032](0032-prune-from-the-largest-subscription.md) | Prune from the largest subscription | Accepted; amends ADR-0030 |
 | [0033](0033-trust-the-proxycast-audio-origin.md) | Trust the proxycast audio origin | Accepted; amends ADR-0016 and ADR-0018 |
+| [0034](0034-simulate-the-ui-on-the-host.md) | Simulate the UI on the host | Accepted |

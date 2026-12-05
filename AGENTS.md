@@ -40,6 +40,8 @@ changes in `crates/theo-drivers`; `just audit` after dependency changes;
 sync; `just frame-check` after changing the SD owner, podcast runtime or
 network task (see `calibration-sd-logging.md`; it leaves a placeholder-
 credential image in `target/`, rebuild before flashing).
+`just sim` runs the UI on the host with live reload (`just sim-static`
+without); `ui/pod.slint` is the UI <-> firmware contract (see ADR-0034).
 Never flash or monitor (`flash`, `monitor`, `run`, `flash-monitor`,
 `flash-dump`, `monitor-log`, `monitor-passive`, `sleep-check`,
 `imu-calibrate`, `sd-provision-v3` (erases the card), `watchdog-*`) without an explicit request.

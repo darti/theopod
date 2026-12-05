@@ -1,0 +1,481 @@
+//! Fake podcast backend driving the simulated UI.
+//!
+//! A deliberate, UX-only stand-in for the firmware's `theo-podcasts` rules.
+//! Time is injected through [`Backend::tick`]; nothing here touches Slint.
+
+use std::time::Duration;
+
+use crate::catalogue;
+
+/// Seconds Wi-Fi needs to go from `Connecting` to `Online`.
+const CONNECT_SECONDS: u32 = 3;
+/// Download progress gained per simulated second, in percent.
+const DOWNLOAD_STEP: u8 = 5;
+/// Progress at which a `DownloadFailure` download fails.
+const FAILURE_PERCENT: u8 = 40;
+/// Seconds between two battery steps.
+const BATTERY_PERIOD: u32 = 60;
+/// Volume change per button press.
+const VOLUME_STEP: u8 = 5;
+const NANOS_PER_SECOND: u128 = 1_000_000_000;
+
+/// Simulated situation the device is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scenario {
+    /// Everything works.
+    Normal,
+    /// Wi-Fi never becomes available.
+    NoWifi,
+    /// Downloads fail once they reach 40 %.
+    DownloadFailure,
+    /// Storage is ready but holds no shows.
+    EmptyLibrary,
+    /// Battery starts at 5 %.
+    LowBattery,
+    /// No SD card is inserted.
+    NoCard,
+}
+
+impl Scenario {
+    /// Every scenario, in menu order.
+    pub const ALL: [Scenario; 6] = [
+        Scenario::Normal,
+        Scenario::NoWifi,
+        Scenario::DownloadFailure,
+        Scenario::EmptyLibrary,
+        Scenario::LowBattery,
+        Scenario::NoCard,
+    ];
+
+    /// Maps a 1-based menu index to a scenario.
+    #[must_use]
+    pub fn from_index(index: i32) -> Option<Scenario> {
+        let position = usize::try_from(index.checked_sub(1)?).ok()?;
+        Self::ALL.get(position).copied()
+    }
+
+    /// Returns the label shown in the scenario menu.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Scenario::Normal => "Normal",
+            Scenario::NoWifi => "No Wi-Fi",
+            Scenario::DownloadFailure => "Download failure",
+            Scenario::EmptyLibrary => "Empty library",
+            Scenario::LowBattery => "Low battery",
+            Scenario::NoCard => "No SD card",
+        }
+    }
+}
+
+/// Download state of one episode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Download {
+    /// Waiting for its turn.
+    Queued,
+    /// In progress, with a percentage.
+    Downloading(u8),
+    /// On the card and playable.
+    Downloaded,
+    /// Gave up; never retried.
+    Failed,
+}
+
+/// Player state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Playback {
+    /// Nothing loaded.
+    Stopped,
+    /// Audio running.
+    Playing,
+    /// Audio held at the current position.
+    Paused,
+}
+
+/// Wi-Fi state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Network {
+    /// No link.
+    Offline,
+    /// Associating.
+    Connecting,
+    /// Link is up.
+    Online,
+}
+
+/// A podcast show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Show {
+    /// Unique show id.
+    pub id: u32,
+    /// Display title.
+    pub title: String,
+}
+
+/// One episode of a show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Episode {
+    /// Unique episode id.
+    pub id: u32,
+    /// Owning show.
+    pub show_id: u32,
+    /// Display title.
+    pub title: String,
+    /// Total length in seconds.
+    pub duration_s: u32,
+    /// Saved playback position in seconds.
+    pub position_s: u32,
+    /// Whether it was listened to the end.
+    pub played: bool,
+    /// Download state.
+    pub download: Download,
+}
+
+/// The simulated device state machine.
+#[derive(Debug)]
+pub struct Backend {
+    scenario: Scenario,
+    shows: Vec<Show>,
+    episodes: Vec<Episode>,
+    selected: Option<u32>,
+    current: Option<u32>,
+    playback: Playback,
+    volume: u8,
+    wifi: bool,
+    network: Network,
+    connecting_s: u32,
+    battery: u8,
+    battery_s: u32,
+    charging: bool,
+    carry_ns: u128,
+    asleep: bool,
+}
+
+impl Backend {
+    /// Creates a backend in its initial state for a scenario.
+    #[must_use]
+    pub fn new(scenario: Scenario) -> Self {
+        let (shows, episodes) = catalogue::seed(scenario);
+        let wifi = scenario != Scenario::NoWifi;
+        Self {
+            scenario,
+            shows,
+            episodes,
+            selected: None,
+            current: None,
+            playback: Playback::Stopped,
+            volume: 61,
+            wifi,
+            network: if wifi {
+                Network::Connecting
+            } else {
+                Network::Offline
+            },
+            connecting_s: 0,
+            battery: if scenario == Scenario::LowBattery {
+                5
+            } else {
+                80
+            },
+            battery_s: 0,
+            charging: false,
+            carry_ns: 0,
+            asleep: false,
+        }
+    }
+
+    /// Returns the active scenario.
+    #[must_use]
+    pub fn scenario(&self) -> Scenario {
+        self.scenario
+    }
+
+    /// Switches scenario with a full reset, even to the same one.
+    pub fn set_scenario(&mut self, scenario: Scenario) {
+        *self = Self::new(scenario);
+    }
+
+    /// Advances simulated time, applying whole seconds one at a time.
+    ///
+    /// Ignored while asleep: the device is stopped.
+    pub fn tick(&mut self, elapsed: Duration) {
+        if self.asleep {
+            return;
+        }
+        self.carry_ns = self.carry_ns.saturating_add(elapsed.as_nanos());
+        while self.carry_ns >= NANOS_PER_SECOND {
+            self.carry_ns -= NANOS_PER_SECOND;
+            self.step_second();
+        }
+    }
+
+    fn step_second(&mut self) {
+        // Downloads see the network as it was at the start of the second.
+        self.step_downloads();
+        self.step_network();
+        self.step_battery();
+        self.step_playback();
+    }
+
+    fn step_network(&mut self) {
+        if self.network == Network::Connecting {
+            self.connecting_s += 1;
+            if self.connecting_s >= CONNECT_SECONDS {
+                self.network = Network::Online;
+            }
+        }
+    }
+
+    fn step_downloads(&mut self) {
+        if self.network != Network::Online {
+            return;
+        }
+        let failing = self.scenario == Scenario::DownloadFailure;
+        if let Some((e, p)) = self.episodes.iter_mut().find_map(|e| match e.download {
+            Download::Downloading(p) => Some((e, p)),
+            _ => None,
+        }) {
+            let p = p.saturating_add(DOWNLOAD_STEP);
+            e.download = if failing && p >= FAILURE_PERCENT {
+                Download::Failed
+            } else if p >= 100 {
+                Download::Downloaded
+            } else {
+                Download::Downloading(p)
+            };
+        } else if let Some(e) = self
+            .episodes
+            .iter_mut()
+            .find(|e| e.download == Download::Queued)
+        {
+            e.download = Download::Downloading(0);
+        }
+    }
+
+    fn step_battery(&mut self) {
+        self.battery_s += 1;
+        if self.battery_s >= BATTERY_PERIOD {
+            self.battery_s = 0;
+            self.battery = if self.charging {
+                self.battery.saturating_add(1).min(100)
+            } else {
+                self.battery.saturating_sub(1)
+            };
+        }
+    }
+
+    /// Advances only the current episode; others keep their saved position.
+    fn step_playback(&mut self) {
+        if self.playback != Playback::Playing {
+            return;
+        }
+        if let Some(e) = self.current_mut() {
+            e.position_s = e.position_s.saturating_add(1);
+            if e.position_s >= e.duration_s {
+                self.finish_current();
+            }
+        }
+    }
+
+    fn current_mut(&mut self) -> Option<&mut Episode> {
+        let id = self.current?;
+        self.episodes.iter_mut().find(|e| e.id == id)
+    }
+
+    fn finish_current(&mut self) {
+        if let Some(e) = self.current_mut() {
+            e.played = true;
+            e.position_s = 0;
+        }
+        self.current = None;
+        self.playback = Playback::Stopped;
+    }
+
+    /// Selects a show; unknown ids are ignored.
+    pub fn select_show(&mut self, id: u32) {
+        if self.shows.iter().any(|s| s.id == id) {
+            self.selected = Some(id);
+        }
+    }
+
+    /// Starts a downloaded episode from its saved position.
+    ///
+    /// Switching episodes keeps the previous one's position (a UX stand-in
+    /// for the firmware's resume rules).
+    pub fn play(&mut self, episode: u32) {
+        let playable = self
+            .episode(episode)
+            .is_some_and(|e| e.download == Download::Downloaded);
+        if !playable || (self.current == Some(episode) && self.playback == Playback::Playing) {
+            return;
+        }
+        self.current = Some(episode);
+        self.playback = Playback::Playing;
+    }
+
+    /// Stops the pod: pauses playback and freezes time until [`Self::wake`].
+    pub fn sleep(&mut self) {
+        self.pause();
+        self.asleep = true;
+    }
+
+    /// Wakes the pod: time runs again, playback stays paused.
+    pub fn wake(&mut self) {
+        self.asleep = false;
+    }
+
+    /// Pauses playback; only effective while playing.
+    pub fn pause(&mut self) {
+        if self.playback == Playback::Playing {
+            self.playback = Playback::Paused;
+        }
+    }
+
+    /// Resumes playback; only effective while paused.
+    pub fn resume(&mut self) {
+        if self.playback == Playback::Paused {
+            self.playback = Playback::Playing;
+        }
+    }
+
+    /// Moves the position, clamped to the episode; ignored when stopped.
+    pub fn seek_by(&mut self, seconds: i32) {
+        if self.playback == Playback::Stopped {
+            return;
+        }
+        let Some(e) = self.current_mut() else {
+            return;
+        };
+        let target =
+            (i64::from(e.position_s) + i64::from(seconds)).clamp(0, i64::from(e.duration_s));
+        // The clamp keeps the value within `0..=duration_s`.
+        e.position_s = u32::try_from(target).unwrap_or(e.duration_s);
+        if e.position_s >= e.duration_s {
+            self.finish_current();
+        }
+    }
+
+    /// Raises the volume by one step, up to 100.
+    pub fn volume_up(&mut self) {
+        self.volume = self.volume.saturating_add(VOLUME_STEP).min(100);
+    }
+
+    /// Lowers the volume by one step, down to 0.
+    pub fn volume_down(&mut self) {
+        self.volume = self.volume.saturating_sub(VOLUME_STEP);
+    }
+
+    /// Marks an episode played and rewinds it; unknown ids are ignored.
+    pub fn mark_played(&mut self, episode: u32) {
+        let Some(e) = self.episodes.iter_mut().find(|e| e.id == episode) else {
+            return;
+        };
+        e.played = true;
+        e.position_s = 0;
+        if self.current == Some(episode) {
+            self.current = None;
+            self.playback = Playback::Stopped;
+        }
+    }
+
+    /// Simulator control: Wi-Fi becomes available or drops.
+    pub fn set_wifi(&mut self, available: bool) {
+        if self.wifi == available {
+            return;
+        }
+        self.wifi = available;
+        self.connecting_s = 0;
+        self.network = if available {
+            Network::Connecting
+        } else {
+            Network::Offline
+        };
+    }
+
+    /// Simulator control: the charging cable is plugged or unplugged.
+    pub fn set_charging(&mut self, charging: bool) {
+        self.charging = charging;
+    }
+
+    /// Returns whether the SD card is usable.
+    #[must_use]
+    pub fn storage_ready(&self) -> bool {
+        self.scenario != Scenario::NoCard
+    }
+
+    /// Returns every show in catalogue order.
+    #[must_use]
+    pub fn shows(&self) -> &[Show] {
+        &self.shows
+    }
+
+    /// Counts the unplayed episodes of a show.
+    #[must_use]
+    pub fn unplayed(&self, show: u32) -> usize {
+        self.episodes
+            .iter()
+            .filter(|e| e.show_id == show && !e.played)
+            .count()
+    }
+
+    /// Returns the selected show id, if any.
+    #[must_use]
+    pub fn selected_show(&self) -> Option<u32> {
+        self.selected
+    }
+
+    /// Returns the selected show's episodes in catalogue order.
+    #[must_use]
+    pub fn episodes_of_selected(&self) -> Vec<&Episode> {
+        let Some(show) = self.selected else {
+            return Vec::new();
+        };
+        self.episodes.iter().filter(|e| e.show_id == show).collect()
+    }
+
+    /// Looks an episode up by id.
+    #[must_use]
+    pub fn episode(&self, id: u32) -> Option<&Episode> {
+        self.episodes.iter().find(|e| e.id == id)
+    }
+
+    /// Returns the player state.
+    #[must_use]
+    pub fn playback(&self) -> Playback {
+        self.playback
+    }
+
+    /// Returns the playing or paused episode, if any.
+    #[must_use]
+    pub fn now_playing(&self) -> Option<&Episode> {
+        self.current.and_then(|id| self.episode(id))
+    }
+
+    /// Returns the volume, 0 to 100.
+    #[must_use]
+    pub fn volume(&self) -> u8 {
+        self.volume
+    }
+
+    /// Returns the Wi-Fi state.
+    #[must_use]
+    pub fn network(&self) -> Network {
+        self.network
+    }
+
+    /// Returns the battery level, 0 to 100.
+    #[must_use]
+    pub fn battery_percent(&self) -> u8 {
+        self.battery
+    }
+
+    /// Returns whether the cable is plugged.
+    #[must_use]
+    pub fn charging(&self) -> bool {
+        self.charging
+    }
+}
+
+#[cfg(test)]
+#[path = "backend_tests.rs"]
+mod backend_tests;

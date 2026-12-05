@@ -18,6 +18,7 @@ install:
 check: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo check
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo check -p theo-podcasts
+    RUSTUP_TOOLCHAIN=stable cargo check -p theo-sim --target {{host_target}}
 
 # Clippy on the firmware (ESP toolchain) and the host crates.
 lint: opencore-aacdec
@@ -30,7 +31,7 @@ lint: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sleep-check -- -D warnings
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-check -- -D warnings
     THEO_SD_PROVISION=format LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-provision -- -D warnings
-    RUSTUP_TOOLCHAIN=stable cargo clippy -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png --target {{host_target}} --all-targets -- -D warnings
+    RUSTUP_TOOLCHAIN=stable cargo clippy -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}} --all-targets -- -D warnings
 
 build: opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo build --release
@@ -184,6 +185,15 @@ monitor-log log="target/frame.log" port="":
 frame-png log="target/frame.log" out="target/frame.png":
     RUSTUP_TOOLCHAIN=stable cargo run -q -p frame-png --target {{host_target}} -- {{log}} {{out}}
 
+# Host UI simulator with Slint live preview (t-209): edits to the .slint files
+# reload without a restart. Own target dir so switching recipes keeps both builds.
+sim:
+    SLINT_LIVE_PREVIEW=1 SLINT_SCALE_FACTOR=1 RUSTUP_TOOLCHAIN=stable cargo run -p theo-sim --features slint/live-preview --target {{host_target}} --target-dir target/sim-live
+
+# Host UI simulator with the UI compiled in (no live reload).
+sim-static:
+    SLINT_SCALE_FACTOR=1 RUSTUP_TOOLCHAIN=stable cargo run -p theo-sim --target {{host_target}}
+
 # Explicit destructive host provisioning; never called by boot/build/flash.
 # For a raw device supply its exact 512-byte sector count. Unmount it first.
 sd-format device sectors="":
@@ -191,7 +201,7 @@ sd-format device sectors="":
 
 # Run the HAL-independent unit tests on the host.
 test: opencore-aacdec
-    RUSTUP_TOOLCHAIN=stable cargo test -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png --target {{host_target}}
+    RUSTUP_TOOLCHAIN=stable cargo test -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}}
     RUSTUP_TOOLCHAIN=stable cargo test -p theo-podcasts --example prepare_image --target {{host_target}}
     # The vendored esp-radio's TX gate (t-172) is dependency-free: test it alone.
     mkdir -p target/host

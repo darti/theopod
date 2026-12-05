@@ -1,0 +1,123 @@
+import { MainWindow } from "../../../ui/main.slint";
+export { MainWindow }
+export { Pod, Show, Episode, DownloadState, PlaybackState, NetworkState } from "../../../ui/pod.slint";
+
+component SimButton inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    callback pressed();
+    callback released();
+    background: area.pressed ? #555555 : #333333;
+    border-radius: 4px;
+    min-width: 56px;
+    height: 28px;
+    Text {
+        text: root.label;
+        color: white;
+        font-size: 12px;
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+        changed pressed => {
+            if (self.pressed) {
+                root.pressed();
+            } else {
+                root.released();
+            }
+        }
+    }
+}
+
+export component ControlWindow inherits Window {
+    title: "Theo Pod — contrôles";
+    preferred-width: 420px;
+    preferred-height: 260px;
+    background: #202020;
+    forward-focus: keys;
+
+    in property <string> scenario-name;
+    in property <int> speed: 1;
+    in property <string> summary;
+    in property <bool> device-awake: true;
+
+    callback scenario(int);
+    callback toggle-speed();
+    callback rotate();
+    callback volume-up();
+    callback volume-down();
+    callback wifi();
+    callback charge();
+    callback snapshot();
+    callback wake();
+    callback boot-pressed();
+    callback boot-released();
+    callback boot-focus-lost();
+    callback key-pressed(string);
+    callback key-released(string);
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (!event.repeat) {
+                root.key-pressed(event.text);
+            }
+            accept
+        }
+        key-released(event) => {
+            root.key-released(event.text);
+            accept
+        }
+        changed has-focus => {
+            if (!self.has-focus) {
+                root.boot-focus-lost();
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        Text {
+            text: root.scenario-name + "  (x" + root.speed + ")";
+            color: white;
+            font-size: 14px;
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            for n in [1, 2, 3, 4, 5, 6]: SimButton {
+                label: n;
+                clicked => { root.scenario(n); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            SimButton { label: "Speed"; clicked => { root.toggle-speed(); } }
+            SimButton { label: "Rotate"; clicked => { root.rotate(); } }
+            SimButton { label: "Vol -"; clicked => { root.volume-down(); } }
+            SimButton { label: "Vol +"; clicked => { root.volume-up(); } }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            SimButton { label: "Wi-Fi"; clicked => { root.wifi(); } }
+            SimButton { label: "Charge"; clicked => { root.charge(); } }
+            SimButton { label: "Snapshot"; clicked => { root.snapshot(); } }
+            SimButton {
+                label: "BOOT";
+                pressed => { root.boot-pressed(); }
+                released => { root.boot-released(); }
+            }
+            if !root.device-awake: SimButton { label: "Wake"; clicked => { root.wake(); } }
+        }
+        Text {
+            text: "1-6 scenario  f speed  r rotate  +/- volume  w Wi-Fi  c charge  s snapshot  Return BOOT (hold = sleep)";
+            color: #888888;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.summary;
+            color: #cccccc;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}

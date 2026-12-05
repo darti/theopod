@@ -1,0 +1,645 @@
+use super::*;
+use speculoos::prelude::*;
+
+const NORMAL_SHOW_ONE: u32 = 1;
+/// Downloaded, 24 min, unplayed.
+const FRESH: u32 = 101;
+const FRESH_DURATION: u32 = 24 * 60;
+/// Downloaded, partially played at 600 s.
+const PARTIAL: u32 = 102;
+/// Downloading at 10 %.
+const BUSY: u32 = 103;
+/// Queued, behind `BUSY`.
+const NEXT: u32 = 104;
+
+fn secs(b: &mut Backend, n: u64) {
+    b.tick(Duration::from_secs(n));
+}
+
+fn online(scenario: Scenario) -> Backend {
+    let mut b = Backend::new(scenario);
+    secs(&mut b, 3);
+    b
+}
+
+fn download(b: &Backend, id: u32) -> Option<Download> {
+    b.episode(id).map(|e| e.download)
+}
+
+fn position(b: &Backend, id: u32) -> Option<u32> {
+    b.episode(id).map(|e| e.position_s)
+}
+
+fn playing_id(b: &Backend) -> Option<u32> {
+    b.now_playing().map(|e| e.id)
+}
+
+type Snapshot = (
+    Scenario,
+    bool,
+    Vec<Show>,
+    Option<u32>,
+    Vec<Option<Episode>>,
+    Playback,
+    Option<u32>,
+    u8,
+    Network,
+    u8,
+    bool,
+);
+
+fn snapshot(b: &Backend) -> Snapshot {
+    (
+        b.scenario(),
+        b.storage_ready(),
+        b.shows().to_vec(),
+        b.selected_show(),
+        (0..500).map(|id| b.episode(id).cloned()).collect(),
+        b.playback(),
+        playing_id(b),
+        b.volume(),
+        b.network(),
+        b.battery_percent(),
+        b.charging(),
+    )
+}
+
+// Time
+
+#[test]
+fn backend_tick_zero_is_noop() {
+    let mut b = online(Scenario::Normal);
+    let before = snapshot(&b);
+    b.tick(Duration::ZERO);
+    assert_that!(snapshot(&b)).is_equal_to(before);
+}
+
+#[test]
+fn backend_tick_accumulates_subsecond_remainders() {
+    let mut b = Backend::new(Scenario::Normal);
+    for _ in 0..29 {
+        b.tick(Duration::from_millis(100));
+    }
+    assert_that!(b.network()).is_equal_to(Network::Connecting);
+    b.tick(Duration::from_millis(100));
+    assert_that!(b.network()).is_equal_to(Network::Online);
+}
+
+#[test]
+fn backend_large_tick_equals_many_small_ticks() {
+    let mut big = Backend::new(Scenario::DownloadFailure);
+    let mut small = Backend::new(Scenario::DownloadFailure);
+    big.play(FRESH);
+    small.play(FRESH);
+    big.tick(Duration::from_secs(95));
+    for _ in 0..950 {
+        small.tick(Duration::from_millis(100));
+    }
+    assert_that!(snapshot(&big)).is_equal_to(snapshot(&small));
+}
+
+// Network
+
+#[test]
+fn backend_connecting_before_three_seconds() {
+    let mut b = Backend::new(Scenario::Normal);
+    assert_that!(b.network()).is_equal_to(Network::Connecting);
+    b.tick(Duration::from_millis(2999));
+    assert_that!(b.network()).is_equal_to(Network::Connecting);
+}
+
+#[test]
+fn backend_normal_connects_after_three_seconds() {
+    assert_that!(online(Scenario::Normal).network()).is_equal_to(Network::Online);
+}
+
+#[test]
+fn backend_no_wifi_stays_offline() {
+    let mut b = Backend::new(Scenario::NoWifi);
+    assert_that!(b.network()).is_equal_to(Network::Offline);
+    secs(&mut b, 600);
+    assert_that!(b.network()).is_equal_to(Network::Offline);
+}
+
+#[test]
+fn backend_wifi_drop_goes_offline_and_back() {
+    let mut b = online(Scenario::Normal);
+    b.set_wifi(false);
+    assert_that!(b.network()).is_equal_to(Network::Offline);
+    secs(&mut b, 10);
+    assert_that!(b.network()).is_equal_to(Network::Offline);
+    b.set_wifi(true);
+    assert_that!(b.network()).is_equal_to(Network::Connecting);
+    secs(&mut b, 2);
+    assert_that!(b.network()).is_equal_to(Network::Connecting);
+    secs(&mut b, 1);
+    assert_that!(b.network()).is_equal_to(Network::Online);
+}
+
+// Downloads
+
+#[test]
+fn backend_tick_online_advances_download_five_percent_per_second() {
+    let mut b = online(Scenario::Normal);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Downloading(10)));
+    secs(&mut b, 2);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Downloading(20)));
+}
+
+#[test]
+fn backend_download_reaching_hundred_is_downloaded() {
+    let mut b = online(Scenario::Normal);
+    secs(&mut b, 17);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Downloading(95)));
+    secs(&mut b, 1);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Downloaded));
+}
+
+#[test]
+fn backend_queued_starts_when_none_downloading() {
+    let mut b = online(Scenario::Normal);
+    secs(&mut b, 18);
+    assert_that!(download(&b, NEXT)).is_equal_to(Some(Download::Queued));
+    secs(&mut b, 1);
+    assert_that!(download(&b, NEXT)).is_equal_to(Some(Download::Downloading(0)));
+    secs(&mut b, 1);
+    assert_that!(download(&b, NEXT)).is_equal_to(Some(Download::Downloading(5)));
+}
+
+#[test]
+fn backend_offline_tick_keeps_downloads() {
+    let mut b = Backend::new(Scenario::NoWifi);
+    secs(&mut b, 600);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Downloading(10)));
+    assert_that!(download(&b, NEXT)).is_equal_to(Some(Download::Queued));
+}
+
+#[test]
+fn backend_download_failure_fails_at_forty_percent() {
+    let mut b = online(Scenario::DownloadFailure);
+    secs(&mut b, 5);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Downloading(35)));
+    secs(&mut b, 1);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Failed));
+}
+
+#[test]
+fn backend_fast_tick_still_fails_at_forty_percent() {
+    let mut b = Backend::new(Scenario::DownloadFailure);
+    secs(&mut b, 9);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Failed));
+    assert_that!(download(&b, NEXT)).is_equal_to(Some(Download::Queued));
+}
+
+#[test]
+fn backend_failed_stays_failed_and_queue_moves_on() {
+    let mut b = Backend::new(Scenario::DownloadFailure);
+    secs(&mut b, 10);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Failed));
+    assert_that!(download(&b, NEXT)).is_equal_to(Some(Download::Downloading(0)));
+    secs(&mut b, 200);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Failed));
+}
+
+// Battery
+
+#[test]
+fn backend_battery_unchanged_before_sixty_seconds() {
+    let mut b = Backend::new(Scenario::Normal);
+    assert_that!(b.battery_percent()).is_equal_to(80);
+    secs(&mut b, 59);
+    assert_that!(b.battery_percent()).is_equal_to(80);
+}
+
+#[test]
+fn backend_battery_drains_one_percent_per_minute() {
+    let mut b = Backend::new(Scenario::Normal);
+    secs(&mut b, 60);
+    assert_that!(b.battery_percent()).is_equal_to(79);
+    secs(&mut b, 120);
+    assert_that!(b.battery_percent()).is_equal_to(77);
+}
+
+#[test]
+fn backend_battery_floors_at_zero() {
+    let mut b = Backend::new(Scenario::LowBattery);
+    secs(&mut b, 60 * 10);
+    assert_that!(b.battery_percent()).is_equal_to(0);
+}
+
+#[test]
+fn backend_low_battery_starts_at_five() {
+    assert_that!(Backend::new(Scenario::LowBattery).battery_percent()).is_equal_to(5);
+}
+
+#[test]
+fn backend_charging_raises_battery_up_to_hundred() {
+    let mut b = Backend::new(Scenario::Normal);
+    assert_that!(b.charging()).is_false();
+    b.set_charging(true);
+    assert_that!(b.charging()).is_true();
+    secs(&mut b, 60);
+    assert_that!(b.battery_percent()).is_equal_to(81);
+    secs(&mut b, 60 * 40);
+    assert_that!(b.battery_percent()).is_equal_to(100);
+}
+
+// Playback
+
+#[test]
+fn backend_play_downloaded_resumes_saved_position() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(PARTIAL);
+    assert_that!(b.playback()).is_equal_to(Playback::Playing);
+    assert_that!(playing_id(&b)).is_equal_to(Some(PARTIAL));
+    assert_that!(position(&b, PARTIAL)).is_equal_to(Some(600));
+}
+
+#[test]
+fn backend_play_not_downloaded_keeps_current_playing() {
+    let mut b = Backend::new(Scenario::DownloadFailure);
+    b.play(FRESH);
+    secs(&mut b, 9);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Failed));
+    // Failed, queued and unknown ids, then a downloading one.
+    for id in [BUSY, NEXT, 999] {
+        b.play(id);
+        assert_that!(playing_id(&b)).is_equal_to(Some(FRESH));
+        assert_that!(position(&b, FRESH)).is_equal_to(Some(9));
+        assert_that!(b.playback()).is_equal_to(Playback::Playing);
+    }
+    let mut c = Backend::new(Scenario::Normal);
+    c.play(FRESH);
+    c.play(BUSY);
+    assert_that!(playing_id(&c)).is_equal_to(Some(FRESH));
+    assert_that!(c.playback()).is_equal_to(Playback::Playing);
+}
+
+#[test]
+fn backend_play_same_episode_is_noop() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    secs(&mut b, 5);
+    b.play(FRESH);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(5));
+    assert_that!(b.playback()).is_equal_to(Playback::Playing);
+}
+
+#[test]
+fn backend_play_other_keeps_previous_position() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    secs(&mut b, 10);
+    b.play(PARTIAL);
+    assert_that!(playing_id(&b)).is_equal_to(Some(PARTIAL));
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(10));
+    assert_that!(position(&b, PARTIAL)).is_equal_to(Some(600));
+    b.play(FRESH);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(10));
+}
+
+#[test]
+fn backend_play_played_episode_starts_at_zero() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.mark_played(PARTIAL);
+    b.play(PARTIAL);
+    assert_that!(position(&b, PARTIAL)).is_equal_to(Some(0));
+    assert_that!(b.playback()).is_equal_to(Playback::Playing);
+}
+
+#[test]
+fn backend_tick_playing_advances_position() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    secs(&mut b, 3);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(3));
+}
+
+#[test]
+fn backend_end_of_episode_marks_played_and_stops() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    b.seek_by(i32::try_from(FRESH_DURATION).unwrap_or(0) - 5);
+    secs(&mut b, 5);
+    assert_that!(b.episode(FRESH).map(|e| e.played)).is_equal_to(Some(true));
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(0));
+    assert_that!(b.playback()).is_equal_to(Playback::Stopped);
+    assert_that!(b.now_playing()).is_none();
+}
+
+#[test]
+fn backend_overshooting_tick_ends_at_duration() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    b.seek_by(i32::try_from(FRESH_DURATION).unwrap_or(0) - 5);
+    secs(&mut b, 100);
+    assert_that!(b.episode(FRESH).map(|e| e.played)).is_equal_to(Some(true));
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(0));
+    assert_that!(b.playback()).is_equal_to(Playback::Stopped);
+    assert_that!(b.now_playing()).is_none();
+}
+
+#[test]
+fn backend_pause_freezes_position() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    secs(&mut b, 5);
+    b.pause();
+    secs(&mut b, 10);
+    assert_that!(b.playback()).is_equal_to(Playback::Paused);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(5));
+    b.resume();
+    secs(&mut b, 2);
+    assert_that!(b.playback()).is_equal_to(Playback::Playing);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(7));
+}
+
+#[test]
+fn backend_pause_and_resume_when_stopped_are_noops() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.pause();
+    assert_that!(b.playback()).is_equal_to(Playback::Stopped);
+    b.resume();
+    assert_that!(b.playback()).is_equal_to(Playback::Stopped);
+    b.play(FRESH);
+    b.resume();
+    assert_that!(b.playback()).is_equal_to(Playback::Playing);
+    b.pause();
+    b.pause();
+    assert_that!(b.playback()).is_equal_to(Playback::Paused);
+}
+
+// Seek
+
+#[test]
+fn backend_seek_when_stopped_is_ignored() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.seek_by(30);
+    assert_that!(b.playback()).is_equal_to(Playback::Stopped);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(0));
+    assert_that!(position(&b, PARTIAL)).is_equal_to(Some(600));
+}
+
+#[test]
+fn backend_seek_before_start_clamps_to_zero() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    secs(&mut b, 5);
+    b.seek_by(-100);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(0));
+    assert_that!(b.playback()).is_equal_to(Playback::Playing);
+}
+
+#[test]
+fn backend_seek_to_duration_minus_one_keeps_playing() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    b.seek_by(i32::try_from(FRESH_DURATION).unwrap_or(0) - 1);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(FRESH_DURATION - 1));
+    assert_that!(b.playback()).is_equal_to(Playback::Playing);
+}
+
+#[test]
+fn backend_seek_to_end_finishes_episode() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    b.seek_by(i32::try_from(FRESH_DURATION).unwrap_or(0));
+    assert_that!(b.episode(FRESH).map(|e| e.played)).is_equal_to(Some(true));
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(0));
+    assert_that!(b.playback()).is_equal_to(Playback::Stopped);
+    assert_that!(b.now_playing()).is_none();
+}
+
+#[test]
+fn backend_seek_extremes_do_not_overflow() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    secs(&mut b, 5);
+    b.seek_by(i32::MIN);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(0));
+    assert_that!(b.playback()).is_equal_to(Playback::Playing);
+    b.seek_by(i32::MAX);
+    assert_that!(b.playback()).is_equal_to(Playback::Stopped);
+    assert_that!(b.episode(FRESH).map(|e| e.played)).is_equal_to(Some(true));
+}
+
+#[test]
+fn backend_seek_while_paused_moves_position() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    b.pause();
+    b.seek_by(30);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(30));
+    assert_that!(b.playback()).is_equal_to(Playback::Paused);
+}
+
+// Volume
+
+#[test]
+fn backend_volume_up_sequence_from_sixty_one() {
+    let mut b = Backend::new(Scenario::Normal);
+    assert_that!(b.volume()).is_equal_to(61);
+    let mut seen = Vec::new();
+    for _ in 0..9 {
+        b.volume_up();
+        seen.push(b.volume());
+    }
+    assert_that!(seen).is_equal_to(vec![66, 71, 76, 81, 86, 91, 96, 100, 100]);
+}
+
+#[test]
+fn backend_volume_down_from_hundred_is_ninety_five() {
+    let mut b = Backend::new(Scenario::Normal);
+    for _ in 0..8 {
+        b.volume_up();
+    }
+    assert_that!(b.volume()).is_equal_to(100);
+    b.volume_down();
+    assert_that!(b.volume()).is_equal_to(95);
+}
+
+#[test]
+fn backend_volume_down_sequence_reaches_zero() {
+    let mut b = Backend::new(Scenario::Normal);
+    let mut seen = Vec::new();
+    for _ in 0..14 {
+        b.volume_down();
+        seen.push(b.volume());
+    }
+    assert_that!(seen).is_equal_to(vec![56, 51, 46, 41, 36, 31, 26, 21, 16, 11, 6, 1, 0, 0]);
+}
+
+// Other
+
+#[test]
+fn backend_mark_played_updates_unplayed_count() {
+    let mut b = Backend::new(Scenario::Normal);
+    assert_that!(b.unplayed(NORMAL_SHOW_ONE)).is_equal_to(5);
+    b.mark_played(FRESH);
+    assert_that!(b.unplayed(NORMAL_SHOW_ONE)).is_equal_to(4);
+    assert_that!(b.unplayed(999)).is_equal_to(0);
+}
+
+#[test]
+fn backend_mark_played_clears_position_and_is_idempotent() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.mark_played(PARTIAL);
+    assert_that!(position(&b, PARTIAL)).is_equal_to(Some(0));
+    b.mark_played(PARTIAL);
+    b.mark_played(999);
+    assert_that!(position(&b, PARTIAL)).is_equal_to(Some(0));
+    assert_that!(b.episode(PARTIAL).map(|e| e.played)).is_equal_to(Some(true));
+    assert_that!(b.unplayed(NORMAL_SHOW_ONE)).is_equal_to(4);
+}
+
+#[test]
+fn backend_mark_played_on_playing_stops() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    b.mark_played(FRESH);
+    assert_that!(b.playback()).is_equal_to(Playback::Stopped);
+    assert_that!(b.now_playing()).is_none();
+}
+
+#[test]
+fn backend_select_show_lists_only_its_episodes() {
+    let mut b = Backend::new(Scenario::Normal);
+    assert_that!(b.selected_show()).is_none();
+    assert_that!(b.episodes_of_selected().is_empty()).is_true();
+    b.select_show(2);
+    let ids: Vec<u32> = b.episodes_of_selected().iter().map(|e| e.id).collect();
+    assert_that!(ids).is_equal_to(vec![201, 202, 203, 204]);
+}
+
+#[test]
+fn backend_select_unknown_show_is_ignored() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.select_show(99);
+    assert_that!(b.selected_show()).is_none();
+    b.select_show(3);
+    b.select_show(99);
+    assert_that!(b.selected_show()).is_equal_to(Some(3));
+}
+
+#[test]
+fn backend_select_show_does_not_touch_playback() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    secs(&mut b, 4);
+    b.select_show(2);
+    assert_that!(playing_id(&b)).is_equal_to(Some(FRESH));
+    assert_that!(b.playback()).is_equal_to(Playback::Playing);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(4));
+}
+
+#[test]
+fn backend_no_card_has_no_storage_and_no_shows() {
+    let b = Backend::new(Scenario::NoCard);
+    assert_that!(b.storage_ready()).is_false();
+    assert_that!(b.shows().is_empty()).is_true();
+}
+
+#[test]
+fn backend_empty_library_has_storage_and_no_shows() {
+    let b = Backend::new(Scenario::EmptyLibrary);
+    assert_that!(b.storage_ready()).is_true();
+    assert_that!(b.shows().is_empty()).is_true();
+}
+
+#[test]
+fn backend_scenario_switch_resets_everything() {
+    for target in Scenario::ALL {
+        let mut b = online(Scenario::Normal);
+        b.play(FRESH);
+        b.select_show(2);
+        b.volume_up();
+        b.set_charging(true);
+        b.mark_played(PARTIAL);
+        b.set_wifi(false);
+        b.tick(Duration::from_millis(59_600));
+        b.set_scenario(target);
+        let mut fresh = Backend::new(target);
+        assert_that!(snapshot(&b)).is_equal_to(snapshot(&fresh));
+        // Carries are cleared too: 0.5 s after a reset is not a full minute.
+        b.tick(Duration::from_millis(500));
+        fresh.tick(Duration::from_millis(500));
+        assert_that!(snapshot(&b)).is_equal_to(snapshot(&fresh));
+    }
+    let mut same = online(Scenario::Normal);
+    same.volume_down();
+    same.set_scenario(Scenario::Normal);
+    assert_that!(snapshot(&same)).is_equal_to(snapshot(&Backend::new(Scenario::Normal)));
+}
+
+// Regression (t-209): a long press stops the pod; playback is paused and the
+// backend is frozen while asleep, so waking has no position jump.
+#[test]
+fn sleep_pauses_playback_and_freezes_the_backend() {
+    let mut b = online(Scenario::Normal);
+    b.play(FRESH);
+    secs(&mut b, 5);
+    let before = position(&b, FRESH);
+    b.sleep();
+    assert_that!(b.playback()).is_equal_to(Playback::Paused);
+    secs(&mut b, 60);
+    assert_that!(position(&b, FRESH)).is_equal_to(before);
+    b.wake();
+    assert_that!(b.playback()).is_equal_to(Playback::Paused);
+    secs(&mut b, 1);
+    assert_that!(position(&b, FRESH)).is_equal_to(before);
+}
+
+#[test]
+fn sleep_freezes_downloads_and_battery() {
+    let mut b = online(Scenario::Normal);
+    let battery = b.battery_percent();
+    let busy = download(&b, BUSY);
+    b.sleep();
+    secs(&mut b, 600);
+    assert_that!(b.battery_percent()).is_equal_to(battery);
+    assert_that!(download(&b, BUSY)).is_equal_to(busy);
+}
+
+#[test]
+fn wake_resumes_ticking_and_playback_can_resume() {
+    let mut b = online(Scenario::Normal);
+    b.play(FRESH);
+    secs(&mut b, 5);
+    let before = position(&b, FRESH).unwrap_or(0);
+    b.sleep();
+    secs(&mut b, 30);
+    b.wake();
+    b.resume();
+    secs(&mut b, 3);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(before + 3));
+}
+
+#[test]
+fn backend_play_current_while_paused_resumes_at_same_position() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.play(FRESH);
+    secs(&mut b, 5);
+    b.pause();
+    b.play(FRESH);
+    assert_that!(b.playback()).is_equal_to(Playback::Playing);
+    assert_that!(playing_id(&b)).is_equal_to(Some(FRESH));
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(5));
+    secs(&mut b, 1);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(6));
+}
+
+#[test]
+fn backend_wifi_drop_mid_download_freezes_then_resumes_after_connecting() {
+    let mut b = online(Scenario::Normal);
+    secs(&mut b, 2);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Downloading(20)));
+    b.set_wifi(false);
+    secs(&mut b, 30);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Downloading(20)));
+    b.set_wifi(true);
+    secs(&mut b, 3);
+    assert_that!(b.network()).is_equal_to(Network::Online);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Downloading(20)));
+    secs(&mut b, 1);
+    assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Downloading(25)));
+}

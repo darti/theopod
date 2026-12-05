@@ -1,0 +1,117 @@
+use super::*;
+use speculoos::prelude::*;
+
+fn backend() -> fake::Backend {
+    let mut b = fake::Backend::new(fake::Scenario::Normal);
+    b.tick(std::time::Duration::from_secs(3));
+    b
+}
+
+fn fake_episode() -> fake::Episode {
+    fake::Episode {
+        id: 7,
+        show_id: 3,
+        title: "Titre".into(),
+        duration_s: 600,
+        position_s: 42,
+        played: true,
+        download: fake::Download::Downloading(35),
+    }
+}
+
+#[test]
+fn download_state_maps_all_four_states() {
+    assert_that!(download_state(&fake::Download::Queued)).is_equal_to((DownloadState::Queued, 0));
+    assert_that!(download_state(&fake::Download::Downloading(35)))
+        .is_equal_to((DownloadState::Downloading, 35));
+    assert_that!(download_state(&fake::Download::Downloaded))
+        .is_equal_to((DownloadState::Downloaded, 100));
+    assert_that!(download_state(&fake::Download::Failed)).is_equal_to((DownloadState::Failed, 0));
+}
+
+#[test]
+fn episode_row_maps_every_field() {
+    let row = episode_row(&fake_episode());
+    assert_that!(row).is_equal_to(Episode {
+        id: 7,
+        show_id: 3,
+        title: "Titre".into(),
+        duration_s: 600,
+        position_s: 42,
+        played: true,
+        download: DownloadState::Downloading,
+        download_percent: 35,
+    });
+}
+
+#[test]
+fn show_row_counts_unplayed() {
+    let mut b = backend();
+    let show = b.shows()[0].clone();
+    let total = b.unplayed(show.id);
+    b.mark_played(101);
+    let row = show_row(&b, &show);
+    assert_that!(row.id).is_equal_to(1);
+    assert_that!(row.title.as_str()).is_equal_to(show.title.as_str());
+    assert_that!(usize::try_from(row.unplayed).ok()).is_equal_to(Some(total - 1));
+}
+
+#[test]
+fn rows_saturate_large_ids() {
+    let mut episode = fake_episode();
+    episode.id = u32::MAX;
+    episode.show_id = u32::MAX;
+    let row = episode_row(&episode);
+    assert_that!(row.id).is_equal_to(i32::MAX);
+    assert_that!(row.show_id).is_equal_to(i32::MAX);
+    let show = fake::Show {
+        id: u32::MAX,
+        title: "x".into(),
+    };
+    assert_that!(show_row(&backend(), &show).id).is_equal_to(i32::MAX);
+}
+
+#[test]
+fn apply_maps_each_intent_to_its_backend_method() {
+    let mut b = backend();
+    apply(&mut b, Intent::SelectShow(2));
+    assert_that!(b.selected_show()).is_equal_to(Some(2));
+    apply(&mut b, Intent::Play(101));
+    assert_that!(b.playback()).is_equal_to(fake::Playback::Playing);
+    apply(&mut b, Intent::Pause);
+    assert_that!(b.playback()).is_equal_to(fake::Playback::Paused);
+    apply(&mut b, Intent::Resume);
+    assert_that!(b.playback()).is_equal_to(fake::Playback::Playing);
+    apply(&mut b, Intent::SeekBy(30));
+    assert_that!(b.now_playing().map(|e| e.position_s)).is_equal_to(Some(30));
+    let volume = b.volume();
+    apply(&mut b, Intent::VolumeDown);
+    assert_that!(b.volume()).is_less_than(volume);
+    apply(&mut b, Intent::VolumeUp);
+    assert_that!(b.volume()).is_equal_to(volume);
+    apply(&mut b, Intent::MarkPlayed(101));
+    assert_that!(b.episode(101).map(|e| e.played)).is_equal_to(Some(true));
+}
+
+#[test]
+fn apply_negative_id_is_ignored() {
+    let mut b = backend();
+    apply(&mut b, Intent::SelectShow(-1));
+    apply(&mut b, Intent::Play(-1));
+    apply(&mut b, Intent::MarkPlayed(-1));
+    assert_that!(b.selected_show()).is_none();
+    assert_that!(b.playback()).is_equal_to(fake::Playback::Stopped);
+    assert_that!(b.episode(101).map(|e| e.played)).is_equal_to(Some(false));
+}
+
+#[test]
+fn summary_names_scenario_network_battery_playback() {
+    let mut b = backend();
+    apply(&mut b, Intent::Play(101));
+    let text = summary(&b, 30);
+    assert_that!(text.contains("Normal")).is_true();
+    assert_that!(text.contains("online")).is_true();
+    assert_that!(text.contains("80%")).is_true();
+    assert_that!(text.contains("playing")).is_true();
+    assert_that!(text.contains("x30")).is_true();
+}

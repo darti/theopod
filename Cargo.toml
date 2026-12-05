@@ -1,6 +1,6 @@
 [workspace]
 exclude = ["vendor/littlefs", "vendor/esp-radio"]
-members = ["crates/theo-drivers", "crates/theo-frame-dump", "crates/theo-storage", "crates/theo-podcasts", "crates/theo-audio", "tools/aacdec-fuzz", "tools/frame-png"]
+members = ["crates/theo-drivers", "crates/theo-frame-dump", "crates/theo-storage", "crates/theo-podcasts", "crates/theo-audio", "tools/aacdec-fuzz", "tools/frame-png", "tools/theo-sim"]
 
 [workspace.package]
 edition = "2024"
@@ -37,6 +37,7 @@ sdio = "0.5.1"
 png = "0.18"
 slint = { version = "1.18", default-features = false, features = ["compat-1-2", "unsafe-single-threaded", "libm", "renderer-software"] }
 slint-build = "1.18"
+snafu = "0.8"
 sha2 = { version = "0.11", default-features = false }
 speculoos = "0.13"
 static_cell = "2.1"

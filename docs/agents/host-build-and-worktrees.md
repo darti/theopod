@@ -8,6 +8,9 @@ Read before any host build or when working from a worktree.
   checkout's `.cargo/config.toml` and links `-Tlinkall.x` twice
   ("region 'vectors_seg' already defined"): prefix link/flash recipes with
   `RUSTFLAGS="-C link-arg=-Tlinkall.x"`.
+- `just sim` / `just sim-static` run the host UI simulator (`tools/theo-sim`,
+  a host crate; ADR-0034); `just sim` builds into `target/sim-live` for live
+  preview.
 - Slint renderer behaviour (rotation, dirty regions) can be checked on the
   host with a scratch `std` crate using the same `slint` version and
   `renderer-software`, rendering into a buffer.

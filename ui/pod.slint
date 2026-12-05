@@ -1,0 +1,62 @@
+// UI <-> firmware contract (t-209). The backend sets every property; the UI
+// only calls callbacks and never computes domain state.
+//
+// Ids are opaque ids (>= 0) defined by the backend (the simulator uses its
+// catalogue ids); -1 means none. Every id-taking callback (`select-show`,
+// `play`, `mark-played`) takes such an id.
+//
+// Bounds: `shows` holds at most 50 rows; `episodes` holds the selected show
+// only, at most 50 rows, in an order the backend defines (the simulator:
+// catalogue order). Properties change at most 4 times a second.
+//
+// Units and ranges:
+// - `seek-by` is a signed delta in seconds.
+// - `position-s` and `duration-s` are in seconds; `duration-s` 0 means unknown.
+// - `volume` and `battery-percent` are 0..=100.
+// - `Show.unplayed` counts the episodes not marked played.
+// - `download-percent` is 0..=99 while downloading, 0 for queued/failed, 100
+//   for downloaded.
+//
+// Sim-first, no firmware source yet: `network`, `battery-percent`, `charging`,
+// `storage-ready`.
+
+export enum DownloadState { queued, downloading, downloaded, failed }
+export enum PlaybackState { stopped, playing, paused }
+export enum NetworkState { offline, connecting, online }
+
+export struct Show { id: int, title: string, unplayed: int }
+
+export struct Episode {
+    id: int,
+    show-id: int,
+    title: string,
+    duration-s: int,
+    position-s: int,
+    played: bool,
+    download: DownloadState,
+    download-percent: int,
+}
+
+export global Pod {
+    in property <bool> storage-ready;
+    in property <[Show]> shows;
+    in property <int> selected-show: -1;
+    in property <[Episode]> episodes;
+    in property <PlaybackState> playback;
+    in property <int> now-playing: -1;
+    in property <string> now-playing-title;
+    in property <int> position-s;
+    in property <int> duration-s;
+    in property <int> volume;
+    in property <NetworkState> network;
+    in property <int> battery-percent;
+    in property <bool> charging;
+    callback select-show(int);
+    callback play(int);
+    callback pause();
+    callback resume();
+    callback seek-by(int);
+    callback volume-up();
+    callback volume-down();
+    callback mark-played(int);
+}

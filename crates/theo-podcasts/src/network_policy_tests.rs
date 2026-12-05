@@ -194,3 +194,65 @@ fn request_headers_send_range_and_if_range_only_to_resume() {
     let max = request_headers(&mut buf, u64::MAX, "\"v1\"", "");
     assert_eq!(max[2], ("Range", "bytes=18446744073709551615-"));
 }
+#[test]
+fn audio_proxycast_enclosure_redirects_to_media_under_isrg_root() {
+    // Regression (t-222): proxycast.radiofrance.fr enclosures were refused as
+    // Authority before their 302 to media.radiofrance-podcast.net.
+    let url = "https://proxycast.radiofrance.fr/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0/episode.mp3";
+    let e = endpoint(url, Purpose::Audio).unwrap();
+    assert_eq!(e.host, "proxycast.radiofrance.fr");
+    assert_eq!(e.root, Root::IsrgX1);
+    let mut r = Redirects::new(url, Purpose::Audio).unwrap();
+    let media = "https://media.radiofrance-podcast.net/podcast09/episode.mp3";
+    assert_eq!(r.follow(media).unwrap(), media);
+}
+#[test]
+fn endpoint_proxycast_outside_audio_shape_is_refused() {
+    // Regression (t-222): proxycast is trusted for `/<id>/<file>` audio only.
+    let url = "https://proxycast.radiofrance.fr/0b1c2d3e/episode.mp3";
+    assert_eq!(endpoint(url, Purpose::Feed).err(), Some(Error::Authority));
+    for bad in [
+        "https://proxycast.radiofrance.fr/",
+        "https://proxycast.radiofrance.fr/episode.mp3",
+        "https://proxycast.radiofrance.fr//episode.mp3",
+        "https://proxycast.radiofrance.fr/0b1c2d3e/",
+        "https://proxycast.radiofrance.fr.evil.example/a/b",
+        "https://evil.proxycast.radiofrance.fr/a/b",
+        "https://proxycast.radiofrance.fr:443/a/b",
+        "http://proxycast.radiofrance.fr/a/b",
+    ] {
+        assert!(endpoint(bad, Purpose::Audio).is_err(), "{bad}");
+    }
+}
+#[test]
+fn redirects_proxycast_to_unknown_host_is_refused() {
+    // Regression (t-222): the new origin cannot hand the download to any host.
+    let mut r = Redirects::new(
+        "https://proxycast.radiofrance.fr/0b1c2d3e/episode.mp3",
+        Purpose::Audio,
+    )
+    .unwrap();
+    assert_eq!(
+        r.follow("https://evil.example/episode.mp3"),
+        Err(Error::Authority)
+    );
+}
+#[test]
+fn log_host_keeps_only_a_plain_host() {
+    // Regression (t-222): refusal logs name the origin, never path or query.
+    assert_eq!(
+        log_host("https://proxycast.radiofrance.fr/uuid/a.mp3?t=1"),
+        "proxycast.radiofrance.fr"
+    );
+    assert_eq!(log_host("http://evil.example?x"), "evil.example");
+    for opaque in [
+        "/relative/path",
+        "https://user@evil.example/a",
+        "https://evil.example:8443/a",
+        "https://evil.example\r\n/a",
+        "https:///a",
+        "ftp://evil.example/a",
+    ] {
+        assert_eq!(log_host(opaque), "?", "{opaque}");
+    }
+}

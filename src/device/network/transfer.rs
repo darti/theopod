@@ -19,7 +19,7 @@ use theo_podcasts::{
     catalogue::MAX_URL_BYTES,
     download::DownloadOutcome,
     media::AUDIO_CHUNK,
-    network_policy::{Purpose, Redirects, ResponseHeaders, Root, endpoint},
+    network_policy::{Purpose, Redirects, ResponseHeaders, Root, endpoint, log_host},
     recorded::Recorded,
     runtime::{Command, FEED_CHUNK, FeedChunk, Reply, audio_chunk},
     worker::{self, Error},
@@ -99,6 +99,24 @@ impl Buffers {
         })
     }
 }
+/// A `Protocol` error for a URL the policy refuses, logged with its reason.
+///
+/// Names the stage and only the URL's host, so an `Authority` refusal shows
+/// which origin to review (t-222).
+fn policy<'a>(
+    stage: &'static str,
+    purpose: Purpose,
+    url: &'a str,
+) -> impl Fn(theo_podcasts::network_policy::Error) -> Error + 'a {
+    move |reason| {
+        log::warn!(
+            "network: {purpose:?} URL of {} refused by policy ({reason:?})",
+            log_host(url)
+        );
+        protocol(stage)
+    }
+}
+
 /// Every page/redirect has a fresh hostname-verifying TLS connection. Body
 /// facts reach the owner only after validated framing; arbitrary EOF is rejected.
 pub(super) async fn transfer(
@@ -108,7 +126,7 @@ pub(super) async fn transfer(
     buffers: &mut Buffers,
 ) -> Result<(), Error> {
     let mut redirects =
-        Redirects::new(original, purpose).map_err(|_| protocol("redirect policy"))?;
+        Redirects::new(original, purpose).map_err(policy("redirect policy", purpose, original))?;
     let mut url = heapless_url(original)?;
     let mut range = heapless::String::<32>::new();
     loop {
@@ -116,7 +134,8 @@ pub(super) async fn transfer(
             return Err(Error::Trust);
         }
         let requested = url.clone();
-        let target = endpoint(&requested, purpose).map_err(|_| protocol("endpoint"))?;
+        let target =
+            endpoint(&requested, purpose).map_err(policy("endpoint", purpose, &requested))?;
         let ips = bounded(
             10,
             stack.dns_query(target.host, embassy_net::dns::DnsQueryType::A),
@@ -225,9 +244,11 @@ pub(super) async fn transfer(
         let facts =
             ResponseHeaders::parse(response.headers()).map_err(|_| protocol("response headers"))?;
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
-            url = redirects
-                .follow(&facts.location)
-                .map_err(|_| protocol("redirect"))?;
+            url = redirects.follow(&facts.location).map_err(policy(
+                "redirect",
+                purpose,
+                &facts.location,
+            ))?;
             continue;
         }
         if matches!(status, 429 | 503) {

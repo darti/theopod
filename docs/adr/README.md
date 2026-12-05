@@ -17,9 +17,9 @@
 | [0013](0013-automate-github-firmware-releases.md) | Automate GitHub firmware releases | Accepted |
 | [0014](0014-gate-podcast-persistence-on-recovery.md) | Gate podcast persistence on interruption recovery | Recovery corrected by ADR-0015; integration gate remains |
 | [0015](0015-correct-ekv-publication-and-describe-sd-regions.md) | Correct EKV publication and describe checked SD regions | Local correction and descriptor API accepted; ekv parts amended by ADR-0022 |
-| [0016](0016-prove-shared-storage-and-linked-network-feasibility.md) | Prove shared storage and linked network feasibility | Software feasibility verified; firmware activation pending |
+| [0016](0016-prove-shared-storage-and-linked-network-feasibility.md) | Prove shared storage and linked network feasibility | Software feasibility verified; firmware activation pending; audio authorities amended by ADR-0033 |
 | [0017](0017-store-bounded-podcast-identity-and-state.md) | Store bounded podcast identity and local state in EKV | Host catalogue implemented; ekv storage amended by ADR-0022, restart-only downloads by ADR-0029 |
-| [0018](0018-integrate-podcast-background-services.md) | Integrate bounded podcast background services | Implemented in software; hardware validation pending; SD HAL ownership amended by ADR-0023 |
+| [0018](0018-integrate-podcast-background-services.md) | Integrate bounded podcast background services | Implemented in software; hardware validation pending; SD HAL ownership amended by ADR-0023, audio authorities by ADR-0033 |
 | [0019](0019-prepare-littlefs-at-mount-and-cache-sector-reads.md) | Prepare LittleFS at mount and cache sector reads | Implemented; board-verified on a log-only volume |
 | [0020](0020-store-media-in-raw-allocation-units.md) | Store media in raw allocation units and isolate failures per scope | Implemented in software; hardware validation pending |
 | [0021](0021-provision-layout-v2-on-the-device.md) | Provision layout v2 on the device | Amended by ADR-0022 (layout v3) |
@@ -34,3 +34,4 @@
 | [0030](0030-prune-episodes-before-the-catalogue-fills.md) | Prune episodes before the catalogue fills | Accepted |
 | [0031](0031-collect-tombstones-after-a-complete-sync.md) | Collect tombstones after a complete sync | Accepted |
 | [0032](0032-prune-from-the-largest-subscription.md) | Prune from the largest subscription | Accepted; amends ADR-0030 |
+| [0033](0033-trust-the-proxycast-audio-origin.md) | Trust the proxycast audio origin | Accepted; amends ADR-0016 and ADR-0018 |

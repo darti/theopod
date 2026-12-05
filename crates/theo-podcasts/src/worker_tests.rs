@@ -36,6 +36,7 @@ struct Io {
     owner: Runtime<HostMedia>,
     responses: VecDeque<Transfer>,
     attempts: std::vec::Vec<u64>,
+    refused: std::vec::Vec<(u64, std::string::String)>,
     scratch: [u8; MAX_RECORD_BYTES],
 }
 impl DownloadIo for Io {
@@ -50,6 +51,9 @@ impl DownloadIo for Io {
                 crate::runtime::Error::Invalid => Error::Protocol,
                 _ => Error::Storage,
             })
+    }
+    fn refused(&mut self, id: EpisodeId, url: &str, _: crate::network_policy::Error) {
+        self.refused.push((id.0, url.into()));
     }
     async fn transfer(&mut self, _: &str) -> Result<(), Error> {
         let bytes: &[u8] = match self.responses.pop_front().unwrap() {
@@ -72,16 +76,20 @@ impl DownloadIo for Io {
         Ok(())
     }
 }
+const MEDIA: &str = "https://media.radiofrance-podcast.net/a.mp3";
 fn io(image: &Image, responses: &[Transfer]) -> Io {
+    io_with(image, [MEDIA, MEDIA], responses)
+}
+fn io_with(image: &Image, enclosures: [&str; 2], responses: &[Transfer]) -> Io {
     let mut cat = image.create();
     let mut scratch = [0; MAX_RECORD_BYTES];
-    for guid in ["one", "two"] {
+    for (guid, enclosure) in ["one", "two"].into_iter().zip(enclosures) {
         cat.upsert(
             SubscriptionId(1),
             EpisodeMetadata {
                 guid: Some(guid),
                 title: guid,
-                enclosure: "https://media.radiofrance-podcast.net/a.mp3",
+                enclosure,
                 description: None,
                 published: None,
                 enclosure_bytes: Some(4),
@@ -102,6 +110,7 @@ fn io(image: &Image, responses: &[Transfer]) -> Io {
             })
             .collect(),
         attempts: std::vec::Vec::new(),
+        refused: std::vec::Vec::new(),
         scratch,
     }
 }
@@ -136,6 +145,32 @@ fn failed_first_episode_does_not_block_later_queued_audio() {
                 .state
                 .audio,
             AudioState::Available
+        );
+    });
+}
+#[test]
+fn download_one_policy_refused_enclosure_skips_to_next_episode() {
+    // Regression (t-222): an enclosure the policy refuses was started, failed
+    // as Protocol and raised the backoff that delays healthy episodes.
+    block_on(async {
+        let image = Image::new();
+        let refused = "https://unknown.example/a.mp3";
+        let mut io = io_with(&image, [refused, MEDIA], &[Transfer::Complete]);
+        let mut after = None;
+        assert_eq!(download_one(&mut io, &mut after).await, Ok(true));
+        assert_eq!(io.attempts, [2]);
+        assert_eq!(io.refused, [(1, refused.into())]);
+        assert_eq!(download_one(&mut io, &mut after).await, Ok(false));
+        assert_eq!(io.refused.len(), 1);
+        drop(io);
+        let mut cat = image.reopen();
+        assert_eq!(
+            cat.get(EpisodeId(1), &mut [0; MAX_RECORD_BYTES])
+                .unwrap()
+                .unwrap()
+                .state
+                .audio,
+            AudioState::Queued
         );
     });
 }
@@ -253,10 +288,13 @@ fn download_start_is_repeated_while_pending() {
         async fn transfer(&mut self, _: &str) -> Result<(), Error> {
             Ok(())
         }
+        fn refused(&mut self, _: EpisodeId, _: &str, _: crate::network_policy::Error) {
+            unreachable!("the scripted enclosure is allowed")
+        }
     }
     let job = crate::download::DownloadJob {
         id: EpisodeId(7),
-        enclosure: "https://cdn.example/a".try_into().unwrap(),
+        enclosure: MEDIA.try_into().unwrap(),
         expected_bytes: None,
     };
     let mut io = Scripted {
@@ -289,7 +327,7 @@ impl DownloadIo for Stuck {
             Command::NextJob(_) => Reply::Job {
                 job: Some(crate::download::DownloadJob {
                     id: EpisodeId(1),
-                    enclosure: "https://cdn.example/a".try_into().unwrap(),
+                    enclosure: MEDIA.try_into().unwrap(),
                     expected_bytes: None,
                 }),
                 after: None,
@@ -303,6 +341,9 @@ impl DownloadIo for Stuck {
     }
     async fn transfer(&mut self, _: &str) -> Result<(), Error> {
         unreachable!("a stuck start never transfers")
+    }
+    fn refused(&mut self, _: EpisodeId, _: &str, _: crate::network_policy::Error) {
+        unreachable!("the stuck enclosure is allowed")
     }
 }
 

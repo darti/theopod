@@ -1,6 +1,7 @@
 //! Transport-independent download orchestration used by the firmware worker.
 use crate::{
     catalogue::EpisodeId,
+    network_policy::Purpose,
     runtime::{Command, Reply},
 };
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +18,8 @@ pub enum Error {
 pub trait DownloadIo {
     async fn command(&mut self, command: Command) -> Result<Reply, Error>;
     async fn transfer(&mut self, url: &str) -> Result<(), Error>;
+    /// Reports an episode skipped because the network policy refuses its URL.
+    fn refused(&mut self, id: EpisodeId, url: &str, reason: crate::network_policy::Error);
 }
 pub fn handshake_error(error: embedded_tls::TlsError) -> Error {
     match error {
@@ -67,6 +70,12 @@ pub async fn download_one<I: DownloadIo>(
             // retained failed job remains eligible on the next retry pass.
             *after = Some(job.id);
             let url = job.enclosure.clone();
+            // A URL the policy refuses never succeeds: skip it before any
+            // storage or network work, without the error backoff (t-222).
+            if let Err(reason) = crate::network_policy::endpoint(&url, Purpose::Audio) {
+                io.refused(job.id, &url, reason);
+                continue;
+            }
             // Each start request makes one bounded step; repeat it.
             let mut pending = 0;
             loop {

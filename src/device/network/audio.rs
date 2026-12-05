@@ -4,7 +4,7 @@ use super::{
     transfer::{Buffers, transfer},
 };
 use theo_podcasts::{
-    network_policy::Purpose,
+    network_policy::{self, Purpose},
     runtime::{Command, Reply},
     worker::{self, Error},
 };
@@ -50,6 +50,17 @@ impl worker::DownloadIo for AudioIo<'_, '_> {
             }
         }
         Ok(reply)
+    }
+    fn refused(
+        &mut self,
+        id: theo_podcasts::catalogue::EpisodeId,
+        url: &str,
+        reason: network_policy::Error,
+    ) {
+        log::warn!(
+            "podcasts: episode {id:?} skipped: URL of {} refused by policy ({reason:?})",
+            network_policy::log_host(url)
+        );
     }
     async fn transfer(&mut self, url: &str) -> Result<(), Error> {
         transfer(self.stack, url, Purpose::Audio, self.buffers).await

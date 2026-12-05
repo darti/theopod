@@ -3,6 +3,7 @@
 - Status: Software feasibility verified; selected integration contracts, not firmware activation.
 - Date: 2026-10-30
 - Related: t-105, t-106; refines the remaining gate in ADR-0014/0015.
+- Amended by: ADR-0033 (proxycast.radiofrance.fr audio origin).
 
 ## Context and evidence
 

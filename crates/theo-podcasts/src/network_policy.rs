@@ -48,9 +48,37 @@ pub fn endpoint(url: &str, purpose: Purpose) -> Result<Endpoint<'_>, Error> {
             Root::GtsR4
         }
         (Purpose::Audio, "media.radiofrance-podcast.net") => Root::IsrgX1,
+        // `/<uuid>/<file>`, answered by a 302 to the media host; same
+        // ISRG Root X1 chain, audio only (ADR-0033).
+        (Purpose::Audio, "proxycast.radiofrance.fr") if proxycast_path(path) => Root::IsrgX1,
         _ => return Err(Error::Authority),
     };
     Ok(Endpoint { host, path, root })
+}
+/// Whether `path` has the `/<id>/<file>` shape of proxycast enclosures.
+fn proxycast_path(path: &str) -> bool {
+    let mut segments = path.split('?').next().unwrap_or("").split('/').skip(1);
+    matches!(
+        (segments.next(), segments.next()),
+        (Some(id), Some(file)) if !id.is_empty() && !file.is_empty()
+    )
+}
+/// The host of an absolute URL, safe to log: never its path or query.
+///
+/// Anything other than a plain `[A-Za-z0-9.-]` host of at most 64 bytes
+/// (a relative `Location`, userinfo, a port, control bytes) gives `"?"`.
+pub fn log_host(url: &str) -> &str {
+    let tail = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"));
+    let Some(tail) = tail else { return "?" };
+    let host = tail.split(['/', '?', '#']).next().unwrap_or("");
+    let plain = !host.is_empty()
+        && host.len() <= 64
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+    if plain { host } else { "?" }
 }
 /// At most five hops; no origin-specific conditional header is forwarded after
 /// any redirect. Caller still performs hostname/chain/date/signature checks.

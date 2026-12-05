@@ -10,6 +10,9 @@ Read before touching wiring, pins or I2C.
 - The CST820 touch wiring (I2C 0x15, reset on TCA9554 EXIO2, interrupt on
   GPIO21), the QMI8658 address and axis map (`IMU_AXES`, measured on the
   board) and the shared async I2C bus (ADR-0005) are there too.
+- Two physical buttons: BOOT (GPIO0, read directly, the UI's Return key,
+  wakes the chip from deep sleep, ADR-0008) and PWR (the AXP2101 PWRON key,
+  polled over I2C, cannot wake the chip, ADR-0035).
 - The audio pins (I2S, amplifier enable on GPIO46) are in
   `src/device/audio_out.rs`.
 - The PMIC, the RTC, the PWR key and the wake sources: see "PMIC, RTC and

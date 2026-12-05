@@ -9,7 +9,7 @@
 | [0005](0005-share-an-async-i2c-bus-owned-by-board.md) | Share an async I2C bus owned by Board | Accepted |
 | [0006](0006-rotate-the-view-in-software-from-the-accelerometer.md) | Rotate the view in software from the accelerometer | Accepted |
 | [0007](0007-keep-regression-tests-inline-tagged-by-task.md) | Keep regression tests inline, tagged by task | Accepted |
-| [0008](0008-stop-with-a-boot-long-press-into-deep-sleep.md) | Stop with a BOOT long press into deep sleep | Accepted |
+| [0008](0008-stop-with-a-boot-long-press-into-deep-sleep.md) | Stop with a BOOT long press into deep sleep | Accepted; amended by ADR-0035 |
 | [0009](0009-feed-the-main-watchdog-from-the-ui-loop.md) | Feed the main watchdog from the UI loop | Accepted |
 | [0010](0010-microsd-over-sdmmc.md) | Use the onboard microSD over SPI | Accepted |
 | [0011](0011-adapt-ekv-to-sector-storage-with-copy-on-write-pages.md) | Adapt EKV to sector storage with copy-on-write pages | Superseded by ADR-0022 |
@@ -36,3 +36,4 @@
 | [0032](0032-prune-from-the-largest-subscription.md) | Prune from the largest subscription | Accepted; amends ADR-0030 |
 | [0033](0033-trust-the-proxycast-audio-origin.md) | Trust the proxycast audio origin | Accepted; amends ADR-0016 and ADR-0018 |
 | [0034](0034-simulate-the-ui-on-the-host.md) | Simulate the UI on the host | Accepted |
+| [0035](0035-poll-the-pmic-and-wake-on-the-rtc-timer.md) | Poll the PMIC and wake on the RTC timer | Accepted; board checks pending; amends ADR-0008 |

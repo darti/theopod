@@ -1,19 +1,22 @@
 # ADR-0008: Stop with a BOOT long press into deep sleep
 
-- Status: Accepted
+- Status: Accepted; amended by ADR-0035
 - Date: 2026-10-15
 - Amended: 2026-10-16, host-tested long-press race (t-52), bounded wait
   for the panel's sleep-in (t-54), start cause logged (t-51), watchdog
   disarmed before the stop (t-57), wake cause checked on the board (t-67)
 - Amended: 2026-10-17, a stop after repeated watchdog reboots shares the
   sleep path (t-66)
+- Amended: 2026-12-05, the power key is readable over I2C and an armed
+  alarm adds a timer wake (ADR-0035, t-235)
 
 ## Context
 
 The pod should be started and stopped from the BOOT button (t-49), which
 already acts as the Return key for the UI. The board has no other button
-the firmware can read: the AXP2101 power key is not wired to the ESP32-S3
-in this firmware. BOOT is GPIO0, an RTC pad of the ESP32-S3, so it can
+the firmware could read then. (The AXP2101 power key is readable over
+I2C, ADR-0035, but it is not on an ESP32-S3 pin and cannot wake the
+chip.) BOOT is GPIO0, an RTC pad of the ESP32-S3, so it can
 wake the chip from deep sleep. It is also a strapping pin, but strapping
 pins are only sampled at power-on and similar resets, not when the chip
 leaves deep sleep.
@@ -66,7 +69,9 @@ leaves deep sleep.
 
 ## Consequences
 
-- Stopping keeps no state: the UI starts afresh after each wake.
+- Stopping keeps no state in the firmware: the UI starts afresh after
+  each wake. An armed alarm lives in the PCF85063A, outside the chip
+  (ADR-0035).
 - Each start logs its cause (t-51). The start after a BOOT wake reports
   `CoreDeepSleep` with the `Ext1` wakeup source, checked on the board
   (t-67): a count of sleeps kept in the always-on RTC_CNTL STORE0 register
@@ -89,7 +94,8 @@ leaves deep sleep.
   expander stays powered in deep sleep, so its pins hold until the next
   boot powers the panel up again; `Qmi8658::init` starts the oscillator
   before its soft reset, as the sensor stays powered down across the
-  sleep. Only the GPIO0 wake path stays active.
+  sleep. Only the GPIO0 wake path stays active, plus the RTC timer when
+  an alarm is armed (ADR-0035).
 - Each task drops its loop to park, possibly mid-transfer. esp-hal 1.2
   clears the bus when a transfer is dropped (`I2cFuture`'s `Drop` resets
   the controller and clocks the bus free), whichever device held SDA;

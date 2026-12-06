@@ -382,7 +382,15 @@ async fn owner(
             measurements.untracked_reads.set(0);
             Instant::now()
         };
-        let result = if is_disabled() || Instant::now() >= soft.get() {
+        let disabled = is_disabled();
+        let now = Instant::now();
+        let result = if disabled || now >= soft.get() {
+            if !disabled {
+                log::warn!(
+                    "SD {kind:?} request reached the owner {} ms past its deadline",
+                    now.saturating_duration_since(soft.get()).as_millis()
+                );
+            }
             Err(Error::Io)
         } else {
             match request.command {
@@ -404,13 +412,33 @@ async fn owner(
                 },
                 Command::Domain(command) => match podcasts.as_mut() {
                     Some(owner) => {
+                        // A static name: the command itself stays in PSRAM (t-133).
+                        let name = command.name();
+                        let received = Instant::now();
+                        let budget = soft.get().saturating_duration_since(received);
+                        card_io::take_deadline_refusal();
                         match in_psram(|| owner.handle(Box::into_inner(command), &mut scratch))
                             .await
                             // No PSRAM for this request's state: refuse it, the runtime is intact.
                             .unwrap_or(Err(runtime::Error::Invalid))
                         {
                             Ok(reply) => Ok(Reply::Domain(reply)),
-                            Err(runtime::Error::Storage) => Err(Error::Io),
+                            Err(runtime::Error::Storage(fault)) => {
+                                // The cause, before the generic offline warning (t-246).
+                                // A refusal means the request outran its budget,
+                                // not that the card failed.
+                                log::warn!(
+                                    "podcasts: {name} failed: {fault:?} after {} of {} ms{}",
+                                    received.elapsed().as_millis(),
+                                    budget.as_millis(),
+                                    if card_io::take_deadline_refusal() {
+                                        ", card access refused at the deadline"
+                                    } else {
+                                        ""
+                                    }
+                                );
+                                Err(Error::Io)
+                            }
                             Err(runtime::Error::Invalid) => {
                                 Ok(Reply::Domain(runtime::Reply::Rejected))
                             }

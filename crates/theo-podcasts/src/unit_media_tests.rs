@@ -471,6 +471,12 @@ macro_rules! probed {
 }
 impl<M: MediaStore> MediaStore for Probe<'_, M> {
     type Error = M::Error;
+    fn is_fatal(error: &Self::Error) -> bool {
+        M::is_fatal(error)
+    }
+    fn fault(error: &Self::Error) -> MediaFault {
+        M::fault(error)
+    }
     fn active(&self, id: EpisodeId) -> bool {
         self.inner.active(id)
     }

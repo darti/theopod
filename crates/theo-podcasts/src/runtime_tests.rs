@@ -144,18 +144,18 @@ fn malformed_feed_does_not_disable_owner_but_storage_failure_does() {
         // injected failure (it used to scan the catalogue and touch none).
         assert_eq!(
             owner.handle(Command::Recover, &mut scratch).await.err(),
-            Some(Error::Storage)
+            Some(Error::Storage(Fault::Media(MediaFault::Other)))
         );
         assert_eq!(
             owner.handle(Command::Recover, &mut scratch).await.err(),
-            Some(Error::Storage)
+            Some(Error::Storage(Fault::Disabled))
         );
         assert_eq!(
             owner
                 .handle(Command::Follow(FEED.try_into().unwrap()), &mut scratch)
                 .await
                 .err(),
-            Some(Error::Storage)
+            Some(Error::Storage(Fault::Disabled))
         );
     });
 }
@@ -376,7 +376,7 @@ fn cancelled_audio_append_stays_unpublished_and_recovery_requeues_after_reopen()
                 .handle(Command::MarkRead(id), &mut scratch)
                 .await
                 .err(),
-            Some(Error::Storage)
+            Some(Error::Storage(Fault::Disabled))
         );
         assert!(!owner.media.path(id, false).exists());
         let Runtime {
@@ -562,7 +562,7 @@ fn non_fatal_media_error_is_rejected_not_disabling() {
                 .handle(Command::DownloadStart(job), &mut scratch)
                 .await
                 .err(),
-            Some(Error::Storage)
+            Some(Error::Storage(Fault::Media(MediaFault::Other)))
         );
         owner.media.fail = None;
         assert_eq!(
@@ -570,7 +570,7 @@ fn non_fatal_media_error_is_rejected_not_disabling() {
                 .handle(Command::NextJob(None), &mut scratch)
                 .await
                 .err(),
-            Some(Error::Storage)
+            Some(Error::Storage(Fault::Disabled))
         );
     });
 }

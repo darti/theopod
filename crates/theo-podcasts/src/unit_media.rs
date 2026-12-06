@@ -18,7 +18,7 @@
 //! (reboot), since RAM may no longer match the card.
 use crate::{
     catalogue::{Catalogue, EpisodeId, Error},
-    media::{AUDIO_CHUNK, FILE_PAGE, MediaStore, Space},
+    media::{AUDIO_CHUNK, FILE_PAGE, MediaFault, MediaStore, Space},
     units::{
         Extent, MAX_EXTENTS, MAX_UNITS, PAGE_BYTES, RecordState, SECTOR, UNIT_SECTORS,
         UNITS_PER_PAGE, UnitTable, encode_record,
@@ -688,6 +688,15 @@ impl<D: SectorIo, A: Allocator + Clone> MediaStore for UnitMedia<D, A> {
             error,
             UnitError::Invalid | UnitError::Exists | UnitError::Full
         )
+    }
+    fn fault(error: &Self::Error) -> MediaFault {
+        match error {
+            UnitError::Catalogue(error) => MediaFault::Catalogue(*error),
+            UnitError::Device(_) => MediaFault::Device,
+            UnitError::Alloc => MediaFault::Alloc,
+            UnitError::Disabled => MediaFault::Disabled,
+            UnitError::Full | UnitError::Invalid | UnitError::Exists => MediaFault::Other,
+        }
     }
     fn active(&self, id: EpisodeId) -> bool {
         self.leased == Some(id)

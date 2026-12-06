@@ -17,6 +17,22 @@ pub struct Space {
 pub fn reserve(capacity: u64) -> u64 {
     (16 * 1024 * 1024).max(capacity / 100 + u64::from(!capacity.is_multiple_of(100)))
 }
+
+/// The cause of a fatal media store error, for the log (t-246).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaFault {
+    /// A raw sector read, write or sync failed.
+    Device,
+    /// The store's own unit records in the catalogue failed or are
+    /// inconsistent (the runtime's catalogue calls report `Fault::Catalogue`).
+    Catalogue(crate::catalogue::Error),
+    /// A buffer could not be allocated.
+    Alloc,
+    /// An earlier fatal error disabled the store itself.
+    Disabled,
+    /// A store that does not classify its errors, or a non-fatal error.
+    Other,
+}
 /// ID-addressed audio storage for the podcast domain.
 ///
 /// Implement this trait to give the download, reclaim and recovery paths a
@@ -42,6 +58,11 @@ pub trait MediaStore {
     fn is_fatal(error: &Self::Error) -> bool {
         let _ = error;
         true
+    }
+    /// What a fatal `error` was, for the log; `Other` by default.
+    fn fault(error: &Self::Error) -> MediaFault {
+        let _ = error;
+        MediaFault::Other
     }
     /// Whether `id`'s audio is leased for playback.
     fn active(&self, id: EpisodeId) -> bool;

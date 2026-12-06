@@ -5,9 +5,12 @@ use alloc::rc::Rc;
 #[cfg(feature = "sd-check")]
 use alloc::vec::Vec;
 use allocator_api2::boxed::Box;
-use core::cell::Cell;
 #[cfg(feature = "sd-check")]
 use core::cell::RefCell;
+use core::{
+    cell::Cell,
+    sync::atomic::{AtomicBool, Ordering},
+};
 use embassy_time::Instant;
 use littlefs_rust::Error;
 use theo_storage::sector::SectorIo;
@@ -85,6 +88,16 @@ pub(super) struct CardIo {
     pub(super) soft: Rc<Cell<Instant>>,
 }
 
+/// Set when [`CardIo`] refused a card access because the request's soft
+/// deadline had passed: the `Io` it returned is not a card error (t-246).
+static DEADLINE_REFUSED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a card access was refused at the soft deadline since the last
+/// call; clears the mark.
+pub(super) fn take_deadline_refusal() -> bool {
+    DEADLINE_REFUSED.swap(false, Ordering::Relaxed)
+}
+
 impl CardIo {
     /// Runs between card operations, so passing the soft deadline fails
     /// only the current scope and leaves the card usable (t-121). A
@@ -92,7 +105,10 @@ impl CardIo {
     fn ensure_live(&self) -> Result<(), Error> {
         #[cfg(feature = "sd-check")]
         self.measurements.sample();
-        if is_disabled() || Instant::now() >= self.soft.get() {
+        if is_disabled() {
+            Err(Error::Io)
+        } else if Instant::now() >= self.soft.get() {
+            DEADLINE_REFUSED.store(true, Ordering::Relaxed);
             Err(Error::Io)
         } else {
             Ok(())

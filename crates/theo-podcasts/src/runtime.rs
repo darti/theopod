@@ -161,10 +161,23 @@ impl SyncSlot {
         self.active
     }
 }
+/// Why a runtime request failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
+    /// The request was refused; the runtime stays enabled.
     Invalid,
-    Storage,
+    /// A storage failure disabled the runtime until it is reopened.
+    Storage(Fault),
+}
+/// What disabled the runtime, for the log (t-246).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// A catalogue (redb) read or commit failed.
+    Catalogue(catalogue::Error),
+    /// The media store failed.
+    Media(MediaFault),
+    /// An earlier storage failure already disabled the runtime.
+    Disabled,
 }
 pub struct Runtime<M: MediaStore> {
     catalogue: Catalogue,
@@ -239,7 +252,7 @@ impl<M: MediaStore> Runtime<M> {
     }
     pub async fn handle(&mut self, command: Command, scratch: &mut [u8]) -> Result<Reply, Error> {
         if !self.enabled {
-            return Err(Error::Storage);
+            return Err(Error::Storage(Fault::Disabled));
         }
         // Cancellation cannot leave this domain owner reusable. The board also
         // drops its one shared-sector session guard on cancelled requests.
@@ -247,7 +260,7 @@ impl<M: MediaStore> Runtime<M> {
         // Borrowed: the command stays in this future's state (PSRAM), never
         // copied through core1's stack into an arm (t-133).
         let result = self.execute(&command, scratch).await;
-        self.enabled = result.as_ref().err() != Some(&Error::Storage);
+        self.enabled = !matches!(result, Err(Error::Storage(_)));
         result
     }
     async fn execute(&mut self, command: &Command, scratch: &mut [u8]) -> Result<Reply, Error> {
@@ -660,7 +673,7 @@ fn cat_error(error: catalogue::Error) -> Error {
         | catalogue::Error::BufferTooSmall
         | catalogue::Error::NotFound
         | catalogue::Error::InvalidState => Error::Invalid,
-        _ => Error::Storage,
+        _ => Error::Storage(Fault::Catalogue(error)),
     }
 }
 fn sync_error(error: SyncError) -> Error {
@@ -673,10 +686,13 @@ fn sync_error(error: SyncError) -> Error {
 fn media_error<M: MediaStore>(error: MediaError<M::Error>) -> Error {
     match error {
         MediaError::Catalogue(e) => cat_error(e),
-        MediaError::Media(e) if M::is_fatal(&e) => Error::Storage,
+        MediaError::Media(e) if M::is_fatal(&e) => Error::Storage(Fault::Media(M::fault(&e))),
         _ => Error::Invalid,
     }
 }
+#[cfg(test)]
+#[path = "runtime_fault_tests.rs"]
+mod fault_tests;
 #[cfg(test)]
 #[path = "runtime_tests.rs"]
 mod tests;

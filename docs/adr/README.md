@@ -38,3 +38,4 @@
 | [0034](0034-simulate-the-ui-on-the-host.md) | Simulate the UI on the host | Accepted |
 | [0035](0035-poll-the-pmic-and-wake-on-the-rtc-timer.md) | Poll the PMIC and wake on the RTC timer | Accepted; board checks pending; amends ADR-0008 |
 | [0036](0036-compute-the-alarm-in-a-pure-crate.md) | Compute the alarm in a pure crate | Accepted |
+| [0037](0037-ui-design-system-for-the-software-renderer.md) | UI design system for the software renderer | Accepted |

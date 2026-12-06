@@ -10,15 +10,29 @@ fn scratch_dir(name: &str) -> PathBuf {
 }
 
 #[test]
-fn snapshot_file_name_first_attempt_uses_unix_ms() {
-    assert_that!(file_name(1_765_000_000_123, 0))
-        .is_equal_to("snapshot-1765000000123.png".to_owned());
+fn snapshot_file_name_first_attempt_uses_label_and_unix_ms() {
+    assert_that!(file_name("device", 1_765_000_000_123, 0))
+        .is_equal_to("snapshot-device-1765000000123.png".to_owned());
 }
 
 #[test]
 fn snapshot_file_name_later_attempt_adds_suffix() {
-    assert_that!(file_name(1_765_000_000_123, 2))
-        .is_equal_to("snapshot-1765000000123-2.png".to_owned());
+    assert_that!(file_name("device", 1_765_000_000_123, 2))
+        .is_equal_to("snapshot-device-1765000000123-2.png".to_owned());
+}
+
+// Regression (t-242): with the gallery shown, the device and gallery
+// snapshots of one key press could not be told apart.
+#[test]
+fn snapshot_write_unique_same_ms_names_each_window() {
+    let dir = scratch_dir("labels");
+    let device = write_unique(&dir, "device", 42, b"d").expect("writes the device");
+    let gallery = write_unique(&dir, "gallery", 42, b"g").expect("writes the gallery");
+    assert_that!(device.file_name().and_then(|n| n.to_str()))
+        .is_equal_to(Some("snapshot-device-42.png"));
+    assert_that!(gallery.file_name().and_then(|n| n.to_str()))
+        .is_equal_to(Some("snapshot-gallery-42.png"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // Regression (t-209): two snapshots in the same millisecond overwrote each
@@ -26,12 +40,13 @@ fn snapshot_file_name_later_attempt_adds_suffix() {
 #[test]
 fn snapshot_write_unique_same_ms_keeps_both_files() {
     let dir = scratch_dir("unique");
-    let first = write_unique(&dir, 42, b"first").expect("writes the first");
-    let second = write_unique(&dir, 42, b"second").expect("writes the second");
+    let first = write_unique(&dir, "device", 42, b"first").expect("writes the first");
+    let second = write_unique(&dir, "device", 42, b"second").expect("writes the second");
     assert_that!(first).is_not_equal_to(second.clone());
-    assert_that!(first.file_name().and_then(|n| n.to_str())).is_equal_to(Some("snapshot-42.png"));
+    assert_that!(first.file_name().and_then(|n| n.to_str()))
+        .is_equal_to(Some("snapshot-device-42.png"));
     assert_that!(second.file_name().and_then(|n| n.to_str()))
-        .is_equal_to(Some("snapshot-42-1.png"));
+        .is_equal_to(Some("snapshot-device-42-1.png"));
     assert_that!(std::fs::read(&first).ok()).is_equal_to(Some(b"first".to_vec()));
     assert_that!(std::fs::read(&second).ok()).is_equal_to(Some(b"second".to_vec()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -40,7 +55,7 @@ fn snapshot_write_unique_same_ms_keeps_both_files() {
 #[test]
 fn snapshot_write_unique_missing_dir_is_created() {
     let dir = scratch_dir("nested").join("a/b");
-    let path = write_unique(&dir, 7, b"x").expect("writes");
+    let path = write_unique(&dir, "device", 7, b"x").expect("writes");
     assert_that!(path.is_file()).is_true();
     if let Some(root) = dir.parent().and_then(Path::parent) {
         let _ = std::fs::remove_dir_all(root);

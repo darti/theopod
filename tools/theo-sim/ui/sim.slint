@@ -1,6 +1,20 @@
 import { MainWindow } from "../../../ui/main.slint";
-export { MainWindow }
+import { GalleryWindow } from "gallery.slint";
+export { MainWindow, GalleryWindow }
 export { Pod, Show, Episode, DownloadState, PlaybackState, NetworkState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing } from "../../../ui/pod.slint";
+
+// Host display scale factor for the control window: SLINT_SCALE_FACTOR=1
+// keeps the device at one pixel per board pixel, which made the controls
+// tiny on Retina. Set from Rust before the window is shown.
+export global SimScale {
+    in-out property <float> zoom: 1;
+    // Control window size at zoom 1; the simulator restores the zoomed size
+    // at each tick (it undoes a live-reload resize).
+    out property <length> base-width: 420px;
+    out property <length> base-height: 260px;
+    out property <length> control-width: self.base-width * self.zoom;
+    out property <length> control-height: self.base-height * self.zoom;
+}
 
 component SimButton inherits Rectangle {
     in property <string> label;
@@ -8,13 +22,13 @@ component SimButton inherits Rectangle {
     callback pressed();
     callback released();
     background: area.pressed ? #555555 : #333333;
-    border-radius: 4px;
-    min-width: 56px;
-    height: 28px;
+    border-radius: 4px * SimScale.zoom;
+    min-width: 56px * SimScale.zoom;
+    height: 28px * SimScale.zoom;
     Text {
         text: root.label;
         color: white;
-        font-size: 12px;
+        font-size: 12px * SimScale.zoom;
     }
     area := TouchArea {
         clicked => { root.clicked(); }
@@ -30,8 +44,8 @@ component SimButton inherits Rectangle {
 
 export component ControlWindow inherits Window {
     title: "Theo Pod — contrôles";
-    preferred-width: 420px;
-    preferred-height: 260px;
+    preferred-width: SimScale.control-width;
+    preferred-height: SimScale.control-height;
     background: #202020;
     forward-focus: keys;
 
@@ -50,6 +64,7 @@ export component ControlWindow inherits Window {
     callback snapshot();
     callback jump-to-alarm();
     callback ring-now();
+    callback gallery();
     callback wake();
     callback boot-pressed();
     callback boot-released();
@@ -76,32 +91,33 @@ export component ControlWindow inherits Window {
     }
 
     VerticalLayout {
-        padding: 12px;
-        spacing: 8px;
+        padding: 12px * SimScale.zoom;
+        spacing: 8px * SimScale.zoom;
         Text {
             text: root.scenario-name + "  (x" + root.speed + ")";
             color: white;
-            font-size: 14px;
+            font-size: 14px * SimScale.zoom;
         }
         HorizontalLayout {
-            spacing: 4px;
+            spacing: 4px * SimScale.zoom;
             for n in [1, 2, 3, 4, 5, 6]: SimButton {
                 label: n;
                 clicked => { root.scenario(n); }
             }
         }
         HorizontalLayout {
-            spacing: 4px;
+            spacing: 4px * SimScale.zoom;
             SimButton { label: "Speed"; clicked => { root.toggle-speed(); } }
             SimButton { label: "Rotate"; clicked => { root.rotate(); } }
             SimButton { label: "Vol -"; clicked => { root.volume-down(); } }
             SimButton { label: "Vol +"; clicked => { root.volume-up(); } }
         }
         HorizontalLayout {
-            spacing: 4px;
+            spacing: 4px * SimScale.zoom;
             SimButton { label: "Wi-Fi"; clicked => { root.wifi(); } }
             SimButton { label: "Charge"; clicked => { root.charge(); } }
             SimButton { label: "Snapshot"; clicked => { root.snapshot(); } }
+            SimButton { label: "Galerie"; clicked => { root.gallery(); } }
             SimButton {
                 label: "BOOT";
                 pressed => { root.boot-pressed(); }
@@ -115,15 +131,15 @@ export component ControlWindow inherits Window {
             SimButton { label: "Ring now"; clicked => { root.ring-now(); } }
         }
         Text {
-            text: "1-6 scenario  f speed  r rotate  +/- volume  w Wi-Fi  c charge  s snapshot  a next alarm  n ring now  Return BOOT (hold = sleep)";
+            text: "1-6 scenario  f speed  r rotate  +/- volume  w Wi-Fi  c charge  s snapshot  a next alarm  n ring now  g galerie  Return BOOT (hold = sleep)";
             color: #888888;
-            font-size: 11px;
+            font-size: 11px * SimScale.zoom;
             wrap: word-wrap;
         }
         Text {
             text: root.summary;
             color: #cccccc;
-            font-size: 12px;
+            font-size: 12px * SimScale.zoom;
             wrap: word-wrap;
         }
     }

@@ -52,3 +52,4 @@ Never flash or monitor (`flash`, `monitor`, `run`, `flash-monitor`,
 - `host-build-and-worktrees.md`: before any host build or work in a worktree.
 - `serial-and-flash.md`: before any flash or serial monitoring.
 - `calibration-sd-logging.md`: before touching IMU axes or the SD logger.
+- `docs/design/README.md` (outside `docs/agents/`): before touching `ui/`. The UI design system (organic variant): spec, screenshots in `docs/design/screens/`, values in `ui/theme.slint`.

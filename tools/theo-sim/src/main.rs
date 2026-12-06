@@ -3,6 +3,7 @@
 mod bind;
 mod bind_alarm;
 mod keys;
+mod zoom;
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -26,6 +27,13 @@ slint::include_modules!();
 /// Update period: 4 Hz, the contract's update cap. Only the tick pushes to
 /// the windows, so input never exceeds it.
 const TICK: Duration = Duration::from_millis(250);
+
+/// Resizes `window` to `size` unless it already has it.
+fn fit(window: &slint::Window, size: PhysicalSize) {
+    if let Some(size) = zoom::resize_to(window.size(), size) {
+        window.set_size(size);
+    }
+}
 
 /// Where snapshots go: `<workspace>/target/sim`.
 fn snapshot_dir() -> PathBuf {
@@ -54,6 +62,7 @@ struct Sim {
     device_focused: Cell<bool>,
     device: slint::Weak<MainWindow>,
     control: slint::Weak<ControlWindow>,
+    gallery: slint::Weak<GalleryWindow>,
 }
 
 impl Sim {
@@ -89,6 +98,40 @@ impl Sim {
         let stop = self.boot.borrow_mut().poll(self.now_ms(now));
         self.boot_action(stop);
         self.refresh();
+        self.fit_windows();
+    }
+
+    /// Restores the window sizes and the control-window zoom.
+    ///
+    /// With `SLINT_SCALE_FACTOR=1` on a Retina display, a live reload resized
+    /// the windows from their physical size taken as logical (the height
+    /// doubled at every reload). The native scale factor is only known once
+    /// winit has created the window, after the event loop starts. This also
+    /// undoes any manual resize of the windows: their size is fixed.
+    fn fit_windows(&self) {
+        let (width, height) = self.rotation.borrow().orientation().size();
+        let board = PhysicalSize::new(width, height);
+        if let Some(device) = self.device.upgrade() {
+            fit(device.window(), board);
+        }
+        if let Some(gallery) = self.gallery.upgrade()
+            && gallery.window().is_visible()
+        {
+            fit(gallery.window(), board);
+        }
+        if let Some(control) = self.control.upgrade() {
+            let scale = control.global::<SimScale>();
+            let native = control
+                .window()
+                .with_winit_window(|window| window.scale_factor());
+            let slint = control.window().scale_factor();
+            let base = (scale.get_base_width(), scale.get_base_height());
+            let wanted = zoom::control_fit(native, slint, scale.get_zoom(), base);
+            if let Some(z) = wanted.zoom {
+                scale.set_zoom(z);
+            }
+            fit(control.window(), wanted.size);
+        }
     }
 
     /// Milliseconds since start, the BOOT button's time base.
@@ -165,17 +208,53 @@ impl Sim {
         self.boot_action(action);
     }
 
+    /// Saves the device window, and the gallery when it is shown.
     fn snapshot(&self) {
-        let Some(device) = self.device.upgrade() else {
-            return;
-        };
-        match snapshot::save(device.window(), &snapshot_dir()) {
-            Ok(path) => println!("snapshot: {}", path.display()),
+        if let Some(device) = self.device.upgrade() {
+            self.save("device", device.window());
+        }
+        if let Some(gallery) = self.gallery.upgrade()
+            && gallery.window().is_visible()
+        {
+            self.save("gallery", gallery.window());
+        }
+    }
+
+    /// Saves `window` as a `label` snapshot; a failure becomes the notice.
+    fn save(&self, label: &str, window: &slint::Window) {
+        match snapshot::save(window, label, &snapshot_dir()) {
+            Ok(path) => println!("snapshot ({label}): {}", path.display()),
             Err(error) => {
-                let message = format!("snapshot failed: {}", snafu::Report::from_error(&error));
+                let message = format!(
+                    "snapshot ({label}) failed: {}",
+                    snafu::Report::from_error(&error)
+                );
                 eprintln!("{message}");
                 *self.notice.borrow_mut() = Some(message);
             }
+        }
+    }
+
+    /// Shows or hides the design-system gallery.
+    fn toggle_gallery(&self) {
+        let Some(gallery) = self.gallery.upgrade() else {
+            return;
+        };
+        // Read from the window: its own close button hides it too.
+        let shown = !gallery.window().is_visible();
+        let result = if shown {
+            // Sized first, so it never appears at a stale orientation.
+            self.resize(self.rotation.borrow().orientation());
+            gallery
+                .show()
+                .map_err(|error| format!("gallery show: {error}"))
+        } else {
+            gallery
+                .hide()
+                .map_err(|error| format!("gallery hide: {error}"))
+        };
+        if let Err(message) = result {
+            *self.notice.borrow_mut() = Some(message);
         }
     }
 
@@ -183,6 +262,10 @@ impl Sim {
         let (width, height) = orientation.size();
         if let Some(device) = self.device.upgrade() {
             device.window().set_size(PhysicalSize::new(width, height));
+        }
+        // The gallery follows the device orientation.
+        if let Some(gallery) = self.gallery.upgrade() {
+            gallery.window().set_size(PhysicalSize::new(width, height));
         }
     }
 
@@ -238,6 +321,7 @@ impl Sim {
                 self.backend.borrow_mut().ring_now();
                 self.wake_on_ring();
             }
+            Action::Gallery => self.toggle_gallery(),
         }
     }
 
@@ -303,8 +387,11 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let device = MainWindow::new()?;
     let control = ControlWindow::new()?;
+    let gallery = GalleryWindow::new()?;
 
-    device.window().set_size(PhysicalSize::new(368, 448));
+    let (width, height) = Orientation::Portrait.size();
+    device.window().set_size(PhysicalSize::new(width, height));
+    gallery.window().set_size(PhysicalSize::new(width, height));
 
     let backend = Rc::new(RefCell::new(Backend::new(Scenario::Normal)));
     let models = Rc::new(PodModels::install(&device.global::<Pod>()));
@@ -325,6 +412,7 @@ fn main() -> Result<(), slint::PlatformError> {
         device_focused: Cell::new(false),
         device: device.as_weak(),
         control: control.as_weak(),
+        gallery: gallery.as_weak(),
     });
 
     // Weak handles: windows and callbacks must not keep `Sim` alive in a cycle.
@@ -375,6 +463,7 @@ fn main() -> Result<(), slint::PlatformError> {
     control.on_snapshot(forward(act, Action::Snapshot));
     control.on_jump_to_alarm(forward(act, Action::JumpToAlarm));
     control.on_ring_now(forward(act, Action::RingNow));
+    control.on_gallery(forward(act, Action::Gallery));
     control.on_boot_pressed(forward(act, Action::BootPress));
     control.on_boot_released(forward(act, Action::BootRelease));
     control.on_boot_focus_lost({

@@ -1,0 +1,457 @@
+// Base components (t-242, ADR-0037), after docs/design/README.md (organic
+// variant). Each interactive one has four states:
+// - normal;
+// - pressed while the finger is down on it (the action fires on release
+//   inside; sliding off cancels both): a lagon fill turns écume, an abysse
+//   one galet, a list row abysse;
+// - focused: a 3 px ring with a 3 px gap, écume around a lagon fill, lagon
+//   elsewhere;
+// - disabled: nuit fill, contour outline, galet text.
+//
+// Components take plain values and never read `Pod`: screens bind them.
+
+import { Theme } from "theme.slint";
+import { TextLabel, TextMeta, TextSmall } from "text.slint";
+import { Icons } from "icons.slint";
+import { NetworkState } from "pod.slint";
+
+export enum ButtonKind { primary, secondary }
+
+// A recoloured icon at its intrinsic size (24 px unless a `-32`/`-48` one).
+export component Icon inherits Image {
+    in property <color> color: Theme.ecume;
+    colorize: root.color;
+    width: self.source.width * 1px;
+    height: self.source.height * 1px;
+    image-fit: fill;
+}
+
+// The 3 px focus ring, drawn outside its parent's edge with a 3 px gap (the
+// component fills its parent; the ring inside it overflows).
+export component FocusRing inherits Rectangle {
+    in property <bool> on;
+    in property <length> radius;
+    in property <color> ring: Theme.lagon;
+    visible: root.on;
+    Rectangle {
+        x: -2 * Theme.focus-ring;
+        y: -2 * Theme.focus-ring;
+        width: parent.width + 4 * Theme.focus-ring;
+        height: parent.height + 4 * Theme.focus-ring;
+        border-width: Theme.focus-ring;
+        border-color: root.ring;
+        border-radius: root.radius + 2 * Theme.focus-ring;
+    }
+}
+
+// Rectangular button: label, optional icon. 64 px high (an action).
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    // The icon after the label ("next" arrows) instead of before it.
+    in property <bool> icon-after: false;
+    in property <ButtonKind> kind: ButtonKind.secondary;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    // Extra outline in the normal state (corail: "already in the playlist").
+    in property <color> outline: transparent;
+    // Released outside does not click, so sliding off also drops the look.
+    out property <bool> pressed: touch.pressed && root.enabled
+        && touch.mouse-x >= 0 && touch.mouse-x <= self.width
+        && touch.mouse-y >= 0 && touch.mouse-y <= self.height;
+    callback clicked();
+
+    property <bool> primary: root.kind == ButtonKind.primary;
+    property <color> fill: root.primary ? Theme.lagon : Theme.abysse;
+    property <color> fg: !root.enabled ? Theme.galet
+        : root.pressed || root.primary ? Theme.nuit : Theme.ecume;
+
+    height: Theme.touch-action;
+    border-radius: Theme.radius-button;
+    background: !root.enabled ? Theme.nuit
+        : root.pressed ? (root.primary ? Theme.ecume : Theme.galet) : root.fill;
+    border-width: !root.enabled || root.outline != transparent ? 2px : 0px;
+    border-color: !root.enabled ? Theme.contour : root.outline;
+
+    HorizontalLayout {
+        padding-left: Theme.s4;
+        padding-right: Theme.s4;
+        spacing: Theme.s2;
+        alignment: center;
+        // Layouts put a fixed-height child at the top: centre the icon.
+        if root.has-icon && !root.icon-after: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                color: root.fg;
+            }
+        }
+        TextLabel {
+            text: root.text;
+            color: root.fg;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+        if root.has-icon && root.icon-after: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                color: root.fg;
+            }
+        }
+    }
+
+    FocusRing {
+        on: root.focused && root.enabled;
+        radius: root.border-radius;
+        ring: root.primary ? Theme.ecume : Theme.lagon;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Round button with one icon (play/pause, transport).
+export component RoundButton inherits Rectangle {
+    in property <image> icon;
+    in property <ButtonKind> kind: ButtonKind.primary;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <length> size: Theme.touch-action;
+    // Released outside does not click, so sliding off also drops the look.
+    out property <bool> pressed: touch.pressed && root.enabled
+        && touch.mouse-x >= 0 && touch.mouse-x <= self.width
+        && touch.mouse-y >= 0 && touch.mouse-y <= self.height;
+    callback clicked();
+
+    property <bool> primary: root.kind == ButtonKind.primary;
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: !root.enabled ? Theme.nuit
+        : root.pressed ? (root.primary ? Theme.ecume : Theme.galet)
+        : root.primary ? Theme.lagon : Theme.abysse;
+    border-width: root.enabled ? 0px : 2px;
+    border-color: Theme.contour;
+
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        color: !root.enabled ? Theme.galet
+            : root.pressed || root.primary ? Theme.nuit : Theme.ecume;
+    }
+
+    FocusRing {
+        on: root.focused && root.enabled;
+        radius: root.border-radius;
+        ring: root.primary ? Theme.ecume : Theme.lagon;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Touchable list row: rounded surface for its children, which colour their
+// text with `ink`. Pressed or raised, the surface turns abysse; a `leaf` row
+// (an expanded one) takes the leaf shape, 28 px corners but 10 px at the
+// bottom right.
+export component Row inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    // Highlighted surface (an expanded row, the next playlist entry).
+    in property <bool> raised: false;
+    in property <bool> leaf: false;
+    // Released outside does not click, so sliding off also drops the look.
+    out property <bool> pressed: touch.pressed && root.enabled
+        && touch.mouse-x >= 0 && touch.mouse-x <= self.width
+        && touch.mouse-y >= 0 && touch.mouse-y <= self.height;
+    out property <color> ink: root.enabled ? Theme.ecume : Theme.galet;
+    callback clicked();
+
+    property <length> corner: root.leaf ? Theme.radius-card : Theme.radius-button;
+    border-top-left-radius: root.corner;
+    border-top-right-radius: root.corner;
+    border-bottom-left-radius: root.corner;
+    border-bottom-right-radius: root.leaf ? Theme.radius-leaf : root.corner;
+    background: root.enabled && (root.pressed || root.raised) ? Theme.abysse : Theme.nuit;
+    border-width: root.enabled ? 0px : 2px;
+    border-color: Theme.contour;
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+
+    @children
+
+    FocusRing {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        on: root.focused && root.enabled;
+        radius: root.corner;
+    }
+}
+
+// Count badge: lagon pill, at least 48x36.
+export component Badge inherits Rectangle {
+    in property <int> count;
+    in property <color> fill: Theme.lagon;
+    width: max(Theme.touch-min, label.preferred-width + 2 * Theme.s3);
+    height: 36px;
+    border-radius: self.height / 2;
+    background: root.fill;
+    label := TextMeta {
+        text: "\{root.count}";
+        color: Theme.nuit;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// On/off switch: 72x56 target around a 68x38 track that shows the state.
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <color> accent: Theme.corail;
+    // Released outside does not click, so sliding off also drops the look.
+    out property <bool> pressed: touch.pressed && root.enabled
+        && touch.mouse-x >= 0 && touch.mouse-x <= self.width
+        && touch.mouse-y >= 0 && touch.mouse-y <= self.height;
+    callback toggled(bool);
+
+    width: 72px;
+    height: Theme.touch-back;
+
+    track := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 68px;
+        height: 38px;
+        border-radius: self.height / 2;
+        background: !root.enabled ? Theme.nuit : root.pressed ? Theme.ecume
+            : root.on ? root.accent : Theme.abysse;
+        border-width: root.enabled ? 0px : 2px;
+        border-color: Theme.contour;
+
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            y: (parent.height - self.height) / 2;
+            // Disabled keeps the position: a greyed switch still shows its state.
+            x: root.on ? parent.width - self.width - 5px : 5px;
+            border-radius: self.height / 2;
+            background: !root.enabled ? Theme.galet : root.on || root.pressed ? Theme.nuit : Theme.galet;
+            // At most 200 ms on the MCU (ADR-0037).
+            animate x { duration: 160ms; }
+        }
+
+        FocusRing {
+            on: root.focused && root.enabled;
+            radius: parent.border-radius;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.toggled(!root.on); }
+    }
+}
+
+// 48 px banner under a header: icon, one line of text, optional close.
+export component Banner inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    // écume for information, corail for alerts.
+    in property <color> accent: Theme.ecume;
+    in property <bool> closable: false;
+    callback closed();
+
+    height: Theme.banner-height;
+    border-radius: Theme.radius-banner;
+    background: Theme.abysse;
+
+    HorizontalLayout {
+        padding-left: Theme.s3;
+        padding-right: root.closable ? 0px : Theme.s3;
+        spacing: Theme.s2;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                color: root.accent;
+            }
+        }
+        TextSmall {
+            text: root.text;
+            color: root.accent;
+            vertical-alignment: center;
+        }
+        if root.closable: Rectangle {
+            width: Theme.touch-min;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: Icons.close;
+                color: close.pressed ? Theme.ecume : Theme.galet;
+            }
+            close := TouchArea {
+                clicked => { root.closed(); }
+            }
+        }
+    }
+}
+
+// Flat progress bar: abysse track, coloured fill, optional knob.
+export component ProgressBar inherits Rectangle {
+    // 0..=1.
+    in property <float> value;
+    in property <color> fill: Theme.lagon;
+    in property <length> thickness: 4px;
+    in property <length> knob: 0px;
+
+    height: max(root.thickness, root.knob);
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: root.thickness;
+        border-radius: root.thickness / 2;
+        background: Theme.abysse;
+        Rectangle {
+            x: 0px;
+            width: parent.width * clamp(root.value, 0, 1);
+            border-radius: parent.border-radius;
+            background: root.fill;
+        }
+    }
+    if root.knob > 0px: Rectangle {
+        width: root.knob;
+        height: root.knob;
+        x: (parent.width - self.width) * clamp(root.value, 0, 1);
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: Theme.ecume;
+    }
+}
+
+// Battery outline that fills with the level.
+export component Battery inherits Rectangle {
+    in property <int> percent;
+    in property <color> tint: Theme.ecume;
+    width: 28px;
+    height: 16px;
+    Rectangle {
+        x: 0px;
+        width: parent.width - 3px;
+        border-width: 2px;
+        border-color: root.tint;
+        border-radius: 4px;
+        Rectangle {
+            x: 3px;
+            y: 3px;
+            height: parent.height - 6px;
+            width: (parent.width - 6px) * clamp(root.percent, 0, 100) / 100;
+            border-radius: 2px;
+            background: root.tint;
+        }
+    }
+    Rectangle {
+        x: parent.width - 2px;
+        y: 5px;
+        width: 2px;
+        height: 6px;
+        border-radius: 1px;
+        background: root.tint;
+    }
+}
+
+// Progress ring of 16 dots: `percent` of them lit, the rest in `off-color`
+// (at 0 % with a galet `off-color`: the dotted "queued" circle). Dots, not
+// an arc: the firmware renderer has no paths.
+export component DotRing inherits Rectangle {
+    in property <int> percent;
+    in property <color> on-color: Theme.lagon;
+    in property <color> off-color: Theme.abysse;
+    in property <length> size: 40px;
+    in property <length> dot: 5px;
+    width: root.size;
+    height: root.size;
+
+    property <int> dots: 16;
+    for i in root.dots: Rectangle {
+        // Start at 12 o'clock, clockwise.
+        property <angle> a: (i / root.dots) * 360deg - 90deg;
+        x: (root.size - root.dot) / 2 + (root.size - root.dot) / 2 * cos(self.a);
+        y: (root.size - root.dot) / 2 + (root.size - root.dot) / 2 * sin(self.a);
+        width: root.dot;
+        height: root.dot;
+        border-radius: root.dot / 2;
+        // A dot lights once `percent` passes its midpoint (round to nearest).
+        background: (i * 2 + 1) * 100 <= root.percent * root.dots * 2 ? root.on-color : root.off-color;
+    }
+}
+
+// Status bar (width x 36): network, clock, battery.
+export component StatusBar inherits Rectangle {
+    in property <NetworkState> network;
+    // Pre-formatted by the backend ("7h05"); "--h--" when unknown.
+    in property <string> clock: "";
+    // false while the clock is not synchronised: corail, an alert (README).
+    in property <bool> clock-known: true;
+    in property <int> battery-percent;
+    in property <bool> charging;
+    // "10 % ou moins" (docs/design/README.md).
+    property <int> low-percent: 10;
+    property <bool> low: !root.charging && root.battery-percent <= root.low-percent;
+
+    height: Theme.status-height;
+
+    Icon {
+        x: Theme.screen-margin;
+        y: (parent.height - self.height) / 2;
+        source: root.network == NetworkState.online ? Icons.wifi
+            : root.network == NetworkState.connecting ? Icons.wifi-connecting : Icons.wifi-off;
+        color: root.network == NetworkState.offline ? Theme.galet : Theme.ecume;
+    }
+    TextMeta {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        text: root.clock;
+        color: root.clock-known ? Theme.ecume : Theme.corail;
+    }
+    HorizontalLayout {
+        x: parent.width - self.width - Theme.screen-margin;
+        height: parent.height;
+        width: self.preferred-width;
+        spacing: Theme.s1;
+        alignment: end;
+        if root.charging: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.bolt;
+                color: Theme.lagon;
+            }
+        }
+        TextMeta {
+            text: root.battery-percent + "%";
+            color: root.low ? Theme.corail : Theme.ecume;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Battery {
+                percent: root.battery-percent;
+                tint: root.low ? Theme.corail : Theme.ecume;
+            }
+        }
+    }
+}

@@ -43,13 +43,14 @@ pub enum SnapshotError {
 /// Names tried for one millisecond before giving up.
 const MAX_ATTEMPTS: u32 = 1000;
 
-/// Name of the snapshot taken at `unix_ms`; `attempt` > 0 adds a suffix.
+/// Name of the `label` window's snapshot at `unix_ms`; `attempt` > 0 adds a
+/// suffix.
 #[must_use]
-pub fn file_name(unix_ms: u128, attempt: u32) -> String {
+pub fn file_name(label: &str, unix_ms: u128, attempt: u32) -> String {
     if attempt == 0 {
-        format!("snapshot-{unix_ms}.png")
+        format!("snapshot-{label}-{unix_ms}.png")
     } else {
-        format!("snapshot-{unix_ms}-{attempt}.png")
+        format!("snapshot-{label}-{unix_ms}-{attempt}.png")
     }
 }
 
@@ -59,10 +60,15 @@ pub fn file_name(unix_ms: u128, attempt: u32) -> String {
 /// # Errors
 ///
 /// Fails if `dir` or the file cannot be created, or every name is taken.
-pub fn write_unique(dir: &Path, unix_ms: u128, bytes: &[u8]) -> Result<PathBuf, SnapshotError> {
+pub fn write_unique(
+    dir: &Path,
+    label: &str,
+    unix_ms: u128,
+    bytes: &[u8],
+) -> Result<PathBuf, SnapshotError> {
     std::fs::create_dir_all(dir).context(WriteSnafu { path: dir })?;
     for attempt in 0..MAX_ATTEMPTS {
-        let path = dir.join(file_name(unix_ms, attempt));
+        let path = dir.join(file_name(label, unix_ms, attempt));
         // `create_new` fails if the file exists: no check-then-write race.
         let file = match std::fs::File::create_new(&path) {
             Ok(file) => file,
@@ -103,20 +109,20 @@ pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Snaps
     Ok(bytes)
 }
 
-/// Renders `window` and writes it to `dir/snapshot-<unix-ms>[-<n>].png`.
+/// Renders `window` to `dir/snapshot-<label>-<unix-ms>[-<n>].png`.
 ///
 /// # Errors
 ///
 /// Fails if the window cannot be rendered, the clock cannot be read, or the
 /// file cannot be written.
-pub fn save(window: &slint::Window, dir: &Path) -> Result<PathBuf, SnapshotError> {
+pub fn save(window: &slint::Window, label: &str, dir: &Path) -> Result<PathBuf, SnapshotError> {
     let buffer = window.take_snapshot().context(CaptureSnafu)?;
     let bytes = encode_png(buffer.width(), buffer.height(), buffer.as_bytes())?;
     let unix_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .context(ClockSnafu)?
         .as_millis();
-    write_unique(dir, unix_ms, &bytes)
+    write_unique(dir, label, unix_ms, &bytes)
 }
 
 #[cfg(test)]

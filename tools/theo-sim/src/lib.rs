@@ -4,7 +4,7 @@
 //! driven by a [`Scenario`]), [`Alarm`] (fake alarm state, t-232),
 //! [`Clock`] (simulation speed), [`Rotation`] (panel orientation), [`Boot`]
 //! (BOOT button) and [`snapshot`] (PNG). The Slint glue (`bind`, `keys`,
-//! windows and timers) lives in the binary.
+//! `zoom`, windows and timers) lives in the binary.
 
 pub mod alarm;
 pub mod backend;

@@ -1,0 +1,282 @@
+// Design-system gallery (t-242): every base component in its states, at
+// the device size, in both orientations. Simulator only: the firmware
+// never imports this file.
+
+import { Theme } from "../../../ui/theme.slint";
+import { TextGrand, TextGrandSmall, TextHeadline, TextTitle, TextBody, TextSmall, TextLabel, TextMeta, TextCaption, Charset } from "../../../ui/text.slint";
+import { Icons } from "../../../ui/icons.slint";
+import { Icon, Button, ButtonKind, RoundButton, Row, Badge, Toggle, Banner, ProgressBar, DotRing, StatusBar } from "../../../ui/components.slint";
+import { NetworkState } from "../../../ui/pod.slint";
+
+// Page 1: buttons, round buttons, badges, switches.
+component Controls inherits VerticalLayout {
+    in property <bool> wide;
+    spacing: Theme.s3;
+    TextCaption { text: "Normal · focalisé · désactivé"; }
+    HorizontalLayout {
+        spacing: Theme.s3;
+        Button { kind: ButtonKind.primary; text: "Lire"; has-icon: true; icon: Icons.play; }
+        Button { kind: ButtonKind.primary; text: "Lire"; focused: true; }
+    }
+    HorizontalLayout {
+        spacing: Theme.s3;
+        Button { text: "Écouté"; has-icon: true; icon: Icons.check; }
+        Button { text: "Réveil"; focused: true; outline: Theme.corail; has-icon: true; icon: Icons.alarm; }
+    }
+    HorizontalLayout {
+        spacing: Theme.s3;
+        Button { kind: ButtonKind.primary; text: "Lire"; enabled: false; }
+        Button { text: "Écouté"; enabled: false; }
+    }
+    TextCaption { text: "Ronds · badges · interrupteurs"; }
+    HorizontalLayout {
+        spacing: Theme.s3;
+        alignment: start;
+        RoundButton { icon: Icons.pause; size: Theme.touch-back; }
+        RoundButton { icon: Icons.play-32; size: 64px; focused: true; }
+        RoundButton { icon: Icons.plus; kind: ButtonKind.secondary; size: Theme.touch-back; focused: true; }
+        RoundButton { icon: Icons.minus; kind: ButtonKind.secondary; size: Theme.touch-back; enabled: false; }
+        RoundButton { icon: Icons.play; size: Theme.touch-back; enabled: false; }
+    }
+    HorizontalLayout {
+        spacing: Theme.s3;
+        alignment: start;
+        Badge { count: 3; }
+        Badge { count: 12; }
+    }
+    // Live switches; the disabled ones keep their position.
+    HorizontalLayout {
+        spacing: Theme.s3;
+        alignment: start;
+        Toggle { on: true; toggled(on) => { self.on = on; } }
+        Toggle { on: false; focused: true; toggled(on) => { self.on = on; } }
+        Toggle { on: true; enabled: false; }
+        Toggle { on: false; enabled: false; }
+    }
+    TextCaption { text: "Appuyé (tenu sous le doigt) :"; }
+    // The pressed state, drawn statically (components are pressed only under
+    // a finger): primary, secondary, switch.
+    HorizontalLayout {
+        spacing: Theme.s3;
+        alignment: start;
+        Rectangle {
+            width: 120px;
+            height: Theme.touch-action;
+            border-radius: Theme.radius-button;
+            background: Theme.ecume;
+            TextLabel { text: "Lire"; color: Theme.nuit; }
+        }
+        Rectangle {
+            width: 120px;
+            height: Theme.touch-action;
+            border-radius: Theme.radius-button;
+            background: Theme.galet;
+            TextLabel { text: "Écouté"; color: Theme.nuit; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 68px;
+                height: 38px;
+                border-radius: 19px;
+                background: Theme.ecume;
+                Rectangle {
+                    x: parent.width - self.width - 5px;
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 14px;
+                    background: Theme.nuit;
+                }
+            }
+        }
+    }
+}
+
+// Page 2: banners, bars, rings, rows.
+component Surfaces inherits VerticalLayout {
+    spacing: Theme.s2;
+    Banner { text: "Hors ligne · seuls les épisodes téléchargés se lisent"; icon: Icons.wifi-off; accent: Theme.corail; }
+    Banner { text: "Connexion au Wi-Fi…"; icon: Icons.wifi-connecting; }
+    // Closable; the gallery ignores the close.
+    Banner { text: "8 % : branche-moi"; icon: Icons.alert; accent: Theme.corail; closable: true; }
+    HorizontalLayout {
+        spacing: Theme.s3;
+        alignment: start;
+        DotRing { percent: 0; off-color: Theme.galet; }
+        DotRing { percent: 25; }
+        DotRing { percent: 64; }
+        DotRing { percent: 99; }
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: Theme.abysse;
+            Icon { x: 8px; y: 8px; source: Icons.play; color: Theme.lagon; }
+        }
+    }
+    ProgressBar { value: 0.42; }
+    ProgressBar { value: 0.42; thickness: 8px; knob: 24px; }
+    ProgressBar { value: 0.61; thickness: 8px; fill: Theme.ecume; }
+    focused-row := Row {
+        height: 72px;
+        focused: true;
+        HorizontalLayout {
+            padding-left: Theme.s3;
+            padding-right: Theme.s3;
+            spacing: Theme.s3;
+            TextTitle { text: "Le Rendez-vous Tech"; color: focused-row.ink; vertical-alignment: center; }
+            Badge { count: 4; }
+        }
+    }
+    raised-row := Row {
+        height: Theme.episode-row-height;
+        raised: true;
+        leaf: true;
+        HorizontalLayout {
+            padding-left: Theme.s3;
+            padding-right: Theme.s3;
+            spacing: Theme.s3;
+            TextBody { text: "Écrans AMOLED en détail, épisode très long"; color: raised-row.ink; vertical-alignment: center; }
+            Icon { source: Icons.chevron-right; color: Theme.galet; }
+        }
+    }
+    // The pressed state, drawn statically (a Row is pressed only under a finger).
+    Rectangle {
+        height: 56px;
+        border-radius: Theme.radius-button;
+        background: Theme.abysse;
+        HorizontalLayout {
+            padding-left: Theme.s3;
+            TextBody { text: "Rangée appuyée"; color: Theme.ecume; vertical-alignment: center; }
+        }
+    }
+    disabled-row := Row {
+        height: 56px;
+        enabled: false;
+        HorizontalLayout {
+            padding-left: Theme.s3;
+            TextBody { text: "Rangée désactivée"; color: disabled-row.ink; vertical-alignment: center; }
+        }
+    }
+}
+
+// Page 3: type scale, accents, icons.
+component Type inherits VerticalLayout {
+    spacing: Theme.s1;
+    HorizontalLayout {
+        spacing: Theme.s4;
+        alignment: start;
+        TextGrand { text: "7h05"; }
+        TextGrandSmall { text: "30"; vertical-alignment: center; }
+    }
+    TextHeadline { text: "Bibliothèque"; }
+    TextTitle { text: "Œuvres « complètes »"; }
+    TextBody { text: "Où l’été dure… −15 / +30"; }
+    TextSmall { text: "Hors ligne · reste 17 min"; }
+    TextLabel { text: "Ça sonne · Écouté · Réveil"; }
+    TextMeta { text: "12:34 / 30:00 · reste 17 min"; }
+    TextCaption { text: "LUN MAR MER JEU VEN SAM DIM"; }
+    HorizontalLayout {
+        spacing: Theme.s1;
+        for icon in [Icons.wifi, Icons.wifi-connecting, Icons.wifi-off, Icons.bolt, Icons.play, Icons.pause, Icons.rewind, Icons.forward, Icons.volume, Icons.plus, Icons.minus, Icons.back, Icons.chevron-down]: Icon {
+            source: icon;
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.s1;
+        for icon in [Icons.chevron-right, Icons.chevron-up, Icons.check, Icons.download, Icons.alert, Icons.sd-card, Icons.alarm, Icons.bell, Icons.zz, Icons.close, Icons.arrow-up, Icons.arrow-down, Icons.repeat]: Icon {
+            source: icon;
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.s1;
+        alignment: start;
+        for icon in [Icons.playlist, Icons.copy, Icons.headphones]: Icon {
+            source: icon;
+        }
+        Icon { source: Icons.alarm; color: Theme.corail; }
+        Icon { source: Icons.alert; color: Theme.corail; }
+        Icon { source: Icons.bolt; color: Theme.lagon; }
+    }
+    HorizontalLayout {
+        spacing: Theme.s2;
+        alignment: start;
+        for icon in [Icons.play-32, Icons.pause-32, Icons.alarm-32, Icons.bell-32, Icons.sd-card-48, Icons.headphones-48]: Icon {
+            source: icon;
+        }
+    }
+}
+
+export component GalleryWindow inherits Window {
+    title: "Theo Pod — design system";
+    preferred-width: 368px;
+    preferred-height: 448px;
+    background: Theme.nuit;
+    default-font-family: "Nunito";
+
+    in-out property <int> page: 0;
+    property <bool> wide: root.width > root.height;
+
+    Charset { }
+
+    VerticalLayout {
+        StatusBar {
+            network: NetworkState.connecting;
+            // Page 2: the clock is not synchronised yet.
+            clock: root.page == 1 ? "--h--" : "7h05";
+            clock-known: root.page != 1;
+            battery-percent: root.page == 1 ? 8 : 64;
+            charging: root.page == 2;
+        }
+        HorizontalLayout {
+            padding-left: Theme.screen-margin;
+            padding-right: Theme.screen-margin;
+            spacing: Theme.s2;
+            height: Theme.header-height;
+            TextTitle {
+                text: ["Contrôles", "Surfaces", "Typographie & icônes"][root.page];
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    width: 104px;
+                    height: 48px;
+                    text: (root.page + 1) + "/3";
+                    has-icon: true;
+                    icon-after: true;
+                    icon: Icons.chevron-right;
+                    clicked => {
+                        root.page = Math.mod(root.page + 1, 3);
+                        pages.content-y = 0px;
+                    }
+                }
+            }
+        }
+        // Pages taller than the screen scroll (drag or wheel).
+        pages := Flickable {
+            vertical-stretch: 1;
+            content-height: Theme.s2 + Theme.screen-margin + (root.page == 0 ? controls.preferred-height
+                : root.page == 1 ? surfaces.preferred-height : type.preferred-height);
+            controls := Controls {
+                x: Theme.screen-margin;
+                y: Theme.s2;
+                width: parent.width - 2 * Theme.screen-margin;
+                wide: root.wide;
+                visible: root.page == 0;
+            }
+            surfaces := Surfaces {
+                x: Theme.screen-margin;
+                y: Theme.s2;
+                width: parent.width - 2 * Theme.screen-margin;
+                visible: root.page == 1;
+            }
+            type := Type {
+                x: Theme.screen-margin;
+                y: Theme.s2;
+                width: parent.width - 2 * Theme.screen-margin;
+                visible: root.page == 2;
+            }
+        }
+    }
+}

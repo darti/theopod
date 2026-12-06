@@ -1,0 +1,100 @@
+# Design system 0-Pod (variante organique)
+
+Interface du lecteur de podcasts et réveil, pour un enfant de 11 ans. Écran AMOLED 368×448 (≈ 322 ppi), avec rotation en 448×368. Rendu logiciel Slint : aplats, coins arrondis, icônes vectorielles simples. Pas de dégradés, d'ombres, de flou ni de transparences empilées.
+
+- Valeurs à utiliser dans le code : `ui/theme.slint` (global `Theme`). C'est la source de vérité.
+- Captures de la maquette, à l'échelle 1:1, en portrait et en paysage : `screens/` (00 système de design, 01 navigation, 02 boutons, 03 à 06 lecteur et états, 07 à 12 réveil, 13 composants, 14 données).
+- Maquette en ligne, pour les humains (connexion claude.ai requise) : https://claude.ai/artifact/MT8fyju3PWB3M4jUKyKLgo, page « Variante organique ».
+- Le contrat UI ↔ firmware reste `ui/pod.slint` (ADR-0034). Les champs marqués « extension » ci-dessous n'existent pas encore. Ils passent par un ADR avant d'être ajoutés.
+
+## Principes
+
+- PWR court = Retour partout, la règle la plus simple à retenir. Sur la Bibliothèque, il éteint l'écran ; quand le réveil sonne, il fait « Encore 5 min ».
+- BOOT court = Entrée sur l'élément focalisé (anneau de 3 px), action au relâchement.
+- Cibles tactiles de 64 px pour les actions : 48 px ne mesurent que 3,8 mm sur cet écran.
+- Aucune donnée inventée : ce qui manque au contrat est listé en fin de document.
+
+## Système de design (`ui/theme.slint`, global `Theme`, déjà écrit : importe-le, ne le recopie pas)
+
+Couleurs (hex, avec la valeur RGB565 entre parenthèses) :
+| Nom | Hex | Usage |
+|---|---|---|
+| nuit | #000000 (0x0000) | fond de tous les écrans |
+| abysse | #103038 (0x1187) | surfaces : cartes, boutons secondaires, pistes de barres, bandeaux |
+| écume | #E8F8F0 (0xEFDE) | texte principal, icônes, anneau de focus autour d'un fond lagon |
+| galet | #88A8B0 (0x8D56) | texte secondaire, épisodes écoutés, désactivé |
+| lagon | #40C0E0 (0x461C) | action et focus : lecture, badges non écoutés, progression, anneau de focus ailleurs |
+| corail | #F89070 (0xFC8E) | réveil et alertes (batterie faible, échec, heure inconnue) |
+Contour discret (désactivé, tuiles « off ») : #284850 (0x2A4A).
+
+Typographie : Nunito (500/600/700) pour le texte et Fredoka (500/600) pour les chiffres et les heures, licences OFL, à ajouter dans `ui/fonts/` avec leur licence. Avec `EmbedForSoftwareRenderer`, Slint pré-rend chaque taille : n'utilise que celles-ci.
+- Grand, Fredoka 500 (pas de gras, interlettrage normal : en gras ces chiffres bavent sur l'AMOLED) : 88 px (sélecteur d'heure, sonnerie) et 48 px.
+- Titre, Nunito 600 : 30 px (en-tête de la Bibliothèque) et 26 px (en-têtes, titre en Lecture).
+- Texte, Nunito 500 : 24 px (titres d'épisodes) et 20 px (boutons, bandeaux).
+- Méta, Fredoka 500 : 20 px (barre d'état, durées) et 18 px (légendes).
+Vérifie que les accents français, œ, ’, « », …, − et → s'affichent.
+
+Espacements sur une grille de 4 px (pas courants : 8, 12, 16, 24). Marge d'écran : 16 px, et 8 px pour les listes. Rayons, pour un rendu organique en galets et feuilles : 20 (bandeaux, tuiles), 24 (boutons, lignes), cercle complet (boutons ronds, interrupteurs, badges). Les cartes et les lignes dépliées ont une forme de « feuille » : 28 px sur trois coins et 10 px sur le coin bas-droit (`border-top-left-radius` etc. dans Slint).
+Cibles tactiles : 64 px pour une action, 56 px pour Retour, les interrupteurs et le volume, 48 px seulement pour ↑ ↓ × en mode Modifier. L'écran fait environ 322 ppi, donc 48 px ne mesurent que 3,8 mm.
+
+États des composants : **normal** ; **pressé** (couleurs inversées tant que le doigt est posé, l'action part au relâchement) ; **focalisé** (anneau de 3 px, écume autour d'un fond lagon, lagon ailleurs) ; **désactivé** (fond nuit, contour #283450, texte galet).
+
+Icônes : vectorielles, grille 24 px, trait de 2,5 px, bouts ronds, une seule couleur. Les tracés SVG sont dans la planche « Système de design » de la maquette ; reprends-les en `Path` Slint, ou en SVG embarqués dans `ui/icons/`. Liste : wifi, wifi-connexion (arcs en pointillés), wifi-off, éclair, lecture, pause, reculer, avancer, volume, plus, moins, retour, chevron bas/droite/haut, coche, téléchargement, alerte, carte SD, réveil, cloche, zz, ×, flèche haut, flèche bas, répéter, playlist, copier, casque, plus un anneau de progression et une batterie qui se remplit.
+
+## Focus et boutons
+
+Chaque écran a un focus par défaut. BOOT court valide l'élément focalisé. Toucher un élément y déplace le focus. Dans les listes, le focus suit le défilement : c'est la première ligne entièrement visible.
+
+| Écran | Focus par défaut | BOOT court | PWR court |
+|---|---|---|---|
+| Bibliothèque | 1re émission visible | ouvre l'émission | éteint l'écran (la lecture continue), n'importe quel bouton le rallume |
+| Épisodes | 1er épisode non écouté et téléchargé ; « Lire » quand la ligne est dépliée | déplie la ligne, puis Lire | replie la ligne ouverte, sinon retour |
+| Lecture | lecture/pause | pause / reprise | retour (la lecture continue) |
+| Pas de carte SD, bibliothèque vide | aucun | rien | éteint l'écran |
+| Réveil (vue d'ensemble) | tuile du prochain jour qui sonne | ouvre ce jour | retour |
+| Réglage d'un jour | OK | OK (enregistre et revient) | retour |
+| Périodicité | option en cours | choisit l'option focalisée | retour |
+| Playlist Réveil | Modifier (OK en mode Modifier) | entre ou sort du mode Modifier | quitte Modifier, sinon retour |
+| Ça sonne | Arrêter | Arrêter ; l'appui long de BOOT ne doit pas éteindre | Encore 5 min (seule exception) |
+
+## Écrans et composants
+
+Barre d'état (largeur × 36) : réseau à gauche (`network`), heure au centre (extension), batterie à droite (`battery-percent`, plus un éclair lagon si `charging`). Le pourcentage et l'icône passent en corail à 10 % ou moins quand l'appareil n'est pas en charge.
+
+1. **Bibliothèque** (racine). En-tête de 56 px : « Bibliothèque » en 30 px et une puce « ⏰ mar 7h05 » (48 de haut, fond abysse, icône corail), qui ouvre le Réveil. Lignes d'émission de 80 px : `Show.title` en 26/600 tronqué par « … », et à droite un badge lagon `Show.unplayed` (≥ 48×36), ou une coche galet à 0. Le toucher appelle `select-show(id)`. Indicateur de défilement : 4 px galet à droite.
+   Mini-lecteur, visible si `playback != stopped` : en portrait, bandeau de 72 px en bas, fond abysse (barre de progression de 4 px en haut, bouton rond lagon de 56 px pause/reprise, `now-playing-title` en 24/600, « 12:34 / 30:00 » en Fredoka 20 galet, chevron haut). En paysage, rail de 156 px à droite (« En cours », titre sur 3 lignes, barre, temps, bouton de 64 px en bas). Toucher le mini-lecteur ouvre Lecture.
+2. **Épisodes.** En-tête : retour, `Show.title`, badge non écoutés. Ligne de 88 px : indicateur d'état 48×48 (téléchargé : rond abysse + ▶ lagon ; en cours : anneau lagon 0–99 % `download-percent` ; en attente : cercle pointillé galet ; échec : cercle et ⚠ corail ; écouté : coche galet et titre galet), puis le titre en 24/500 tronqué, une méta Fredoka 20 (« 30 min · reste 17 min », « 64 % », « En attente », « Échec du téléchargement » en corail), une barre de 4 px si `position-s > 0`, et un chevron.
+   Toucher une ligne la déplie (une seule à la fois, fond abysse, 184 px de haut) : titre complet sur 3 lignes maximum, puis 3 boutons de 64 px. **Lire** (lagon, `play(id)`, désactivé si l'épisode n'est pas téléchargé), **Écouté** (`mark-played(id)`, désactivé une fois écouté), **Réveil** (ajoute à la playlist ou retire ; contour corail s'il y est déjà ; nécessite l'extension). Un épisode présent dans la playlist affiche une petite icône réveil corail dans sa méta.
+3. **Lecture.** En-tête : chevron bas « réduire » et « Lecture ». En dessous, l'image du podcast (96×96, rayon 28 ; 88 en portrait et 64 en paysage quand un bandeau est affiché ; sans image, une tuile abysse avec une icône image galet) et, à sa droite, le titre en 22/600 sur 3 lignes ; au-delà, défilement horizontal (30 px/s, pause de 1 s). En paysage, chevron, image et titre tiennent sur une seule rangée. Barre de 8 px avec curseur de 24 et zone tactile de 48 : un toucher appelle `seek-by(cible − position)`. Temps : `position-s` à gauche, « −restant » à droite, « --:-- » si `duration-s == 0`. Transport : −15 (76×64, `seek-by(-15)`), lecture/pause (cercle lagon de 80, 72 en paysage), +30 (`seek-by(30)`) ; un appui long répète toutes les 400 ms. Volume : bouton − 56, barre écume, valeur, bouton + 56 (`volume-down` / `volume-up`, appui long qui répète). En paysage : titre dans l'en-tête, puis progression, transport et volume.
+4. **États particuliers.** Écrans pleins : `storage-ready == false` (icône SD corail, « Pas de carte SD », « Remets la carte microSD… Le réveil sonnera quand même, avec le son intégré. ») et `shows` vide. Bandeaux de 48 px sous l'en-tête (fond abysse, rayon 20) : hors ligne (corail, « Hors ligne · seuls les épisodes téléchargés se lisent »), connexion (écume, wifi en pointillés), batterie ≤ 10 % (corail, refermable), en charge (éclair lagon, 3 s puis disparaît). Un téléchargement échoué n'a pas de bandeau : l'échec reste sur sa ligne.
+
+## Réveil (extension du contrat)
+
+5. Ajoute au contrat un global `Alarm` (dans `ui/alarm.slint`, ou dans `pod.slint` si tu le justifies dans l'ADR). Écris d'abord un ADR qui décrit l'extension. Elle reste « sim-first » (pas de source firmware pour l'instant) : implémente-la dans le faux backend de theo-sim. Champs proposés :
+   - `enabled: bool` ; `schedule-a`, `schedule-b` : `[AlarmDay]` de 7 éléments `{ enabled, hour, minute }` (minutes au pas de 5) ; `biweekly: bool` ; `current-week-is-a: bool` (pour fixer la semaine de départ) ; `next-day: int` (−1 si aucun réveil), `next-hour`, `next-minute` ; `clock-synced: bool`, `now-hour`, `now-minute`, `today: int` (0 = lundi) ; `week-preview: [WeekPreview]` (4 semaines : libellé, A/B, jours actifs, heure) ; `playlist: [PlaylistEntry { episode-id, title, show-title, played, download, download-percent }]` et `playlist-next: int` ; `ringing: RingState { idle, episode, builtin, snoozed }`, `snooze-until-h/m`, `low-battery-risk: bool`.
+   - Callbacks : `set-enabled(bool)`, `set-day(week, day, enabled, hour, minute)`, `copy-to-school-days(week, day)`, `set-biweekly(bool)`, `set-current-week-a(bool)`, `playlist-add(id)`, `playlist-remove(id)`, `playlist-move(id, delta)`, `stop()`, `snooze()`.
+   Le backend calcule tout : prochain réveil, semaine en cours, aperçu, prochain épisode de la playlist (premier non écouté et téléchargé ; on repart du début quand tout est écouté).
+   Écrans :
+   a. **Vue d'ensemble** : interrupteur général (72×56, piste corail), carte « Prochain réveil / mardi 7h05 » en corail, onglets « Semaine A · en cours » / « Semaine B », tuiles de jour 78×72 sur une grille de 4 colonnes en portrait (7 tuiles de 56×80 sur une ligne en paysage). Une tuile : jour en Fredoka 18 (corail si c'est aujourd'hui), « 7h05 » ou « off ». Puis les lignes « Périodicité » et « Playlist Réveil ».
+   b. **Réglage d'un jour** : en-tête « Mardi · sem. A » avec interrupteur. Deux colonnes heures / minutes (+ 120×56, chiffres Fredoka 88, − 120×56) séparées par « h ». Appui long : 4 pas/s, puis 12 pas/s après 1,5 s ; les valeurs bouclent. Boutons « Copier sur les jours d'école » (lundi à vendredi de la même semaine) et OK (lagon, focalisé). Jour coupé : chiffres galet, ± désactivés.
+   c. **Périodicité** : choix « Chaque sem. / 1 sem. sur 2 », choix « Cette semaine est : A / B », aperçu des 4 semaines (dates, puce A pleine ou B en contour, 7 carrés de jours actifs, heure).
+   d. **Playlist** : lignes de 80 px (numéro, titre, émission, état ; le prochain épisode sur fond abysse avec « ▶ prochain » en corail). Le mode Modifier affiche ↑ ↓ × de 48 px. Bouton « Ajouter depuis la bibliothèque ». Pas de glisser-déposer.
+   e. **Ça sonne** (plein écran, sans barre d'état) : « 7h05 » en Fredoka 88, la date en corail, une carte avec le titre de l'épisode (ou « Son du réveil intégré » avec une cloche) et un volume qui monte. Bouton « Encore 5 min » de 64 px, piste « Glisse pour arrêter » (rond corail de 56 à 64 px ; relâché avant le bout, il revient), et rappel « BOOT arrêter · PWR +5 min ». Après Arrêter, on va sur Lecture avec l'épisode en pause.
+   f. **Cas à prévoir** : playlist vide ou rien de téléchargé (son intégré) ; heure non synchronisée (« --h-- » dans la barre d'état, bandeau corail « Heure pas encore réglée : elle se règle seule dès que le Wi-Fi est capté. », carte « En attente de l'heure ») ; `low-battery-risk` (bandeau corail « 9 % : branche-moi, sinon pas de réveil mardi 7h05 » et puce réveil cerclée d'corail).
+
+## Navigation
+
+Bibliothèque → Épisodes (toucher une émission) → Lecture (Lire). Bibliothèque → Lecture (mini-lecteur). Bibliothèque → Réveil (puce) → Réglage d'un jour, Périodicité, Playlist. L'heure du réveil ouvre « Ça sonne ». Arrêter mène à Lecture ; Encore 5 min mène à un écran noir avec « 7h10 » en galet pendant 5 min. PWR et la flèche ← remontent d'un niveau. Garde la pile de navigation dans l'UI : c'est de l'état de présentation, pas du métier.
+
+## Données manquantes (ne pas inventer, signaler)
+
+- Pas d'action pour relancer un téléchargement échoué : pas de bouton « Réessayer ».
+- Pas de « marquer comme non écouté » : le bouton Écouté reste désactivé une fois coché.
+- Pas de titre d'émission pour l'épisode en cours : il n'apparaît pas sur Lecture.
+- Pas de volume cible pour le réveil, ni de `volume-set`.
+- Pas de dates de publication.
+
+## Image du podcast (extension demandée)
+
+Ajoute `now-playing-cover: image` à `Pod` (et note-le dans l'ADR de l'étape 4, ou dans un ADR à part). Dans theo-sim, mets une image de test générée (aucun logo réel). Côté firmware (plus tard) : réduire l'image à 96×96 en RGB565 (18 Ko) au téléchargement, avec tramage pour éviter les bandes, la stocker sur la SD puis la charger dans un `slint::Image` (par exemple via `SharedPixelBuffer`). À vérifier : le coût mémoire et le décodage JPEG/PNG sur l'ESP32-S3.
+

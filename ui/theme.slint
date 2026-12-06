@@ -1,0 +1,63 @@
+// Design system 0-Pod, variante organique.
+// Spécification complète : docs/design/README.md (captures dans docs/design/screens/).
+// Toutes les couleurs tombent exactement sur la grille RGB565 : ne pas les arrondir.
+
+export global Theme {
+    // ---- Couleurs (hex, RGB565 en commentaire)
+    out property <color> nuit: #000000;     // 0x0000  fond de tous les écrans
+    out property <color> abysse: #103038;   // 0x1187  surfaces : cartes, boutons secondaires, pistes, bandeaux
+    out property <color> ecume: #e8f8f0;    // 0xEFDE  texte principal, icônes, anneau de focus sur fond lagon
+    out property <color> galet: #88a8b0;    // 0x8D56  texte secondaire, écouté, désactivé
+    out property <color> lagon: #40c0e0;    // 0x461C  action et focus
+    out property <color> corail: #f89070;   // 0xFC8E  réveil et alertes
+    out property <color> contour: #284850;  // 0x2A4A  contour désactivé, tuiles « off »
+
+    // ---- Typographie (polices embarquées : n'utiliser que ces tailles)
+    out property <string> font-text: "Nunito";
+    out property <string> font-digits: "Fredoka";
+    out property <length> grand: 88px;      // Fredoka 500 : sélecteur d'heure, sonnerie
+    out property <length> grand-s: 48px;    // Fredoka 500
+    out property <length> titre: 30px;      // Nunito 600 : en-tête de la Bibliothèque
+    out property <length> titre-s: 26px;    // Nunito 600 : en-têtes, titres
+    out property <length> texte: 24px;      // Nunito 500 : titres d'épisodes
+    out property <length> texte-s: 20px;    // Nunito 500/600 : boutons, bandeaux
+    out property <length> meta: 20px;       // Fredoka 500 : barre d'état, durées
+    out property <length> meta-s: 18px;     // Fredoka 500 : légendes
+    out property <int> weight-regular: 500;
+    out property <int> weight-semibold: 600;
+    out property <int> weight-bold: 700;
+
+    // ---- Espacements (grille de 4 px)
+    out property <length> s1: 4px;
+    out property <length> s2: 8px;
+    out property <length> s3: 12px;
+    out property <length> s4: 16px;
+    out property <length> s6: 24px;
+    out property <length> screen-margin: 16px;
+    out property <length> list-margin: 8px;
+
+    // ---- Rayons
+    out property <length> radius-banner: 20px;  // bandeaux, petites tuiles
+    out property <length> radius-button: 24px;  // boutons, lignes
+    out property <length> radius-card: 28px;    // cartes et lignes dépliées (forme « feuille »)
+    out property <length> radius-leaf: 10px;    // le coin bas-droit de la feuille
+
+    // ---- Cibles tactiles et anneau de focus
+    out property <length> touch-action: 64px;
+    out property <length> touch-back: 56px;
+    out property <length> touch-min: 48px;
+    out property <length> focus-ring: 3px;
+
+    // ---- Gabarits
+    out property <length> status-height: 36px;
+    out property <length> header-height: 56px;
+    out property <length> banner-height: 48px;
+    out property <length> show-row-height: 80px;
+    out property <length> episode-row-height: 88px;
+    out property <length> episode-row-open-height: 184px;
+    out property <length> mini-player-height: 72px;
+    out property <length> mini-player-rail-width: 156px;
+    out property <length> cover-size: 96px;
+    out property <length> icon-size: 24px;
+    out property <length> icon-stroke: 2.5px;
+}

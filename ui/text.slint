@@ -1,0 +1,107 @@
+// Text styles and embedded fonts (t-242, ADR-0037), from the type scale of
+// docs/design/README.md; the values live in `Theme` (ui/theme.slint).
+//
+// The software renderer pre-renders every imported face at every *literal*
+// `font-size` of a `Text`, for ASCII plus the characters of the `.slint`
+// string literals. Hence:
+// - text goes through the components below, each with a literal size (a
+//   size read from `Theme` would not be embedded);
+// - so the literals below mirror the `Theme` sizes and weights: change
+//   them together, and never use a `Theme` size as a `font-size`;
+// - only the three faces used are imported (Nunito 500/600, Fredoka 500);
+// - `Charset` holds the characters runtime strings (titles) may use.
+
+import { Theme } from "theme.slint";
+import "fonts/Nunito-Medium.ttf";
+import "fonts/Nunito-SemiBold.ttf";
+import "fonts/Fredoka-Medium.ttf";
+
+// Grand, Fredoka 500 at 88 px: time picker, ringing screen. Never bold:
+// bold digits bleed on the AMOLED.
+export component TextGrand inherits Text {
+    font-family: "Fredoka";
+    font-weight: 500;
+    font-size: 88px;
+    color: Theme.ecume;
+}
+
+// Grand, Fredoka 500 at 48 px.
+export component TextGrandSmall inherits Text {
+    font-family: "Fredoka";
+    font-weight: 500;
+    font-size: 48px;
+    color: Theme.ecume;
+}
+
+// Titre, Nunito 600 at 30 px: the Library header.
+export component TextHeadline inherits Text {
+    font-family: "Nunito";
+    font-weight: 600;
+    font-size: 30px;
+    color: Theme.ecume;
+    overflow: elide;
+}
+
+// Titre, Nunito 600 at 26 px: headers, show titles.
+export component TextTitle inherits Text {
+    font-family: "Nunito";
+    font-weight: 600;
+    font-size: 26px;
+    color: Theme.ecume;
+    overflow: elide;
+}
+
+// Texte, Nunito 500 at 24 px: episode titles.
+export component TextBody inherits Text {
+    font-family: "Nunito";
+    font-weight: 500;
+    font-size: 24px;
+    color: Theme.ecume;
+    overflow: elide;
+}
+
+// Texte, Nunito 500 at 20 px: banners.
+export component TextSmall inherits Text {
+    font-family: "Nunito";
+    font-weight: 500;
+    font-size: 20px;
+    color: Theme.ecume;
+    overflow: elide;
+}
+
+// Texte, Nunito 600 at 20 px: button labels.
+export component TextLabel inherits Text {
+    font-family: "Nunito";
+    font-weight: 600;
+    font-size: 20px;
+    color: Theme.ecume;
+    overflow: elide;
+}
+
+// Méta, Fredoka 500 at 20 px: status bar, durations, badges.
+export component TextMeta inherits Text {
+    font-family: "Fredoka";
+    font-weight: 500;
+    font-size: 20px;
+    color: Theme.galet;
+    overflow: elide;
+}
+
+// Méta, Fredoka 500 at 18 px: captions, day tiles.
+export component TextCaption inherits Text {
+    font-family: "Fredoka";
+    font-weight: 500;
+    font-size: 18px;
+    color: Theme.galet;
+    overflow: elide;
+}
+
+// Invisible: its literal puts these characters in the embedded fonts, so
+// titles coming from the backend (French, mostly) render on the board.
+// Neither font has "→": use the arrow icons.
+export component Charset inherits Text {
+    visible: false;
+    width: 0px;
+    height: 0px;
+    text: "àâäáãåçéèêëíìîïñóòôöõúùûüýÿœæÀÂÄÁÃÅÇÉÈÊËÍÌÎÏÑÓÒÔÖÕÚÙÛÜÝŸŒÆß’‘“”«»…−–—×·°€\u{a0}\u{202f}";
+}

@@ -1,0 +1,100 @@
+# ADR-0037: UI design system for the software renderer
+
+- Status: Accepted
+- Date: 2026-12-06
+- Related: t-241, t-242, ADR-0034 (simulator, `Pod` contract),
+  ADR-0006 (rotation)
+
+## Context
+
+The podcast player and alarm UI needs one visual language for a 1.8″ AMOLED
+read by an 11-year-old, in portrait (368×448) and landscape (448×368). The
+firmware renders with Slint's software renderer: fonts are pre-rendered at
+build time and the firmware's Slint features do not include
+`software-renderer-path`, so `Path` elements draw nothing on the board
+(the simulator, built with `std`, would hide that).
+
+## Decision
+
+- **The design spec is `docs/design/README.md`** (organic variant, with
+  `tokens.json` and the reference screens in `docs/design/screens/`), and
+  its tokens are `ui/theme.slint` (`Theme` global), kept as the designer
+  delivers it: seven colours that round-trip through RGB565 unchanged
+  (nuit, abysse, écume, galet, lagon, corail, contour #284850), a 4 px grid
+  (16 px screen margin, 8 px in lists), radii 20 (banners), 24 (buttons,
+  rows), 28 (cards) and the "leaf" shape (28 with a 10 px bottom-right
+  corner), touch targets 64 (actions), 56 (Back, switches, volume), 48
+  (Edit-mode ↑ ↓ × only), a 3 px focus ring, layout sizes. Flat fills and
+  rounded corners only; animations of position or opacity, 160 ms (at most
+  200 ms).
+- **Text only through typed components in `ui/text.slint`** (`TextGrand`
+  Fredoka 500/88, `TextGrandSmall` Fredoka 500/48, `TextHeadline` Nunito
+  600/30, `TextTitle` Nunito 600/26, `TextBody` Nunito 500/24, `TextSmall`
+  Nunito 500/20, `TextLabel` Nunito 600/20, `TextMeta` Fredoka 500/20,
+  `TextCaption` Fredoka 500/18). Slint embeds glyphs only for *literal*
+  `font-size` values, so each size is written once, as a literal, there;
+  the `Theme` sizes document the scale but cannot drive a `Text`.
+- **Fonts:** Nunito Medium and SemiBold, Fredoka Medium (OFL 1.1), static
+  instances of the Google Fonts variable fonts; provenance, SHA-256 and
+  licences in `ui/fonts/`. Embedding the font data in the firmware does not
+  relicense the code, and the fonts stay under the OFL (its text ships with
+  them); the licence review is manual, `cargo deny` sees only crates. Nunito Bold (700, `weight-bold`) is left out: no
+  text style uses it and every imported face is embedded at every collected
+  size. Digits are never bold (they bleed on the AMOLED). Windows set
+  `default-font-family: "Nunito"`, otherwise Slint also embeds a system
+  font.
+- **Runtime characters:** Slint embeds ASCII and the characters of `.slint`
+  string literals. `Charset` (an invisible text) lists the French letters
+  and punctuation backend titles may use (é è à ç œ « » ’ … − · etc.).
+  Other characters in titles render as the missing-glyph box. Neither font
+  has "→": screens use the arrow icons.
+- **Icons are SVG files, not `Path`:** `tools/ui-icons/generate.py` holds
+  one table (24 grid, 2.5 stroke as `Theme.icon-stroke`, round caps, one
+  colour) and writes `ui/icons/<size>/<name>.svg` plus the `Icons` global.
+  SVGs are rasterised at build time at their intrinsic size, so each drawn
+  size has its own file (24 everywhere; 32 and 48 for a few large ones) and
+  `Icon` recolours them with `colorize`. The drawings are ours; the
+  mockup's paths were not available.
+- **Shapes without paths:** the download progress ring and the dotted
+  "queued" circle are 16 round dots (`DotRing`); the battery is rectangles.
+- **Base components in `ui/components.slint`** take plain values, never read
+  `Pod`, and show four states (action on release): pressed (finger down
+  and still inside, sliding off cancels both) turns a lagon fill écume, an
+  abysse one galet, a list row abysse; focused draws a 3 px
+  ring with a 3 px gap, écume around a lagon fill, lagon elsewhere;
+  disabled is a nuit fill, contour outline and galet text (a disabled
+  switch keeps its position). `StatusBar` shows the clock corail while it
+  is not synchronised (`clock-known`).
+- **Gallery:** `tools/theo-sim/ui/gallery.slint` shows every component and
+  state; the simulator's *Galerie* button (`g`) opens it at the device size
+  and orientation, and snapshots include it (`snapshot-gallery-…`). The
+  firmware never imports it; pressed states are drawn there statically.
+
+## Consequences
+
+- Adding a text size means a new component and more flash; the nine sizes
+  are the whole scale.
+- Titles with characters outside `Charset` (emoji, non-Latin scripts) show
+  boxes; extending it costs flash per face and size.
+- Adding an icon or size means editing the generator and running
+  `just ui-icons`.
+- Flash cost of fonts and icons is measured in step 5 (t-245) and recorded
+  here.
+- The gallery window and every window of the simulator keep a fixed size:
+  the simulator restores it at each tick (it undoes the live-reload resize on
+  Retina, and manual resizes too). Polling is a trade-off: a resize shows
+  for up to one tick (250 ms); an event-driven fit is a backlog item.
+
+### Deferred
+
+- Step 2 (t-243): `MainWindow` must hold a `Charset {}` and set
+  `default-font-family: "Nunito"`, as the gallery does, or the firmware
+  embeds neither the accented glyphs nor Nunito.
+- Automated rule checks (t-245 or later): no `Path`, literal font sizes only,
+  RGB565-exact colours, actions on release only, disabled components never
+  firing.
+- `Banner` has no focused or disabled state; add them when a screen focuses
+  one.
+- Spec gaps reported to the designer: the README text gives the disabled
+  contour as #283450 where the tokens say #284850 (the tokens win); the
+  Lecture title at 22/600 is outside the type scale (screens use 26).

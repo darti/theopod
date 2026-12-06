@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Writes the UI icons as SVG files under ui/icons/ (t-242, ADR-0037).
+
+One source table: the software renderer rasterises an embedded SVG once, at
+its intrinsic size, so each size the UI draws gets its own file
+(ui/icons/<size>/<name>.svg) instead of a blurry upscale. Every icon exists at
+24 px; `LARGE` lists the bigger ones. It also writes ui/icons.slint, the
+`Icons` global the UI reads them from (`play`, `play-32`, ...).
+
+Grid 24 px, 2.5 px stroke, round caps and joins, one colour (black: the UI
+recolours with `colorize`). Run: just ui-icons
+"""
+
+import pathlib
+
+BASE = 24
+# Bigger sizes, only where a screen draws them.
+LARGE = {
+    "play": (32,),
+    "pause": (32,),
+    "alarm": (32,),
+    "sd-card": (48,),
+    "headphones": (48,),
+    "bell": (32,),
+}
+STROKE = 2.5  # Theme.icon-stroke (docs/design/README.md)
+
+# name -> list of (element, attributes). "path" strokes by default; add
+# ("fill", True) to fill instead.
+ARC_L = "M2 8.8a15 15 0 0 1 20 0"
+ARC_M = "M5.2 12.4a10.2 10.2 0 0 1 13.6 0"
+ARC_S = "M8.6 15.9a5.2 5.2 0 0 1 6.8 0"
+DOT = ("circle", {"cx": "12", "cy": "19.6", "r": "1.4", "fill": True})
+
+ICONS = {
+    "wifi": [("path", {"d": ARC_L}), ("path", {"d": ARC_M}), ("path", {"d": ARC_S}), DOT],
+    "wifi-connecting": [
+        ("path", {"d": ARC_L, "dash": "1.5 3.5"}),
+        ("path", {"d": ARC_M, "dash": "1.5 3.5"}),
+        ("path", {"d": ARC_S, "dash": "1.5 3.5"}),
+        DOT,
+    ],
+    "wifi-off": [
+        ("path", {"d": ARC_M}),
+        ("path", {"d": ARC_S}),
+        DOT,
+        ("path", {"d": "M3.5 3.5 20.5 20.5"}),
+    ],
+    "bolt": [("path", {"d": "M13.5 2.5 4.5 13.5h7l-1 8 9-11h-7z", "fill": True})],
+    "play": [("path", {"d": "M7.5 4.8v14.4c0 .8.9 1.3 1.6.9l11.3-7.2c.6-.4.6-1.4 0-1.8L9.1 3.9c-.7-.4-1.6.1-1.6.9z", "fill": True})],
+    "pause": [
+        ("rect", {"x": "5.5", "y": "4.5", "width": "4.5", "height": "15", "rx": "1.2", "fill": True}),
+        ("rect", {"x": "14", "y": "4.5", "width": "4.5", "height": "15", "rx": "1.2", "fill": True}),
+    ],
+    "rewind": [("path", {"d": "M4.5 12a7.5 7.5 0 1 0 2.2-5.3"}), ("path", {"d": "M4.5 3.5v4h4"})],
+    "forward": [("path", {"d": "M19.5 12a7.5 7.5 0 1 1-2.2-5.3"}), ("path", {"d": "M19.5 3.5v4h-4"})],
+    "volume": [
+        ("path", {"d": "M3.5 9.5h3.5l5-4v13l-5-4H3.5z"}),
+        ("path", {"d": "M15.5 9a4.2 4.2 0 0 1 0 6"}),
+        ("path", {"d": "M18.5 6.5a8 8 0 0 1 0 11"}),
+    ],
+    "plus": [("path", {"d": "M12 5v14M5 12h14"})],
+    "minus": [("path", {"d": "M5 12h14"})],
+    "back": [("path", {"d": "M19.5 12h-15M10.5 6l-6 6 6 6"})],
+    "chevron-down": [("path", {"d": "M6 9.5l6 6 6-6"})],
+    "chevron-right": [("path", {"d": "M9.5 6l6 6-6 6"})],
+    "chevron-up": [("path", {"d": "M6 14.5l6-6 6 6"})],
+    "check": [("path", {"d": "M4.5 12.5l5 5L19.5 7"})],
+    "download": [("path", {"d": "M12 3.5v11.5M6.5 10l5.5 5.5 5.5-5.5M5 20.5h14"})],
+    "alert": [
+        ("path", {"d": "M10.3 4.2 2.6 17.8c-.8 1.3.2 2.7 1.7 2.7h15.4c1.5 0 2.5-1.4 1.7-2.7L13.7 4.2c-.8-1.3-2.6-1.3-3.4 0z"}),
+        ("path", {"d": "M12 9.5v4.5"}),
+        ("circle", {"cx": "12", "cy": "17.2", "r": "1.3", "fill": True}),
+    ],
+    "sd-card": [
+        ("path", {"d": "M8 3h9.5a1.5 1.5 0 0 1 1.5 1.5v15a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19.5V7z"}),
+        ("path", {"d": "M10 7v3M13 7v3M16 7v3"}),
+    ],
+    "alarm": [
+        ("circle", {"cx": "12", "cy": "13", "r": "7.5"}),
+        ("path", {"d": "M12 9v4l2.5 2"}),
+        ("path", {"d": "M3 6.5 6.5 3.5M21 6.5l-3.5-3M6.5 20l-1.5 1.5M17.5 20l1.5 1.5"}),
+    ],
+    "bell": [
+        ("path", {"d": "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"}),
+        ("path", {"d": "M10 21h4"}),
+    ],
+    "zz": [("path", {"d": "M4 9.5h6l-6 8h6M14 4.5h6l-6 8h6"})],
+    "close": [("path", {"d": "M6 6l12 12M18 6 6 18"})],
+    "arrow-up": [("path", {"d": "M12 19.5v-15M6 10.5l6-6 6 6"})],
+    "arrow-down": [("path", {"d": "M12 4.5v15M6 13.5l6 6 6-6"})],
+    "repeat": [
+        ("path", {"d": "M16.5 2.5l3 3-3 3"}),
+        ("path", {"d": "M4.5 11.5v-2a4 4 0 0 1 4-4h11"}),
+        ("path", {"d": "M7.5 21.5l-3-3 3-3"}),
+        ("path", {"d": "M19.5 12.5v2a4 4 0 0 1-4 4h-11"}),
+    ],
+    "playlist": [
+        ("path", {"d": "M3.5 6h13M3.5 11h13M3.5 16h7"}),
+        ("path", {"d": "M15 14v6.5l5.5-3.25z", "fill": True}),
+    ],
+    "copy": [
+        ("rect", {"x": "9", "y": "9", "width": "11.5", "height": "11.5", "rx": "2"}),
+        ("path", {"d": "M15 9V5.5a2 2 0 0 0-2-2H5.5a2 2 0 0 0-2 2V13a2 2 0 0 0 2 2H9"}),
+    ],
+    "headphones": [
+        ("path", {"d": "M3.5 17.5V13a8.5 8.5 0 0 1 17 0v4.5"}),
+        ("path", {"d": "M3.5 14.5h3.5v6H5a1.5 1.5 0 0 1-1.5-1.5zM20.5 14.5H17v6h2a1.5 1.5 0 0 0 1.5-1.5z"}),
+    ],
+}
+
+
+def element(kind, attrs):
+    attrs = dict(attrs)
+    fill = attrs.pop("fill", False)
+    dash = attrs.pop("dash", None)
+    paint = 'fill="#000" stroke="none"' if fill else 'fill="none"'
+    if dash:
+        paint += f' stroke-dasharray="{dash}"'
+    rest = " ".join(f'{k}="{v}"' for k, v in attrs.items())
+    return f"  <{kind} {rest} {paint}/>"
+
+
+def svg(parts, size):
+    body = "\n".join(element(kind, attrs) for kind, attrs in parts)
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" '
+        f'viewBox="0 0 24 24" stroke="#000" stroke-width="{STROKE}" '
+        f'stroke-linecap="round" stroke-linejoin="round">\n'
+        f"<!-- Generated by tools/ui-icons/generate.py; edit the table there. -->\n"
+        f"{body}\n</svg>\n"
+    )
+
+
+def sizes(name):
+    return (BASE,) + LARGE.get(name, ())
+
+
+def global_file():
+    lines = [
+        "// Generated by tools/ui-icons/generate.py; edit the table there.",
+        "// Icons (24 px grid, 2.5 px stroke, one colour): draw them with",
+        "// `Icon` (components.slint), which recolours them.",
+        "",
+        "export global Icons {",
+    ]
+    for name in ICONS:
+        for size in sizes(name):
+            prop = name if size == BASE else f"{name}-{size}"
+            lines.append(f'    out property <image> {prop}: @image-url("icons/{size}/{name}.svg");')
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    ui = pathlib.Path(__file__).resolve().parents[2] / "ui"
+    root = ui / "icons"
+    count = 0
+    for name, parts in ICONS.items():
+        for size in sizes(name):
+            out = root / str(size)
+            out.mkdir(parents=True, exist_ok=True)
+            (out / f"{name}.svg").write_text(svg(parts, size))
+            count += 1
+    (ui / "icons.slint").write_text(global_file())
+    print(f"{count} icon files in {root}, ui/icons.slint")
+
+
+if __name__ == "__main__":
+    main()

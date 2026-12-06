@@ -206,6 +206,10 @@ sim:
 sim-static:
     SLINT_SCALE_FACTOR=1 RUSTUP_TOOLCHAIN=stable cargo run -p theo-sim --target {{host_target}}
 
+# Regenerate ui/icons/ and ui/icons.slint from tools/ui-icons/generate.py (ADR-0037).
+ui-icons:
+    python3 -I tools/ui-icons/generate.py
+
 # Explicit destructive host provisioning; never called by boot/build/flash.
 # For a raw device supply its exact 512-byte sector count. Unmount it first.
 sd-format device sectors="":

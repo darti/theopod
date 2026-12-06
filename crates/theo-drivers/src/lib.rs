@@ -41,6 +41,9 @@
 //! - [`Axp2101`], [`PowerKeyPress`], [`PowerStatus`], [`Axp2101Error`]: AXP2101
 //!   PMIC power key, key timings, power-on/off causes and battery state;
 //!   the other decoded types are in [`axp2101`].
+//! - [`Pcf85063a`], [`RtcAlarm`], [`Pcf85063aError`]: PCF85063A real-time
+//!   clock: UTC time, oscillator-stop flag and alarm.
+//! - [`DateTime`]: UTC calendar time of 2000–2099, with Unix conversions.
 //! - [`gcm`]: AES-GCM [`seal`](gcm::seal)/[`open`](gcm::open) on any
 //!   [`GcmCipher`](gcm::GcmCipher) cipher (hardware AES, software GHASH).
 
@@ -52,6 +55,7 @@ pub mod button;
 pub mod chip_select;
 pub mod co5300;
 pub mod cst820;
+pub mod datetime;
 pub mod dirty_rows;
 pub mod dma_layout;
 pub mod framebuffer;
@@ -62,6 +66,7 @@ pub mod memory_check;
 pub mod orientation;
 pub mod panel;
 pub mod panel_power;
+pub mod pcf85063a;
 pub mod qmi8658;
 pub mod qspi;
 pub mod reboot_cap;
@@ -83,6 +88,8 @@ mod co5300_tests;
 #[cfg(test)]
 mod cst820_tests;
 #[cfg(test)]
+mod datetime_tests;
+#[cfg(test)]
 mod dirty_rows_tests;
 #[cfg(test)]
 mod dma_layout_tests;
@@ -98,6 +105,8 @@ mod memory_check_tests;
 mod orientation_tests;
 #[cfg(test)]
 mod panel_power_tests;
+#[cfg(test)]
+mod pcf85063a_tests;
 #[cfg(test)]
 mod qmi8658_tests;
 #[cfg(test)]
@@ -119,6 +128,7 @@ pub use button::{ButtonEvent, DebouncedButton};
 pub use chip_select::ChipSelect;
 pub use co5300::{Co5300, Error as Co5300Error, PanelGeometry};
 pub use cst820::{Cst820, Error as Cst820Error, InitError as Cst820InitError, TouchEvent};
+pub use datetime::DateTime;
 pub use dirty_rows::DirtyRows;
 pub use dma_layout::{DmaChunk, FramePayloadError, descriptor_chunks, frame_payload};
 pub use framebuffer::{FlushError, flush_bands, flush_rows};
@@ -128,6 +138,7 @@ pub use memory_check::{PatternMismatch, check_pattern, check_pattern_with};
 pub use orientation::{Axis, AxisMap, OrientationDetector, PanelAcceleration, Rotation};
 pub use panel::Panel;
 pub use panel_power::PanelPower;
+pub use pcf85063a::{Alarm as RtcAlarm, Error as Pcf85063aError, Pcf85063a};
 pub use qmi8658::{Acceleration, Error as Qmi8658Error, Qmi8658};
 pub use qspi::{FrameBus, Lanes, QspiBus};
 pub use reboot_cap::{RebootCap, StartAction, StartDecision};

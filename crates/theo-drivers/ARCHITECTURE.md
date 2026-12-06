@@ -32,6 +32,9 @@ sibling crates; the firmware crate (`theo-pod`) depends on this one.
 - `axp2101.rs`, `axp2101/types.rs`: `Axp2101` PMIC; polls and clears
   latched power-key presses (only the bits read), key timings, causes,
   battery voltage and gauge (ADR-0035).
+- `pcf85063a.rs`: `Pcf85063a` RTC (ADR-0035): `OS`/`STOP` as lost time,
+  `STOP`-synchronized set, alarm registers armed after writing with
+  `AIE`/`AF`. `datetime.rs`: UTC `DateTime` (2000–2099, Unix conversions).
 - `geometry.rs`, `orientation.rs`: `PanelSize`/`TouchPoint`;
   `OrientationDetector` (gravity to `Rotation`), `AxisMap` (const-checked
   by `is_rotation`), the rotated view size and touch mapping.

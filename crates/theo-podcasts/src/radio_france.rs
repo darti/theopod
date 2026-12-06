@@ -48,6 +48,8 @@ enum Mode {
 #[derive(Default)]
 pub struct RadioFranceFeed {
     item: OwnedEpisode,
+    /// The `<channel><title>`, empty until met or when over the limit.
+    channel_title: String<MAX_TITLE_BYTES>,
     stack: Vec<String<64>, 16>,
     token: Vec<u8, 4096>,
     text: Vec<u8, MAX_URL_BYTES>,
@@ -98,6 +100,7 @@ impl RadioFranceFeed {
             addr_of_mut!((*item).published).write(None);
             addr_of_mut!((*item).enclosure_bytes).write(None);
             addr_of_mut!((*item).duration_seconds).write(None);
+            addr_of_mut!((*this).channel_title).write(String::new());
             addr_of_mut!((*this).stack).write(Vec::new());
             addr_of_mut!((*this).token).write(Vec::new());
             addr_of_mut!((*this).text).write(Vec::new());
@@ -128,6 +131,7 @@ impl RadioFranceFeed {
     pub fn reset(&mut self) {
         let Self {
             item,
+            channel_title,
             stack,
             token,
             text,
@@ -164,6 +168,7 @@ impl RadioFranceFeed {
         *published = None;
         *enclosure_bytes = None;
         *duration_seconds = None;
+        channel_title.clear();
         stack.clear();
         token.clear();
         text.clear();
@@ -195,6 +200,10 @@ impl RadioFranceFeed {
                 Err(e)
             }
         }
+    }
+    /// The feed's `<channel><title>`, trimmed; empty when absent or too long.
+    pub fn title(&self) -> &str {
+        &self.channel_title
     }
     pub fn finish(&self) -> Result<Option<&str>, FeedError> {
         if self.failed
@@ -374,6 +383,12 @@ impl RadioFranceFeed {
         }
     }
     fn field(&self) -> Option<&str> {
+        if self.stack.len() == 3
+            && self.stack[2] == "title"
+            && self.namespace(&self.stack[2], false).ok() == Some("")
+        {
+            return Some("channel-title");
+        }
         if self.stack.len() != 4 || self.stack[2] != "item" {
             return None;
         }
@@ -398,12 +413,12 @@ impl RadioFranceFeed {
         };
         let limit = match field {
             "guid" => MAX_GUID_BYTES,
-            "title" => MAX_TITLE_BYTES,
+            "title" | "channel-title" => MAX_TITLE_BYTES,
             "description" => MAX_DESCRIPTION_BYTES,
             _ => 64,
         };
         if self.text.len() >= limit {
-            if field == "description" {
+            if matches!(field, "description" | "channel-title") {
                 self.overflow = true;
                 return Ok(());
             }
@@ -556,6 +571,11 @@ impl RadioFranceFeed {
                     }
                     self.item
                         .guid
+                        .push_str(text)
+                        .map_err(|_| FeedError::Limit)?;
+                }
+                "channel-title" if !self.overflow && self.channel_title.is_empty() => {
+                    self.channel_title
                         .push_str(text)
                         .map_err(|_| FeedError::Limit)?;
                 }

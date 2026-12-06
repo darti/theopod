@@ -41,3 +41,4 @@
 | [0037](0037-ui-design-system-for-the-software-renderer.md) | UI design system for the software renderer | Accepted |
 | [0038](0038-name-the-fault-that-takes-podcasts-offline.md) | Name the fault that takes podcasts offline | Accepted; board check pending |
 | [0039](0039-navigate-the-ui-with-boot-and-pwr.md) | Navigate the UI with BOOT and PWR | Accepted; amends ADR-0008 |
+| [0040](0040-mirror-the-catalogue-for-the-ui.md) | Mirror the catalogue for the UI | Accepted; board check pending |

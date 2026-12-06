@@ -6,7 +6,8 @@
 //! over them, failing with `unit_media::UnitError`. The catalogue is a redb
 //! database (ADR-0022) whose tables are in the private `tables` module.
 //! `provision::provision_v3` initializes a v3 card (destructive; explicit
-//! provisioning only).
+//! provisioning only). `listing` shapes the catalogue for the UI
+//! (ADR-0040).
 #![no_std]
 extern crate alloc;
 pub mod body;
@@ -17,6 +18,7 @@ extern crate std;
 pub mod radio_france;
 
 pub mod download;
+pub mod listing;
 pub mod media;
 #[cfg(test)]
 mod media_test_support;

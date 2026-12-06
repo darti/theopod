@@ -215,6 +215,11 @@ pub async fn stop() {
     }
 }
 
+/// The playback volume in percent.
+pub fn volume() -> u8 {
+    VOLUME.load(Ordering::Relaxed)
+}
+
 /// Sets the playback volume in percent (0 is −95.5 dB, 100 is 0 dB), now if
 /// playing and for every later [`start`].
 pub fn set_volume(percent: u8) {

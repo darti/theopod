@@ -56,7 +56,7 @@ fn import(
     session.complete(cat, &mut scratch)
 }
 fn simple(items: &str) -> StdString {
-    std::format!("<rss><channel>{items}</channel></rss>")
+    std::format!("<rss><channel><title>Show</title>{items}</channel></rss>")
 }
 fn item(guid: &str, title: &str) -> StdString {
     std::format!(
@@ -509,4 +509,135 @@ fn init_idle_matches_idle_on_poisoned_memory() {
     assert!(!built.parser.finish().is_ok());
     // It restarts like any idle session.
     built.restart(ID, ROOT, None).unwrap();
+}
+
+#[test]
+fn checkpoint_keeps_the_first_page_title() {
+    // Regression (t-267): the Library shows the channel title, kept with the
+    // checkpoint of the last complete sync.
+    let image = Image::new();
+    let mut cat = image.create();
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    let first = std::format!(
+        "<rss xmlns:atom='http://www.w3.org/2005/Atom'><channel><title>Les Odyssées</title>\
+         <atom:link rel='next' href='{ROOT}?page=1'/>{}</channel></rss>",
+        item("a", "one")
+    );
+    let last = "<rss><channel><title>Page deux</title></channel></rss>";
+    import(
+        &mut cat,
+        &[first.as_bytes(), last.as_bytes()],
+        None,
+        Validators::default(),
+    )
+    .unwrap();
+    let checkpoint = cat.sync_checkpoint(ID, &mut scratch).unwrap().unwrap();
+    assert_eq!(checkpoint.title, "Les Odyssées");
+}
+#[test]
+fn untitled_checkpoint_asks_unconditionally_once() {
+    // Regression (t-267): a card synced before titles existed must fetch the
+    // feed again rather than get a 304 that never brings the title.
+    let mut checkpoint = Checkpoint {
+        feed: ROOT.try_into().unwrap(),
+        etag: "e".try_into().unwrap(),
+        last_modified: String::new(),
+        pages: 1,
+        generation: 1,
+        title: String::new(),
+        titled: false,
+    };
+    let session = SyncSession::new(ID, ROOT, Some(checkpoint.clone())).unwrap();
+    assert!(session.conditional().etag.is_none());
+    checkpoint.titled = true;
+    let session = SyncSession::new(ID, ROOT, Some(checkpoint)).unwrap();
+    assert_eq!(session.conditional().etag, Some("e"));
+}
+#[test]
+fn untitled_feed_checkpoint_still_asks_conditionally() {
+    // Regression (t-266): a feed without a channel title, once saved as v2,
+    // must still get its 304 instead of a full refetch every sync.
+    let checkpoint = Checkpoint {
+        feed: ROOT.try_into().unwrap(),
+        etag: "e".try_into().unwrap(),
+        last_modified: String::new(),
+        pages: 1,
+        generation: 1,
+        title: String::new(),
+        titled: true,
+    };
+    let mut buf = [0; MAX_RECORD_BYTES];
+    let n = checkpoint.encode(&mut buf).unwrap();
+    let decoded = Checkpoint::decode(&buf[..n]).unwrap();
+    assert!(decoded.titled);
+    let session = SyncSession::new(ID, ROOT, Some(decoded)).unwrap();
+    assert_eq!(session.conditional().etag, Some("e"));
+}
+#[test]
+fn checkpoint_decode_rejects_malformed_records() {
+    let checkpoint = Checkpoint {
+        feed: ROOT.try_into().unwrap(),
+        etag: "e".try_into().unwrap(),
+        last_modified: "m".try_into().unwrap(),
+        pages: 1,
+        generation: 1,
+        title: "Show".try_into().unwrap(),
+        titled: true,
+    };
+    let mut buf = [0; MAX_RECORD_BYTES];
+    let n = checkpoint.encode(&mut buf).unwrap();
+    // Unknown version.
+    let mut bad = buf[..n].to_vec();
+    bad[0] = 3;
+    assert_eq!(Checkpoint::decode(&bad), None);
+    // A title length running past the record.
+    let mut bad = buf[..n].to_vec();
+    bad[19..21].copy_from_slice(&u16::MAX.to_le_bytes());
+    assert_eq!(Checkpoint::decode(&bad), None);
+    // Trailing bytes.
+    let mut bad = buf[..n].to_vec();
+    bad.push(0);
+    assert_eq!(Checkpoint::decode(&bad), None);
+}
+#[test]
+fn version_one_checkpoint_decodes_untitled_and_v2_round_trips() {
+    let mut checkpoint = Checkpoint {
+        feed: ROOT.try_into().unwrap(),
+        etag: "e".try_into().unwrap(),
+        last_modified: "m".try_into().unwrap(),
+        pages: 2,
+        generation: 3,
+        title: "Émission".try_into().unwrap(),
+        titled: true,
+    };
+    let mut buf = [0; MAX_RECORD_BYTES];
+    let n = checkpoint.encode(&mut buf).unwrap();
+    assert_eq!(Checkpoint::decode(&buf[..n]), Some(checkpoint.clone()));
+    // The layout saved before t-267: three strings, no title.
+    let mut v1 = Vec::new();
+    v1.push(1);
+    v1.extend_from_slice(&2u32.to_le_bytes());
+    v1.extend_from_slice(&3u64.to_le_bytes());
+    for field in [ROOT, "e", "m"] {
+        v1.extend_from_slice(&(field.len() as u16).to_le_bytes());
+    }
+    for field in [ROOT, "e", "m"] {
+        v1.extend_from_slice(field.as_bytes());
+    }
+    checkpoint.title = String::new();
+    checkpoint.titled = false;
+    assert_eq!(Checkpoint::decode(&v1), Some(checkpoint.clone()));
+    // A v1 record with trailing bytes is rejected.
+    v1.push(0);
+    assert_eq!(Checkpoint::decode(&v1), None);
+    assert_eq!(Checkpoint::decode(&buf[..n - 1]), None);
+}
+#[test]
+fn show_title_cuts_on_a_char_boundary() {
+    let long = "é".repeat(SHOW_TITLE_BYTES);
+    let cut = show_title(&long);
+    assert_eq!(cut.len(), SHOW_TITLE_BYTES);
+    assert!(cut.chars().all(|c| c == 'é'));
+    let odd = std::format!("a{long}");
+    assert_eq!(show_title(&odd).len(), SHOW_TITLE_BYTES - 1);
 }

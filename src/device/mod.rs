@@ -40,6 +40,8 @@ mod es8311;
 mod esp_qspi;
 mod expander;
 mod i2c_bus;
+#[cfg(not(feature = "audio-bench"))]
+pub(crate) mod library;
 mod logging;
 pub mod network;
 #[cfg(not(feature = "audio-bench"))]
@@ -76,7 +78,7 @@ use esp_hal::{
 use static_cell::StaticCell;
 
 #[cfg(not(feature = "audio-bench"))]
-pub use self::audio_out::{set_volume, spawn_control as spawn_audio};
+pub use self::audio_out::{set_volume, spawn_control as spawn_audio, volume};
 pub use self::expander::{Expander, Touch};
 #[expect(
     unused_imports,

@@ -8,6 +8,8 @@
 //! index) and releases the lease. The codec is mono: both slots carry
 //! `(L + R) / 2`. Large buffers live in PSRAM, never on core1's stack.
 
+use core::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+
 use allocator_api2::boxed::Box;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
@@ -36,7 +38,7 @@ const DRAIN: Duration = Duration::from_secs(3);
 /// Index page per sample table (`Frames`).
 const PAGE: usize = 4096;
 
-/// What the serial console asks the player.
+/// What the serial console and the UI ask the player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Request {
     /// Play this episode, or the first downloaded one.
@@ -50,6 +52,62 @@ static REQUEST: Signal<CriticalSectionRawMutex, Request> = Signal::new();
 /// Hands `request` to the player; a newer request replaces a pending one.
 pub fn request(request: Request) {
     REQUEST.signal(request);
+}
+
+/// Seconds to jump from what is heard, summed until the decoder takes them.
+/// Apart from [`REQUEST`] so a seek never replaces a pending stop or play.
+static SEEK: AtomicI32 = AtomicI32::new(0);
+
+/// Jumps `seconds` from what is heard in the playing episode, by restarting
+/// it there (t-269). Taps add up; dropped when nothing plays.
+pub fn seek_by(seconds: i32) {
+    SEEK.fetch_add(seconds, Ordering::AcqRel);
+}
+
+/// The episode playing or being opened; 0 when none (ids start at 1).
+/// No 64-bit atomics on Xtensa: an id past `u32::MAX` reads as none.
+static EPISODE: AtomicU32 = AtomicU32::new(0);
+/// Seconds heard so far in [`EPISODE`].
+static POSITION_S: AtomicU32 = AtomicU32::new(0);
+/// Length of [`EPISODE`] in seconds; 0 until its first frame decodes.
+static DURATION_S: AtomicU32 = AtomicU32::new(0);
+
+/// What the player is doing, for the UI (t-269).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Status {
+    /// The episode playing, or being opened or restarted after a seek.
+    pub episode: Option<EpisodeId>,
+    pub position_s: u32,
+    pub duration_s: u32,
+}
+
+/// The player's current [`Status`].
+pub fn status() -> Status {
+    let id = EPISODE.load(Ordering::Acquire);
+    Status {
+        episode: (id != 0).then_some(EpisodeId(u64::from(id))),
+        position_s: POSITION_S.load(Ordering::Relaxed),
+        duration_s: DURATION_S.load(Ordering::Relaxed),
+    }
+}
+
+fn publish(episode: Option<EpisodeId>, position_s: u32, duration_s: u32) {
+    if episode.is_none() {
+        // A seek asked of nothing playing is void.
+        SEEK.store(0, Ordering::Release);
+    }
+    POSITION_S.store(position_s, Ordering::Relaxed);
+    DURATION_S.store(duration_s, Ordering::Relaxed);
+    let id = episode.and_then(|id| u32::try_from(id.0).ok()).unwrap_or(0);
+    EPISODE.store(id, Ordering::Release);
+}
+
+/// Seconds in `frames` AAC frames of `per_frame` samples at `rate` Hz.
+fn seconds(frames: u64, per_frame: usize, rate: u32) -> u32 {
+    if rate == 0 {
+        return 0;
+    }
+    u32::try_from(frames * per_frame as u64 / u64::from(rate)).unwrap_or(u32::MAX)
 }
 
 /// PSRAM working set of one playback, zero-initialized in place.
@@ -159,10 +217,12 @@ async fn serve(mut producer: Producer) {
         };
         let Request::Play(id) = request else {
             log::info!("player: nothing playing");
+            publish(None, 0, 0);
             continue;
         };
         let Ok(mut buffers) = Box::<Buffers, _>::try_new_uninit_in(&ExternalMemory) else {
             log::error!("player: no PSRAM for buffers");
+            publish(None, 0, 0);
             continue;
         };
         // SAFETY: Buffers holds only integer arrays, for which all-zero bytes
@@ -172,6 +232,9 @@ async fn serve(mut producer: Producer) {
             buffers.assume_init()
         };
         next = play(id, &mut producer, &mut buffers).await;
+        if next.is_none() {
+            publish(None, 0, 0);
+        }
     }
 }
 
@@ -192,6 +255,10 @@ async fn play(
             return None;
         }
     };
+    // Keep the status of a seek's restart: same episode, same place.
+    if u64::from(EPISODE.load(Ordering::Acquire)) != id.0 {
+        publish(Some(id), 0, 0);
+    }
     let mut sd = Sd {
         id,
         requests: 0,
@@ -206,7 +273,7 @@ async fn play(
             None
         }
     };
-    let saved = outcome.position.unwrap_or(position);
+    let saved = outcome.seek_to.or(outcome.position).unwrap_or(position);
     match storage::command(Command::PlayStop {
         id,
         position: saved,
@@ -229,6 +296,8 @@ async fn play(
 struct Outcome {
     /// The frame to resume from, once decoding started.
     position: Option<u64>,
+    /// The frame a seek restarts from: saved instead of `position`.
+    seek_to: Option<u64>,
 }
 
 /// Sniffs and parses the episode's MP4 index.
@@ -295,10 +364,25 @@ async fn decode(
     let mut index = u64::from(start);
     let mut next = None;
     let mut failures = 0u32;
+    let duration = |per_frame, rate| seconds(u64::from(track.samples), per_frame, rate);
     loop {
         if let Some(request) = REQUEST.try_take() {
             next = matches!(request, Request::Play(_)).then_some(request);
             break;
+        }
+        // `per_frame` is set with `rate`, never 0 once it is.
+        if rate != 0 {
+            let delta = SEEK.swap(0, Ordering::AcqRel);
+            if delta != 0 {
+                let heard = index.saturating_sub(queued(producer).div_ceil(per_frame) as u64);
+                let shift = i64::from(delta) * i64::from(rate) / per_frame as i64;
+                let last = u64::from(track.samples.saturating_sub(1));
+                let target = heard.saturating_add_signed(shift).min(last);
+                outcome.seek_to = Some(target);
+                POSITION_S.store(seconds(target, per_frame, rate), Ordering::Relaxed);
+                next = Some(Request::Play(Some(sd.id)));
+                break;
+            }
         }
         if started && audio_out::failed() {
             log::warn!("player: output failed, stopping");
@@ -356,6 +440,11 @@ async fn decode(
                 continue;
             }
         };
+        if output.frames == 0 {
+            // Nothing to hear, and `per_frame` must not be 0 (it divides).
+            embassy_futures::yield_now().await;
+            continue;
+        }
         failures = 0;
         load.frames += 1;
         load.cycles += u64::from(cycles);
@@ -363,6 +452,7 @@ async fn decode(
         if rate == 0 {
             rate = output.rate;
             per_frame = output.frames;
+            DURATION_S.store(duration(per_frame, rate), Ordering::Relaxed);
             log::info!(
                 "player: AAC {} Hz, {} samples per frame, {} ch",
                 rate,
@@ -383,6 +473,8 @@ async fn decode(
                 output.frames
             );
         }
+        let heard = index.saturating_sub(queued(producer).div_ceil(per_frame) as u64);
+        POSITION_S.store(seconds(heard, per_frame, rate), Ordering::Relaxed);
         if !started && queued(producer) as u64 * 1000 >= u64::from(rate) * LEAD.as_millis() {
             started = audio_out::start(rate).await;
             if !started {

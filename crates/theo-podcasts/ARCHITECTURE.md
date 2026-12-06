@@ -17,7 +17,9 @@ the executor.
 - `provision`, `provision_guard`: destructive v3 card initialization.
 - `recovery`, `reclaim`: boot recovery by local identity; space-pressure
   reclamation. `playback`: saved playback positions. `subscriptions`:
-  persisted follows.
+  persisted follows, named by the title in their sync checkpoint.
+- `listing`: bounded episode pages and the `Library` the UI shows
+  (ADR-0040), built from `Command::Subscription` and `Command::Episodes`.
 - `runtime`: `Runtime<M>` executes one `Command` at a time against the
   catalogue and media store and returns a `Reply`; it is the only entry
   point into the storage side (bounded, one catalogue commit per request).

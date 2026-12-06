@@ -17,9 +17,9 @@
 // - `download-percent` is 0..=99 while downloading, 0 for queued/failed, 100
 //   for downloaded.
 //
-// Sim-first, no firmware source yet: `network`, `battery-percent`, `charging`,
-// `storage-ready`, and every `alarm-*` / `wake-*` member (t-232; firmware
-// t-233, storage t-234).
+// Firmware binding: src/pod.rs (t-266). No firmware source yet for
+// `battery-percent` and `charging` (t-272) nor for any `alarm-*` / `wake-*`
+// member (t-273); the simulator drives them (t-232).
 //
 // Alarm (t-232, ADR-0036). Times are local wall time; the rules live in
 // `crates/theo-alarm`, the UI only shows them.

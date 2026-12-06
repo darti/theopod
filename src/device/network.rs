@@ -15,7 +15,10 @@ use esp_radio::wifi::{
     sta::StationConfig,
 };
 use static_cell::StaticCell;
-use theo_podcasts::runtime::{Command, Reply};
+use theo_podcasts::{
+    catalogue::EpisodeId,
+    runtime::{Command, Reply},
+};
 
 mod audio;
 mod sync;
@@ -67,6 +70,39 @@ pub fn status() -> &'static str {
         _ => "offline (local Wi-Fi configuration required)",
     }
 }
+/// Coarse network state shown by the UI (t-270).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    Offline,
+    Connecting,
+    /// Connected: ready, synchronizing or downloading.
+    Online,
+}
+
+/// The [`Link`] behind the current [`status`].
+pub fn link() -> Link {
+    match STATUS.load(Ordering::Acquire) {
+        // Associated, still waiting for the time or the access point.
+        1 | 2 => Link::Connecting,
+        // Connected; 6 only waits for free space on the card.
+        3..=6 => Link::Online,
+        // TLS rejected, storage gone, stopped, retry later, or no Wi-Fi.
+        _ => Link::Offline,
+    }
+}
+
+/// Marks `id` read, then lets the network task reconsider downloads.
+pub async fn mark_read(id: EpisodeId) -> Result<(), ()> {
+    if !matches!(
+        super::storage::command(Command::MarkRead(id)).await?,
+        Reply::Done
+    ) {
+        return Err(());
+    }
+    retry();
+    Ok(())
+}
+
 pub async fn stop() {
     STOP.store(true, Ordering::Release);
     STOP_WAKE.signal(());

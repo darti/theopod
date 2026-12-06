@@ -1,4 +1,4 @@
-//! Minimal local command/status hooks; playback and a subscription UI are future work.
+//! Local command/status hooks over USB serial, and the podcast tasks.
 use crate::device::{network, storage};
 use embassy_executor::Spawner;
 use embassy_time::Timer;
@@ -7,13 +7,14 @@ use esp_hal::{
     usb::usb_serial_jtag::UsbSerialJtag,
 };
 use theo_podcasts::{
-    catalogue::EpisodeId,
     runtime::{Command, Reply},
     setup::{SetupCommand, SetupInput},
 };
 pub fn spawn(spawner: Spawner, wifi: WIFI<'static>, usb: USB_DEVICE<'static>) {
     spawner.spawn(network::run(wifi).expect("network once"));
     spawner.spawn(setup(usb).expect("USB setup once"));
+    #[cfg(not(feature = "audio-bench"))]
+    crate::device::library::spawn(spawner);
 }
 pub async fn follow(feed: heapless::String<256>) -> Result<(), ()> {
     let started = embassy_time::Instant::now();
@@ -36,13 +37,6 @@ pub async fn follow(feed: heapless::String<256>) -> Result<(), ()> {
     network::sync();
     Ok(())
 }
-pub async fn mark_read(id: EpisodeId) -> Result<(), ()> {
-    if !matches!(storage::command(Command::MarkRead(id)).await?, Reply::Done) {
-        return Err(());
-    }
-    network::retry();
-    Ok(())
-}
 #[embassy_executor::task]
 async fn setup(usb: USB_DEVICE<'static>) {
     // Receive only. Serial log transmission stays with the existing logger.
@@ -61,7 +55,7 @@ async fn setup(usb: USB_DEVICE<'static>) {
                         Ok(())
                     }
                     Ok(SetupCommand::Follow(feed)) => follow(feed).await,
-                    Ok(SetupCommand::Read(id)) => mark_read(id).await,
+                    Ok(SetupCommand::Read(id)) => network::mark_read(id).await,
                     Ok(SetupCommand::Sync) => {
                         network::sync();
                         Ok(())

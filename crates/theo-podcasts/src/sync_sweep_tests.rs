@@ -18,7 +18,10 @@ fn items(numbers: impl Iterator<Item = u64>, guid: bool) -> StdString {
 }
 
 fn feed(numbers: impl Iterator<Item = u64>) -> StdString {
-    format!("<rss><channel>{}</channel></rss>", items(numbers, true))
+    format!(
+        "<rss><channel><title>Show</title>{}</channel></rss>",
+        items(numbers, true)
+    )
 }
 
 /// A page that names a next page.
@@ -102,7 +105,10 @@ fn reimported(cat: &mut Catalogue, n: u64, guid: bool) -> bool {
 fn pruned(image: &Image, n: u64, guid: bool) -> Catalogue {
     let mut cat = image.create();
     cat.set_limit(3);
-    let body = format!("<rss><channel>{}</channel></rss>", items(1..=n, guid));
+    let body = format!(
+        "<rss><channel><title>Show</title>{}</channel></rss>",
+        items(1..=n, guid)
+    );
     let mut session = walk(&mut cat, &body, None);
     finish(&mut cat, &mut session);
     cat
@@ -130,7 +136,10 @@ fn sweep_handles_items_without_guid() {
     let image = Image::new();
     let mut cat = pruned(&image, 20, false);
     let prior = checkpoint(&mut cat);
-    let body = format!("<rss><channel>{}</channel></rss>", items(11..=20, false));
+    let body = format!(
+        "<rss><channel><title>Show</title>{}</channel></rss>",
+        items(11..=20, false)
+    );
     let mut session = walk(&mut cat, &body, prior);
     finish(&mut cat, &mut session);
     assert!(!reimported(&mut cat, 15, false), "a listed tombstone stays");

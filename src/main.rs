@@ -31,6 +31,8 @@ extern crate alloc;
 
 mod device;
 mod input;
+#[cfg(not(feature = "audio-bench"))]
+mod pod;
 mod podcasts;
 mod slint_backend;
 
@@ -140,6 +142,8 @@ async fn main(spawner: Spawner) {
     // Slint is built with `unsafe-single-threaded`: only this task may use it.
     slint::platform::set_platform(Box::new(TheoPlatform::new(window.clone()))).unwrap();
     let ui = MainWindow::new().unwrap();
+    #[cfg(not(feature = "audio-bench"))]
+    let _pod = pod::bind(&ui);
     // Showing the window is what requests the first redraw.
     ui.show().unwrap();
 

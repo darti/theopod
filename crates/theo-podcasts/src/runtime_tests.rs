@@ -46,6 +46,18 @@ fn owner_imports_downloads_and_marks_read_through_bounded_commands() {
             end_sync(&mut owner, &mut scratch).await,
             Reply::Synced(_)
         ));
+        // Regression (t-268): the UI lists the imported episode.
+        let Reply::Episodes(page) = owner
+            .handle(Command::Episodes(None), &mut scratch)
+            .await
+            .unwrap()
+        else {
+            panic!("expected episode rows")
+        };
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.rows[0].title, "Episode");
+        assert_eq!(page.rows[0].subscription, id);
+        assert!(!page.has_more);
         let Reply::Job { job: Some(job), .. } = owner
             .handle(Command::NextJob(None), &mut scratch)
             .await
@@ -278,7 +290,7 @@ fn owner_exposes_committed_validators_and_accepts_not_modified() {
             )
             .await
             .unwrap();
-        let xml = b"<rss><channel></channel></rss>";
+        let xml = b"<rss><channel><title>Show</title></channel></rss>";
         sync_all(&mut owner, xml, &mut scratch).await;
         assert!(matches!(
             end_sync(&mut owner, &mut scratch).await,

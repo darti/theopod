@@ -2,7 +2,7 @@
 use crate::{
     catalogue::*,
     radio_france::FeedUrl,
-    tables::{COUNTERS, NEXT_SUBSCRIPTION, SHOWS, SUBSCRIPTIONS},
+    tables::{COUNTERS, NEXT_SUBSCRIPTION, SHOWS, SUBSCRIPTIONS, SYNC},
 };
 use core::ops::Bound;
 use redb::{ReadableDatabase, ReadableTable};
@@ -10,6 +10,8 @@ use redb::{ReadableDatabase, ReadableTable};
 pub struct Subscription {
     pub id: SubscriptionId,
     pub feed: heapless::String<256>,
+    /// The show name from the last complete sync; empty before one (t-267).
+    pub title: heapless::String<{ crate::sync::SHOW_TITLE_BYTES }>,
 }
 impl Catalogue {
     /// Following page zero and its query-free spelling addresses the same show.
@@ -91,10 +93,21 @@ impl Catalogue {
         if id.0 == 0 || FeedUrl::parse(feed).map_err(|_| Error::Corrupt)?.page != 0 {
             return Err(Error::Corrupt);
         }
-        Ok(Some(Subscription {
-            id,
-            feed: heapless::String::try_from(feed).map_err(|_| Error::Corrupt)?,
-        }))
+        let feed = heapless::String::try_from(feed).map_err(|_| Error::Corrupt)?;
+        let title = match tx
+            .open_table(SYNC)
+            .map_err(db_error)?
+            .get(id.0)
+            .map_err(db_error)?
+        {
+            // A bad checkpoint costs only the name: the next sync rewrites it,
+            // and failing here would hide every later show from the listing.
+            Some(record) => crate::sync::Checkpoint::decode(record.value())
+                .map(|checkpoint| checkpoint.title)
+                .unwrap_or_default(),
+            None => heapless::String::new(),
+        };
+        Ok(Some(Subscription { id, feed, title }))
     }
 }
 #[cfg(test)]

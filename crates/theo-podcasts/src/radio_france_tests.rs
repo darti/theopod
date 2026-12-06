@@ -308,3 +308,42 @@ fn init_in_place_parses_like_new_on_poisoned_memory() {
     assert_eq!(parser.finish().unwrap(), None);
     assert_eq!(items, parse(body).unwrap().0);
 }
+
+/// The channel title `parse_with` leaves in a fresh parser fed `body`.
+fn channel_title(body: &str) -> Result<std::string::String, FeedError> {
+    let mut parser = RadioFranceFeed::new();
+    parse_with(&mut parser, body.as_bytes())?;
+    Ok(parser.title().into())
+}
+
+#[test]
+fn channel_title_is_kept_trimmed_and_items_keep_theirs() {
+    // Regression (t-267): the Library needs the show name, which only the
+    // channel carries.
+    let body = "<rss><channel><title> Les Odyssées &amp; co </title><item><title>Épisode</title>\
+        <enclosure url='https://cdn.example/a.m4a'/></item></channel></rss>";
+    let (items, _) = parse(body.as_bytes()).unwrap();
+    assert_eq!(items[0].1, "Épisode");
+    assert_eq!(channel_title(body).unwrap(), "Les Odyssées & co");
+}
+
+#[test]
+fn channel_title_absent_or_too_long_is_empty_not_an_error() {
+    assert_eq!(channel_title("<rss><channel></channel></rss>").unwrap(), "");
+    let long = "x".repeat(MAX_TITLE_BYTES + 1);
+    let body = std::format!("<rss><channel><title>{long}</title></channel></rss>");
+    assert_eq!(channel_title(&body).unwrap(), "");
+    // Only the channel's own title: an image title is not the show name.
+    let body = "<rss><channel><image><title>Logo</title></image></channel></rss>";
+    assert_eq!(channel_title(body).unwrap(), "");
+}
+
+#[test]
+fn real_feed_title_survives_reset() {
+    let page0 = include_bytes!("../fixtures/radio-france-page0.xml");
+    let mut parser = RadioFranceFeed::new();
+    parse_with(&mut parser, page0).unwrap();
+    assert_eq!(parser.title(), "Espions, une histoire vraie");
+    parser.reset();
+    assert_eq!(parser.title(), "");
+}

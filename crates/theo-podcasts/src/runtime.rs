@@ -2,6 +2,7 @@
 use crate::{
     catalogue::{self, *},
     download::*,
+    listing::EpisodePage,
     media::*,
     network_policy::{ContentRange, range_validator},
     reclaim::Reclaim,
@@ -86,6 +87,9 @@ pub enum Command {
         id: EpisodeId,
         position: u64,
     },
+    /// The episode rows after this id (from the first when `None`), one
+    /// bounded scan page: `Episodes` (t-268).
+    Episodes(Option<EpisodeId>),
 }
 #[derive(strum::IntoStaticStr)]
 pub enum Reply {
@@ -131,6 +135,8 @@ pub enum Reply {
     NothingToPlay,
     /// `ReadAudio`: the bytes read.
     Audio(AudioChunk),
+    /// `Episodes`: one page of rows.
+    Episodes(EpisodePage),
 }
 impl Command {
     /// The variant name, for logs.
@@ -582,6 +588,15 @@ impl<M: MediaStore> Runtime<M> {
                 .await
             }
             Command::PlayStart(id) => apart(self.play_start(*id, scratch)).await,
+            Command::Episodes(after) => {
+                apart(async move {
+                    Ok(Reply::Episodes(
+                        crate::listing::page(&mut self.catalogue, *after, scratch)
+                            .map_err(cat_error)?,
+                    ))
+                })
+                .await
+            }
             Command::ReadAudio { id, offset, max } => {
                 apart(self.read_audio(*id, *offset, *max)).await
             }

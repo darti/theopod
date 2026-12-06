@@ -1,0 +1,223 @@
+// Lecture (t-243): the current episode, seek bar, transport and volume.
+//
+// Focus: play/pause by default; touching a control moves it there. BOOT
+// runs the focused control; PWR goes back (playback continues).
+
+import { Theme } from "../theme.slint";
+import { TextTitle, TextMeta } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Pod, PlaybackState } from "../pod.slint";
+import { Icon, Button, RoundButton, ButtonKind, ProgressBar, PressArea } from "../components.slint";
+import { Format, Header, BackButton, Transport } from "common.slint";
+
+// Focusable controls, in reading order.
+export enum PlayerControl { rewind, play, forward, volume-down, volume-up }
+
+// Cover tile. No cover in the contract (reported): the placeholder.
+// MVP: t-265
+component Cover inherits Rectangle {
+    width: Theme.cover-size;
+    height: Theme.cover-size;
+    border-radius: Theme.radius-card;
+    background: Theme.abysse;
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: Icons.image-32;
+        color: Theme.galet;
+    }
+}
+
+// 8 px bar, 24 px knob, 48 px touch zone: a touch seeks there.
+component SeekBar inherits Rectangle {
+    height: Theme.touch-min;
+    property <bool> known: Pod.duration-s > 0;
+    ProgressBar {
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        thickness: 8px;
+        knob: 24px;
+        value: root.known ? Pod.position-s / Pod.duration-s : 0;
+    }
+    touch := PressArea {
+        enabled: root.known && Transport.loaded;
+        activated => {
+            let target = Math.round(clamp(touch.mouse-x / root.width, 0, 1) * Pod.duration-s);
+            Pod.seek-by(target - Pod.position-s);
+        }
+    }
+}
+
+export component Player inherits Rectangle {
+    in property <bool> wide;
+    in-out property <PlayerControl> cursor: PlayerControl.play;
+    callback back();
+
+    property <bool> playing: Pod.playback == PlaybackState.playing;
+    property <bool> known: Pod.duration-s > 0;
+
+    // BOOT short.
+    public function activate() {
+        root.run(root.cursor);
+    }
+
+    function run(control: PlayerControl) {
+        root.cursor = control;
+        if (!Transport.loaded && control != PlayerControl.volume-down && control != PlayerControl.volume-up) {
+            return;
+        }
+        if (control == PlayerControl.rewind) {
+            Pod.seek-by(-15);
+        } else if (control == PlayerControl.play) {
+            Transport.toggle();
+        } else if (control == PlayerControl.forward) {
+            Pod.seek-by(30);
+        } else if (control == PlayerControl.volume-down) {
+            Pod.volume-down();
+        } else {
+            Pod.volume-up();
+        }
+    }
+
+    VerticalLayout {
+        // Portrait: header, then the cover and title.
+        if !root.wide: Header {
+            title: "Lecture";
+            back-icon: Icons.chevron-down;
+            back => { root.back(); }
+        }
+        if !root.wide: HorizontalLayout {
+            padding-left: Theme.screen-margin;
+            padding-right: Theme.screen-margin;
+            spacing: Theme.s4;
+            Cover { }
+            // The spec asks 22/600 and a scrolling marquee past 3 lines;
+            // 26/600 is the nearest style: 2 lines fit the cover height,
+            // then it elides (ADR-0037, ADR-0039).
+            TextTitle {
+                text: Pod.now-playing-title;
+                wrap: word-wrap;
+                height: Theme.cover-size;
+            }
+        }
+        // Landscape: chevron, cover and title on one row.
+        if root.wide: HorizontalLayout {
+            padding-left: Theme.s1;
+            padding-right: Theme.screen-margin;
+            padding-top: Theme.s1;
+            spacing: Theme.s3;
+            VerticalLayout {
+                alignment: start;
+                BackButton {
+                    icon: Icons.chevron-down;
+                    clicked => { root.back(); }
+                }
+            }
+            Cover { }
+            TextTitle {
+                text: Pod.now-playing-title;
+                wrap: word-wrap;
+                height: Theme.cover-size;
+            }
+        }
+
+        VerticalLayout {
+            padding-left: Theme.screen-margin;
+            padding-right: Theme.screen-margin;
+            padding-bottom: Theme.s3;
+            vertical-stretch: 1;
+            alignment: space-between;
+
+            VerticalLayout {
+                SeekBar { }
+                HorizontalLayout {
+                    TextMeta { text: root.known ? Format.clock(Pod.position-s) : "--:--"; }
+                    TextMeta {
+                        text: root.known ? "−" + Format.clock(Pod.duration-s - Pod.position-s) : "--:--";
+                        horizontal-alignment: right;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: Theme.s6;
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        width: 76px;
+                        text: "15";
+                        has-icon: true;
+                        icon: Icons.rewind;
+                        compact: true;
+                        repeat: true;
+                        enabled: Transport.loaded;
+                        focused: root.cursor == PlayerControl.rewind;
+                        clicked => { root.run(PlayerControl.rewind); }
+                    }
+                }
+                RoundButton {
+                    size: root.wide ? 72px : 80px;
+                    icon: root.playing ? Icons.pause-32 : Icons.play-32;
+                    enabled: Transport.loaded;
+                    focused: root.cursor == PlayerControl.play;
+                    clicked => { root.run(PlayerControl.play); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        width: 76px;
+                        text: "30";
+                        has-icon: true;
+                        icon-after: true;
+                        icon: Icons.forward;
+                        compact: true;
+                        repeat: true;
+                        enabled: Transport.loaded;
+                        focused: root.cursor == PlayerControl.forward;
+                        clicked => { root.run(PlayerControl.forward); }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.s2;
+                RoundButton {
+                    size: Theme.touch-back;
+                    kind: ButtonKind.secondary;
+                    icon: Icons.minus;
+                    repeat: true;
+                    focused: root.cursor == PlayerControl.volume-down;
+                    clicked => { root.run(PlayerControl.volume-down); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.volume; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    ProgressBar {
+                        thickness: 8px;
+                        fill: Theme.ecume;
+                        value: Pod.volume / 100;
+                    }
+                }
+                TextMeta {
+                    text: Pod.volume;
+                    min-width: 28px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                RoundButton {
+                    size: Theme.touch-back;
+                    kind: ButtonKind.secondary;
+                    icon: Icons.plus;
+                    repeat: true;
+                    focused: root.cursor == PlayerControl.volume-up;
+                    clicked => { root.run(PlayerControl.volume-up); }
+                }
+            }
+        }
+    }
+}

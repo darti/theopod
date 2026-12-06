@@ -44,6 +44,12 @@ fn keys_return_press_and_release_map_boot() {
 }
 
 #[test]
+fn keys_escape_maps_pwr_on_press_only() {
+    assert_that!(action_for(ESCAPE)).is_equal_to(Some(Action::Pwr));
+    assert_that!(release_for(ESCAPE)).is_none();
+}
+
+#[test]
 fn keys_unmapped_text_maps_nothing() {
     assert_that!(action_for("x")).is_none();
     assert_that!(action_for("")).is_none();
@@ -68,7 +74,9 @@ fn expected_while_asleep(action: Action) -> bool {
         | Action::VolumeUp
         | Action::VolumeDown
         | Action::Wifi
-        | Action::Charge => false,
+        | Action::Charge
+        // The AXP2101 key cannot wake the chip (ADR-0035).
+        | Action::Pwr => false,
     }
 }
 
@@ -90,6 +98,7 @@ fn keys_allowed_while_asleep_matches_the_classification() {
         Action::VolumeDown,
         Action::Wifi,
         Action::Charge,
+        Action::Pwr,
     ];
     for action in every {
         assert_that!(allowed_while_asleep(action)).is_equal_to(expected_while_asleep(action));
@@ -100,4 +109,12 @@ fn keys_allowed_while_asleep_matches_the_classification() {
 fn keys_alarm_controls_map_a_and_n() {
     assert_that!(action_for("a")).is_equal_to(Some(Action::JumpToAlarm));
     assert_that!(action_for("N")).is_equal_to(Some(Action::RingNow));
+}
+
+#[test]
+fn keys_return_and_escape_match_slint_key_text() {
+    let ret: slint::SharedString = slint::platform::Key::Return.into();
+    let esc: slint::SharedString = slint::platform::Key::Escape.into();
+    assert_that!(ret.as_str()).is_equal_to(RETURN);
+    assert_that!(esc.as_str()).is_equal_to(ESCAPE);
 }

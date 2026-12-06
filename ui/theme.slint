@@ -53,8 +53,12 @@ export global Theme {
     out property <length> header-height: 56px;
     out property <length> banner-height: 48px;
     out property <length> show-row-height: 80px;
-    out property <length> episode-row-height: 88px;
-    out property <length> episode-row-open-height: 184px;
+    // Title on 2 lines, meta, progress bar.
+    out property <length> episode-row-height: 112px;
+    // Title on 3 lines, meta, progress bar and the 64 px buttons.
+    out property <length> episode-row-open-height: 216px;
+    // One line of `TextBody` (Nunito 24 px: 1.364 em).
+    out property <length> body-line: 33px;
     out property <length> mini-player-height: 72px;
     out property <length> mini-player-rail-width: 156px;
     out property <length> cover-size: 96px;

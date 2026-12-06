@@ -1,77 +1,205 @@
+// Device window (t-243): status bar, then the Library, Episodes or Lecture
+// screen in portrait (368x448) or landscape (448x368), the layout chosen by
+// `width > height`.
+//
+// Keys (docs/design/README.md, "Focus et boutons"): the firmware forwards
+// BOOT as Return; short PWR arrives as Escape, from the simulator's PWR
+// button today and from the firmware once t-256 lands. Both act on release
+// only: a long BOOT press, which puts the pod to sleep, sends only the press
+// (ADR-0008). Navigation is presentation state, kept here; `Pod` holds the
+// domain state (ADR-0034).
+
 export { Pod, Show, Episode, DownloadState, PlaybackState, NetworkState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing } from "pod.slint";
 
-// The firmware sizes the window: 368x448 in portrait, 448x368 in
-// landscape. The layout below centers itself in either.
+import { Pod, AlarmRing } from "pod.slint";
+import { Theme } from "theme.slint";
+import { Charset } from "text.slint";
+import { StatusBar } from "components.slint";
+import { Transport } from "screens/common.slint";
+import { Library } from "screens/library.slint";
+import { Episodes } from "screens/episodes.slint";
+import { Player, PlayerControl } from "screens/player.slint";
+
+enum Screen { library, episodes, player }
+
 export component MainWindow inherits Window {
     preferred-width: 368px;
     preferred-height: 448px;
-    background: #f5f5f5;
+    background: Theme.nuit;
+    default-font-family: "Nunito";
     forward-focus: keys;
 
-    property <int> count;
+    property <bool> wide: root.width > root.height;
+    property <Screen> screen: Screen.library;
+    // Where Lecture goes back to.
+    property <Screen> player-from: Screen.library;
+    // PWR on the Library blanks the screen; playback goes on. The panel
+    // itself stays powered: the contract has no screen-off callback.
+    // MVP: t-262
+    property <bool> screen-off: false;
+    // A ringing alarm lights the screen (its controls must show).
+    property <AlarmRing> ring: Pod.alarm-ring;
+    changed ring => {
+        if (root.ring == AlarmRing.ringing) {
+            root.screen-off = false;
+        }
+    }
 
-    // The firmware forwards the BOOT button as the Return key; a click
-    // counts on release, like a TouchArea click. Keep Return actions on
-    // release: a long press, which stops the pod, only sends the press
-    // (ADR-0008).
+    function open-player(from: Screen) {
+        root.player-from = from;
+        player.cursor = PlayerControl.play;
+        root.screen = Screen.player;
+    }
+
+    function boot() {
+        if (root.screen == Screen.library) {
+            library.activate();
+        } else if (root.screen == Screen.episodes) {
+            episodes.activate();
+        } else {
+            player.activate();
+        }
+    }
+
+    function pwr() {
+        if (root.screen == Screen.library) {
+            // Never over a ringing alarm: its controls must show.
+            root.screen-off = Pod.alarm-ring != AlarmRing.ringing;
+        } else if (root.screen == Screen.episodes) {
+            if (!episodes.collapse()) {
+                root.screen = Screen.library;
+            }
+        } else {
+            root.screen = root.player-from;
+        }
+    }
+
+    Charset { }
+
     keys := FocusScope {
-        property <bool> pressed;
+        // A release counts only after its own press: a release with no press
+        // does nothing. A long BOOT sends no release and then sleeps, which
+        // resets the chip and these flags (ADR-0008; the simulator keeps
+        // them, harmless: the next press sets them again). The flags survive
+        // a window deactivation on purpose: the simulator delivers BOOT to an
+        // inactive window, press and release in separate activations.
+        property <bool> boot-down;
+        property <bool> pwr-down;
 
         key-pressed(event) => {
             if (event.text == Key.Return) {
-                self.pressed = true;
+                if (!event.repeat) {
+                    self.boot-down = true;
+                }
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                if (!event.repeat) {
+                    self.pwr-down = true;
+                }
                 return accept;
             }
             reject
         }
         key-released(event) => {
-            if (event.text == Key.Return) {
-                if (self.pressed) {
-                    root.count += 1;
+            if (event.text == Key.Return || event.text == Key.Escape) {
+                let down = event.text == Key.Return ? self.boot-down : self.pwr-down;
+                if (event.text == Key.Return) {
+                    self.boot-down = false;
+                } else {
+                    self.pwr-down = false;
                 }
-                self.pressed = false;
+                if (!down) {
+                    return accept;
+                }
+                // Any button lights a blank screen, and does nothing else.
+                if (root.screen-off) {
+                    root.screen-off = false;
+                } else if (event.text == Key.Return) {
+                    root.boot();
+                } else {
+                    root.pwr();
+                }
                 return accept;
             }
             reject
         }
+    }
 
-        VerticalLayout {
-            alignment: center;
-            spacing: 24px;
-
-            HorizontalLayout {
-                alignment: center;
-
-                Rectangle {
-                    width: 240px;
-                    height: 72px;
-                    background: keys.pressed || touch.pressed ? #1e40af : #2563eb;
-                    border-radius: 16px;
-
-                    Text {
-                        text: "Click me";
-                        color: white;
-                        font-size: 24px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        width: parent.width;
-                        height: parent.height;
+    VerticalLayout {
+        StatusBar {
+            network: Pod.network;
+            // No clock in the contract (reported): left empty. MVP: t-261
+            battery-percent: Pod.battery-percent;
+            charging: Pod.charging;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            library := Library {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.library;
+                wide: root.wide;
+                open-show(id) => {
+                    Pod.select-show(id);
+                    if (episodes.show-id != id) {
+                        episodes.show-id = id;
+                        episodes.reset();
+                    } else {
+                        episodes.open = -1;
                     }
-
-                    touch := TouchArea {
-                        clicked => {
-                            root.count += 1;
-                        }
-                    }
+                    root.screen = Screen.episodes;
                 }
+                open-player => { root.open-player(Screen.library); }
+                toggle-playback => { Transport.toggle(); }
             }
+            episodes := Episodes {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.episodes;
+                wide: root.wide;
+                back => { root.screen = Screen.library; }
+                playing(id) => { root.open-player(Screen.episodes); }
+            }
+            player := Player {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.player;
+                wide: root.wide;
+                back => { root.screen = root.player-from; }
+            }
+        }
+    }
 
-            Text {
-                text: root.count;
-                color: #1f2937;
-                font-size: 48px;
-                horizontal-alignment: center;
-            }
+    // Blank screen: swallows touches; a touch lights it again.
+    if root.screen-off: Rectangle {
+        background: Theme.nuit;
+        TouchArea {
+            clicked => { root.screen-off = false; }
         }
     }
 }

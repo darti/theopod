@@ -11,7 +11,7 @@ export global SimScale {
     // Control window size at zoom 1; the simulator restores the zoomed size
     // at each tick (it undoes a live-reload resize).
     out property <length> base-width: 420px;
-    out property <length> base-height: 260px;
+    out property <length> base-height: 276px;
     out property <length> control-width: self.base-width * self.zoom;
     out property <length> control-height: self.base-height * self.zoom;
 }
@@ -65,6 +65,8 @@ export component ControlWindow inherits Window {
     callback jump-to-alarm();
     callback ring-now();
     callback gallery();
+    // Short PWR press: "back" (Escape) in the device UI (t-243).
+    callback pwr();
     callback wake();
     callback boot-pressed();
     callback boot-released();
@@ -123,6 +125,7 @@ export component ControlWindow inherits Window {
                 pressed => { root.boot-pressed(); }
                 released => { root.boot-released(); }
             }
+            SimButton { label: "PWR"; clicked => { root.pwr(); } }
             if !root.device-awake: SimButton { label: "Wake"; clicked => { root.wake(); } }
         }
         HorizontalLayout {
@@ -131,7 +134,7 @@ export component ControlWindow inherits Window {
             SimButton { label: "Ring now"; clicked => { root.ring-now(); } }
         }
         Text {
-            text: "1-6 scenario  f speed  r rotate  +/- volume  w Wi-Fi  c charge  s snapshot  a next alarm  n ring now  g galerie  Return BOOT (hold = sleep)";
+            text: "1-6 scenario  f speed  r rotate  +/- volume  w Wi-Fi  c charge  s snapshot  a next alarm  n ring now  g galerie  Return BOOT (hold = sleep)  Esc PWR (back)";
             color: #888888;
             font-size: 11px * SimScale.zoom;
             wrap: word-wrap;

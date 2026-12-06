@@ -9,7 +9,7 @@
 | [0005](0005-share-an-async-i2c-bus-owned-by-board.md) | Share an async I2C bus owned by Board | Accepted |
 | [0006](0006-rotate-the-view-in-software-from-the-accelerometer.md) | Rotate the view in software from the accelerometer | Accepted |
 | [0007](0007-keep-regression-tests-inline-tagged-by-task.md) | Keep regression tests inline, tagged by task | Accepted |
-| [0008](0008-stop-with-a-boot-long-press-into-deep-sleep.md) | Stop with a BOOT long press into deep sleep | Accepted; amended by ADR-0035 |
+| [0008](0008-stop-with-a-boot-long-press-into-deep-sleep.md) | Stop with a BOOT long press into deep sleep | Accepted; amended by ADR-0035 and ADR-0039 |
 | [0009](0009-feed-the-main-watchdog-from-the-ui-loop.md) | Feed the main watchdog from the UI loop | Accepted |
 | [0010](0010-microsd-over-sdmmc.md) | Use the onboard microSD over SPI | Accepted |
 | [0011](0011-adapt-ekv-to-sector-storage-with-copy-on-write-pages.md) | Adapt EKV to sector storage with copy-on-write pages | Superseded by ADR-0022 |
@@ -40,3 +40,4 @@
 | [0036](0036-compute-the-alarm-in-a-pure-crate.md) | Compute the alarm in a pure crate | Accepted |
 | [0037](0037-ui-design-system-for-the-software-renderer.md) | UI design system for the software renderer | Accepted |
 | [0038](0038-name-the-fault-that-takes-podcasts-offline.md) | Name the fault that takes podcasts offline | Accepted; board check pending |
+| [0039](0039-navigate-the-ui-with-boot-and-pwr.md) | Navigate the UI with BOOT and PWR | Accepted; amends ADR-0008 |

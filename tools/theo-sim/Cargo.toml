@@ -17,8 +17,8 @@ path = "src/main.rs"
 [dependencies]
 # Own entry: the workspace one carries `unsafe-single-threaded` (firmware).
 # `live-preview` is only enabled on the command line (see the Justfile).
-# Bump `slint` and `i-slint-backend-winit` together with the workspace `slint`
-# entry (root Cargo.toml).
+# Bump `slint`, `i-slint-backend-winit` and `i-slint-backend-testing` together
+# with the workspace `slint` entry (root Cargo.toml).
 # X11 only: `backend-winit` (and `unstable-winit-030`, which implies it) pulls
 # the Wayland stack and its quick-xml/ttf-parser advisories (ADR-0034).
 slint = { version = "1.18", default-features = false, features = ["compat-1-2", "std", "backend-winit-x11", "renderer-software", "software-renderer-systemfonts"] }
@@ -35,3 +35,6 @@ slint-build.workspace = true
 
 [dev-dependencies]
 speculoos.workspace = true
+# Headless Slint backend for the UI navigation tests (t-243), with the
+# software renderer that reads the embedded fonts. Pinned like `i-slint-backend-winit`.
+i-slint-backend-testing = { version = "=1.18.1", default-features = false, features = ["renderer-software"] }

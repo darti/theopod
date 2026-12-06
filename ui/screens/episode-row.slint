@@ -1,0 +1,198 @@
+// One episode of the Épisodes list (t-243): 112 px, or 216 px expanded with
+// the Lire / Écouté / Réveil buttons.
+
+import { Theme } from "../theme.slint";
+import { TextBody, TextMeta } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Episode, DownloadState } from "../pod.slint";
+import { Icon, Row, Button, ButtonKind, ProgressBar, DotRing } from "../components.slint";
+import { Format } from "common.slint";
+
+// Buttons of an expanded row, in focus order.
+export enum EpisodeAction { play, played, wake }
+
+// 48x48 download/listen state.
+component EpisodeState inherits Rectangle {
+    in property <Episode> ep;
+    // On the abysse expanded row: abysse fills turn nuit to stay visible.
+    in property <bool> on-surface;
+    property <color> disc: root.on-surface ? Theme.nuit : Theme.abysse;
+    width: Theme.touch-min;
+    height: Theme.touch-min;
+
+    property <bool> ready: root.ep.download == DownloadState.downloaded;
+
+    // Played: galet ring and check.
+    if root.ep.played: Rectangle {
+        x: 4px;
+        y: 4px;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        border-width: 2px;
+        border-color: Theme.galet;
+        Icon { x: 8px; y: 8px; source: Icons.check; color: Theme.galet; }
+    }
+    // Downloaded: abysse disc and a lagon ▶.
+    if !root.ep.played && root.ready: Rectangle {
+        x: 4px;
+        y: 4px;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: root.disc;
+        Icon { x: 8px; y: 8px; source: Icons.play; color: Theme.lagon; }
+    }
+    // Downloading (lagon ring) or queued (dotted galet ring).
+    if !root.ep.played && (root.ep.download == DownloadState.downloading
+        || root.ep.download == DownloadState.queued): Rectangle {
+        property <bool> queued: root.ep.download == DownloadState.queued;
+        DotRing {
+            x: 4px;
+            y: 4px;
+            percent: parent.queued ? 0 : root.ep.download-percent;
+            off-color: parent.queued ? Theme.galet : root.disc;
+        }
+        Icon {
+            x: 12px;
+            y: 12px;
+            source: Icons.download;
+            color: parent.queued ? Theme.galet : Theme.lagon;
+        }
+    }
+    // Failed: corail circle and ⚠.
+    if !root.ep.played && root.ep.download == DownloadState.failed: Rectangle {
+        x: 4px;
+        y: 4px;
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        border-width: 2px;
+        border-color: Theme.corail;
+        Icon { x: 8px; y: 8px; source: Icons.alert; color: Theme.corail; }
+    }
+}
+
+export component EpisodeRow inherits Row {
+    in property <Episode> ep;
+    in property <bool> open;
+    in property <bool> wide;
+    in property <bool> in-wake;
+    // The episode the next ring plays (`WakeEpisode.next`).
+    in property <bool> wake-next;
+    // The focused button of an expanded, focused row.
+    in property <bool> focus-buttons;
+    in property <EpisodeAction> action;
+    callback act(EpisodeAction);
+
+    property <bool> ready: root.ep.download == DownloadState.downloaded;
+    property <string> length: root.ep.duration-s > 0 ? Format.minutes(root.ep.duration-s) : "";
+    property <string> meta: root.ep.download == DownloadState.failed ? "Échec du téléchargement"
+        : root.ep.played ? "Écouté" + (root.length != "" ? " · " + root.length : "")
+        : root.ep.download == DownloadState.queued ? "En attente" + (root.length != "" ? " · " + root.length : "")
+        : root.ep.download == DownloadState.downloading ? root.ep.download-percent + " %" + (root.length != "" ? " · " + root.length : "")
+        : root.ep.position-s > 0 && root.ep.duration-s > 0
+            ? root.length + " · reste " + Format.minutes(root.ep.duration-s - root.ep.position-s)
+        : root.length;
+
+    raised: root.open;
+    leaf: root.open;
+    outline: root.open ? Theme.lagon : transparent;
+    height: root.open ? Theme.episode-row-open-height : Theme.episode-row-height;
+
+    VerticalLayout {
+        padding-left: Theme.s3;
+        padding-right: Theme.s3;
+        padding-top: root.open ? Theme.s2 : 0px;
+        padding-bottom: root.open ? Theme.s2 : 0px;
+        spacing: Theme.s1;
+
+        HorizontalLayout {
+            spacing: Theme.s3;
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: root.open ? start : center;
+                EpisodeState { ep: root.ep; on-surface: root.open; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                TextBody {
+                    text: root.ep.title;
+                    color: root.ep.played ? Theme.galet : root.ink;
+                    // 2 lines, 3 expanded; the last one elides.
+                    wrap: word-wrap;
+                    min-height: Theme.body-line;
+                    max-height: (root.open ? 3 : 2) * Theme.body-line;
+                }
+                HorizontalLayout {
+                    spacing: Theme.s1;
+                    TextMeta {
+                        text: root.meta;
+                        color: root.ep.download == DownloadState.failed ? Theme.corail : Theme.galet;
+                        horizontal-stretch: 0;
+                    }
+                    // Corail: the next ring plays it; galet: later in the playlist.
+                    if root.in-wake: VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: Icons.alarm;
+                            color: root.wake-next ? Theme.corail : Theme.galet;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if root.ep.position-s > 0 && root.ep.duration-s > 0: ProgressBar {
+                    value: root.ep.position-s / root.ep.duration-s;
+                    track: root.open ? Theme.nuit : Theme.abysse;
+                }
+            }
+            VerticalLayout {
+                alignment: root.open ? start : center;
+                padding-top: root.open ? Theme.s3 : 0px;
+                Icon {
+                    source: root.open ? Icons.chevron-down : Icons.chevron-right;
+                    color: Theme.galet;
+                }
+            }
+        }
+
+        if root.open: HorizontalLayout {
+            spacing: Theme.s2;
+            Button {
+                horizontal-stretch: 1;
+                kind: ButtonKind.primary;
+                text: "Lire";
+                has-icon: root.wide;
+                icon: Icons.play;
+                compact: !root.wide;
+                enabled: root.ready;
+                focused: root.focus-buttons && root.action == EpisodeAction.play;
+                clicked => { root.act(EpisodeAction.play); }
+            }
+            Button {
+                horizontal-stretch: 1;
+                text: root.ep.played ? "Déjà écouté" : "Écouté";
+                has-icon: root.wide;
+                icon: Icons.check;
+                compact: !root.wide;
+                on-surface: true;
+                // No "mark unplayed" in the contract: disabled once played.
+                enabled: !root.ep.played;
+                focused: root.focus-buttons && root.action == EpisodeAction.played;
+                clicked => { root.act(EpisodeAction.played); }
+            }
+            Button {
+                horizontal-stretch: 1;
+                text: "Réveil";
+                has-icon: root.wide;
+                icon: Icons.alarm;
+                compact: !root.wide;
+                on-surface: true;
+                outline: root.in-wake ? Theme.corail : transparent;
+                focused: root.focus-buttons && root.action == EpisodeAction.wake;
+                clicked => { root.act(EpisodeAction.wake); }
+            }
+        }
+    }
+}

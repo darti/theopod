@@ -1,0 +1,169 @@
+// Bibliothèque (t-243), the root screen: one 80 px row per show, the next
+// alarm chip, and the mini-player while something plays.
+//
+// Focus: a show row (default the first visible one; scrolling moves it to
+// the first fully visible row) or the mini-player button (-1).
+
+import { Theme } from "../theme.slint";
+import { TextTitle, TextLabel } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Pod, PlaybackState } from "../pod.slint";
+import { Icon, Row, Badge } from "../components.slint";
+import { Format, Header } from "common.slint";
+import { MiniPlayer } from "mini-player.slint";
+
+// Vertical list of fixed-pitch rows in a Flickable, with the 4 px galet
+// scroll indicator. `first-visible` is the first fully visible row.
+export component ShowList inherits Rectangle {
+    in-out property <int> cursor;
+    // The row showing the focus ring (the cursor, unless the owner overrides).
+    in property <int> ring: root.cursor;
+    callback open(int);
+
+    property <length> pitch: Theme.show-row-height + Theme.s2;
+    property <length> pad: Theme.s2;
+
+    list := Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-height: root.pad + Pod.shows.length * root.pitch;
+        flicked => {
+            root.cursor = max(0, min(Math.ceil((-self.content-y - root.pad) / root.pitch), Pod.shows.length - 1));
+        }
+
+        for show[i] in Pod.shows: row := Row {
+            x: Theme.list-margin;
+            y: root.pad + i * root.pitch;
+            width: parent.width - 2 * Theme.list-margin;
+            height: Theme.show-row-height;
+            focused: root.ring == i;
+            clicked => {
+                root.cursor = i;
+                root.open(show.id);
+            }
+            HorizontalLayout {
+                padding-left: Theme.s4;
+                padding-right: Theme.s3;
+                spacing: Theme.s3;
+                TextTitle {
+                    text: show.title;
+                    color: row.ink;
+                    vertical-alignment: center;
+                }
+                if show.unplayed > 0: VerticalLayout {
+                    alignment: center;
+                    Badge { count: show.unplayed; }
+                }
+                if show.unplayed == 0: VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.check; color: Theme.galet; }
+                }
+            }
+        }
+    }
+
+    // Scroll indicator, only when the list overflows.
+    if list.content-height > list.height: Rectangle {
+        x: parent.width - 6px;
+        width: 4px;
+        height: max(24px, parent.height * parent.height / list.content-height);
+        y: (parent.height - self.height) * (-list.content-y) / (list.content-height - list.height);
+        border-radius: 2px;
+        background: Theme.galet;
+    }
+}
+
+export component Library inherits Rectangle {
+    in property <bool> wide;
+    in-out property <int> cursor: 0;
+    callback open-show(int);
+    callback open-player();
+    callback toggle-playback();
+
+    property <bool> playing: Pod.playback != PlaybackState.stopped;
+    // The ring shows what BOOT will do: the mini-player gone (playback
+    // stopped) falls back to the first row, a row past a shrunk list to the
+    // last one.
+    property <int> shown-cursor: root.cursor == -1 ? (root.playing ? -1 : 0)
+        : min(root.cursor, max(0, Pod.shows.length - 1));
+
+    // BOOT short: opens the focused show, or toggles the mini-player.
+    public function activate() {
+        root.cursor = root.shown-cursor;
+        if (root.cursor == -1) {
+            root.toggle-playback();
+        } else if (root.cursor >= 0 && root.cursor < Pod.shows.length) {
+            root.open-show(Pod.shows[root.cursor].id);
+        }
+    }
+
+    VerticalLayout {
+        Header {
+            title: "Bibliothèque";
+            root-screen: true;
+            has-back: false;
+            // Next alarm. MVP: t-241 opens Réveil once its screens exist.
+            if Pod.alarm-next-day >= 0: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: Theme.touch-min;
+                    width: chip.preferred-width;
+                    border-radius: self.height / 2;
+                    background: Theme.abysse;
+                    chip := HorizontalLayout {
+                        padding-left: Theme.s3;
+                        padding-right: Theme.s4;
+                        spacing: Theme.s2;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon { source: Icons.alarm; color: Theme.corail; }
+                        }
+                        TextLabel {
+                            text: Format.alarm(Pod.alarm-next-day, Pod.alarm-next-minute);
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        if !root.wide: ShowList {
+            vertical-stretch: 1;
+            cursor <=> root.cursor;
+            ring: root.shown-cursor;
+            open(id) => { root.open-show(id); }
+        }
+        if !root.wide && root.playing: MiniPlayer {
+            height: Theme.mini-player-height;
+            focused: root.cursor == -1;
+            open => { root.open-player(); }
+            toggled => {
+                root.cursor = -1;
+                root.toggle-playback();
+            }
+        }
+
+        if root.wide: HorizontalLayout {
+            vertical-stretch: 1;
+            padding-right: root.playing ? Theme.list-margin : 0px;
+            padding-bottom: root.playing ? Theme.list-margin : 0px;
+            spacing: Theme.s1;
+            ShowList {
+                horizontal-stretch: 1;
+                cursor <=> root.cursor;
+                ring: root.shown-cursor;
+                open(id) => { root.open-show(id); }
+            }
+            if root.playing: MiniPlayer {
+                width: Theme.mini-player-rail-width;
+                wide: true;
+                focused: root.cursor == -1;
+                open => { root.open-player(); }
+                toggled => {
+                    root.cursor = -1;
+                    root.toggle-playback();
+                }
+            }
+        }
+    }
+}

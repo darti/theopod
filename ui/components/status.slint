@@ -1,0 +1,94 @@
+// Status bar (t-242, t-254, ADR-0037): network, clock, battery.
+
+import { Theme } from "../theme.slint";
+import { TextMeta } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { NetworkState } from "../pod.slint";
+import { Icon } from "base.slint";
+
+// Battery outline that fills with the level.
+export component Battery inherits Rectangle {
+    in property <int> percent;
+    in property <color> tint: Theme.ecume;
+    width: 28px;
+    height: 16px;
+    Rectangle {
+        x: 0px;
+        width: parent.width - 3px;
+        border-width: 2px;
+        border-color: root.tint;
+        border-radius: 4px;
+        Rectangle {
+            x: 3px;
+            y: 3px;
+            height: parent.height - 6px;
+            width: (parent.width - 6px) * clamp(root.percent, 0, 100) / 100;
+            border-radius: 2px;
+            background: root.tint;
+        }
+    }
+    Rectangle {
+        x: parent.width - 2px;
+        y: 5px;
+        width: 2px;
+        height: 6px;
+        border-radius: 1px;
+        background: root.tint;
+    }
+}
+
+// Status bar (width x 36): network, clock, battery.
+export component StatusBar inherits Rectangle {
+    in property <NetworkState> network;
+    // Pre-formatted by the backend ("7h05"); "--h--" when unknown.
+    in property <string> clock: "";
+    // false while the clock is not synchronised: corail, an alert (README).
+    in property <bool> clock-known: true;
+    in property <int> battery-percent;
+    in property <bool> charging;
+    // "10 % ou moins" (docs/design/README.md).
+    property <int> low-percent: 10;
+    property <bool> low: !root.charging && root.battery-percent <= root.low-percent;
+
+    height: Theme.status-height;
+
+    Icon {
+        x: Theme.screen-margin;
+        y: (parent.height - self.height) / 2;
+        source: root.network == NetworkState.online ? Icons.wifi
+            : root.network == NetworkState.connecting ? Icons.wifi-connecting : Icons.wifi-off;
+        color: root.network == NetworkState.offline ? Theme.galet : Theme.ecume;
+    }
+    TextMeta {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        text: root.clock;
+        color: root.clock-known ? Theme.ecume : Theme.corail;
+    }
+    HorizontalLayout {
+        x: parent.width - self.width - Theme.screen-margin;
+        height: parent.height;
+        width: self.preferred-width;
+        spacing: Theme.s1;
+        alignment: end;
+        if root.charging: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.bolt;
+                color: Theme.lagon;
+            }
+        }
+        TextMeta {
+            text: root.battery-percent + "%";
+            color: root.low ? Theme.corail : Theme.ecume;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Battery {
+                percent: root.battery-percent;
+                tint: root.low ? Theme.corail : Theme.ecume;
+            }
+        }
+    }
+}

@@ -1,0 +1,182 @@
+// Épisodes (t-243): the episodes of one show; one row expands at a time.
+//
+// Focus: a row (default the first unplayed, downloaded episode, else the
+// first row; scrolling moves it to the first fully visible row), and on the
+// expanded row one of its buttons (default Lire). BOOT expands the focused
+// row, then runs the focused button; PWR collapses the open row, else goes
+// back.
+
+import { Theme } from "../theme.slint";
+import { Pod, Episode, DownloadState } from "../pod.slint";
+import { Header } from "common.slint";
+import { Lookup } from "lookup.slint";
+import { EpisodeRow, EpisodeAction } from "episode-row.slint";
+
+export component Episodes inherits Rectangle {
+    in property <bool> wide;
+    // The show opened from the Library. `Pod.selected-show` and
+    // `Pod.episodes` follow it at the next backend update.
+    in-out property <int> show-id: -1;
+    callback back();
+    // Lire ran `Pod.play(id)`: open Lecture.
+    callback playing(int);
+
+    // Expanded row and focused row (-1: the default one).
+    in-out property <int> open: -1;
+    in-out property <int> cursor: -1;
+    in-out property <EpisodeAction> action: EpisodeAction.play;
+
+    // The list still shows the previous show until the backend catches up.
+    property <bool> fresh: Pod.episodes.length > 0 && Pod.episodes[0].show-id == root.show-id;
+    // Indexes still inside the list: the backend may shrink it at any time.
+    property <int> shown-open: root.open < Pod.episodes.length ? root.open : -1;
+    property <int> current: !root.fresh ? -1
+        : root.cursor >= 0 && root.cursor < Pod.episodes.length ? root.cursor
+        : Lookup.first-ready() >= 0 ? Lookup.first-ready() : 0;
+    // The focused button, moved off a button the episode no longer enables
+    // (marked played, download state changed).
+    property <EpisodeAction> shown-action: root.current < 0 ? EpisodeAction.play
+        : root.enables(Pod.episodes[root.current], root.action) ? root.action
+        : root.first-action(Pod.episodes[root.current]);
+    property <int> show: Lookup.show-index(root.show-id);
+    property <length> pad: Theme.s2;
+    property <length> pitch: Theme.episode-row-height + Theme.s2;
+    property <length> extra: Theme.episode-row-open-height - Theme.episode-row-height;
+
+    // A new show: collapsed, default focus, top of the list.
+    public function reset() {
+        root.open = -1;
+        root.cursor = -1;
+        list.content-y = 0px;
+    }
+
+    // BOOT short.
+    public function activate() {
+        if (root.current < 0) {
+            return;
+        }
+        if (root.shown-open != root.current) {
+            root.expand(root.current);
+        } else {
+            root.run(root.current, root.shown-action);
+        }
+    }
+
+    // PWR short: true when it collapsed a row (else the caller goes back).
+    public function collapse() -> bool {
+        if (root.shown-open >= 0) {
+            root.open = -1;
+            root.clamp-scroll(root.pad + Pod.episodes.length * root.pitch);
+            return true;
+        }
+        root.open = -1;
+        false
+    }
+
+    function expand(i: int) {
+        root.cursor = i;
+        root.open = i;
+        root.action = root.first-action(Pod.episodes[i]);
+        // Rows above `i` are collapsed now: keep the viewport inside the
+        // shorter list, then scroll the expanded row into view.
+        root.clamp-scroll(root.pad + Pod.episodes.length * root.pitch + root.extra);
+        let top = root.pad + i * root.pitch;
+        let bottom = top + Theme.episode-row-open-height + root.pad;
+        if (bottom > -list.content-y + list.height) {
+            list.content-y = min(0px, list.height - bottom);
+        }
+        if (top - root.pad < -list.content-y) {
+            list.content-y = -(top - root.pad);
+        }
+    }
+
+    // Keeps the viewport inside a list of `height` (the bindings update later).
+    function clamp-scroll(height: length) {
+        list.content-y = max(min(0px, list.height - height), list.content-y);
+    }
+
+    pure function enables(ep: Episode, action: EpisodeAction) -> bool {
+        action == EpisodeAction.play ? ep.download == DownloadState.downloaded
+            : action == EpisodeAction.played ? !ep.played : true
+    }
+
+    // The first button the episode enables (Réveil always is).
+    pure function first-action(ep: Episode) -> EpisodeAction {
+        root.enables(ep, EpisodeAction.play) ? EpisodeAction.play
+            : root.enables(ep, EpisodeAction.played) ? EpisodeAction.played
+            : EpisodeAction.wake
+    }
+
+    function run(i: int, action: EpisodeAction) {
+        let ep = Pod.episodes[i];
+        root.cursor = i;
+        root.action = action;
+        if (action == EpisodeAction.play) {
+            if (ep.download == DownloadState.downloaded) {
+                Pod.play(ep.id);
+                root.playing(ep.id);
+            }
+        } else if (action == EpisodeAction.played) {
+            if (!ep.played) {
+                Pod.mark-played(ep.id);
+                // Done: collapse. Focusing the next enabled button could
+                // land on Réveil, and a second BOOT would toggle the alarm.
+                root.open = -1;
+                root.clamp-scroll(root.pad + Pod.episodes.length * root.pitch);
+            }
+        } else if (Lookup.in-wake(ep.id)) {
+            Pod.wake-remove(ep.id);
+        } else {
+            Pod.wake-add(ep.id);
+        }
+    }
+
+    VerticalLayout {
+        Header {
+            title: root.show >= 0 ? Pod.shows[root.show].title : "";
+            back => { root.back(); }
+        }
+
+        list := Flickable {
+            vertical-stretch: 1;
+            content-height: root.pad + Pod.episodes.length * root.pitch
+                + (root.shown-open >= 0 ? root.extra : 0px);
+            flicked => {
+                let s = -self.content-y - root.pad;
+                let plain = Math.ceil(s / root.pitch);
+                let i = root.shown-open >= 0 && plain > root.shown-open
+                    ? max(root.shown-open + 1, Math.ceil((s - root.extra) / root.pitch)) : plain;
+                let next = max(0, min(i, Pod.episodes.length - 1));
+                if (next != root.cursor) {
+                    root.cursor = next;
+                    root.action = EpisodeAction.play;
+                }
+            }
+
+            for ep[i] in Pod.episodes: EpisodeRow {
+                visible: root.fresh;
+                x: Theme.list-margin;
+                y: root.pad + i * root.pitch + (root.shown-open >= 0 && i > root.shown-open ? root.extra : 0px);
+                width: parent.width - 2 * Theme.list-margin;
+                ep: ep;
+                wide: root.wide;
+                open: root.shown-open == i;
+                in-wake: Lookup.in-wake(ep.id);
+                wake-next: Lookup.wake-next(ep.id);
+                focused: root.current == i && root.shown-open != i;
+                focus-buttons: root.current == i;
+                action: root.shown-action;
+                clicked => {
+                    if (root.shown-open == i) {
+                        root.open = -1;
+                        root.cursor = i;
+                        root.clamp-scroll(root.pad + Pod.episodes.length * root.pitch);
+                    } else {
+                        root.expand(i);
+                    }
+                }
+                act(action) => { root.run(i, action); }
+            }
+        }
+    }
+}

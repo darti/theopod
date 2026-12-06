@@ -150,11 +150,27 @@ impl Sim {
 
     /// Delivers a BOOT change as the firmware's Return key.
     fn forward(&self, event: theo_drivers::ButtonEvent) {
+        self.dispatch_key(Key::Return, &[event]);
+    }
+
+    /// Delivers a short PWR press to the UI as Escape ("back").
+    fn pwr(&self) {
+        self.dispatch_key(
+            Key::Escape,
+            &[
+                theo_drivers::ButtonEvent::Pressed,
+                theo_drivers::ButtonEvent::Released,
+            ],
+        );
+    }
+
+    /// Sends `events` of `key` to the device window.
+    fn dispatch_key(&self, key: Key, events: &[theo_drivers::ButtonEvent]) {
         let Some(device) = self.device.upgrade() else {
             return;
         };
         let window = device.window();
-        let text: slint::SharedString = Key::Return.into();
+        let text: slint::SharedString = key.into();
         // The window may be inactive (Return typed in the control window), and
         // an inactive window may drop key events: activate it for the event
         // only, then give the activation back to the OS state (R4).
@@ -162,10 +178,13 @@ impl Sim {
         if !focused {
             window.dispatch_event(WindowEvent::WindowActiveChanged(true));
         }
-        window.dispatch_event(match event {
-            theo_drivers::ButtonEvent::Pressed => WindowEvent::KeyPressed { text },
-            theo_drivers::ButtonEvent::Released => WindowEvent::KeyReleased { text },
-        });
+        for event in events {
+            let text = text.clone();
+            window.dispatch_event(match event {
+                theo_drivers::ButtonEvent::Pressed => WindowEvent::KeyPressed { text },
+                theo_drivers::ButtonEvent::Released => WindowEvent::KeyReleased { text },
+            });
+        }
         if !focused {
             window.dispatch_event(WindowEvent::WindowActiveChanged(false));
         }
@@ -322,6 +341,7 @@ impl Sim {
                 self.wake_on_ring();
             }
             Action::Gallery => self.toggle_gallery(),
+            Action::Pwr => self.pwr(),
         }
     }
 
@@ -341,9 +361,11 @@ impl Sim {
                 let text = match &event.logical_key {
                     Key::Character(text) => text.as_str(),
                     Key::Named(NamedKey::Enter) => keys::RETURN,
+                    Key::Named(NamedKey::Escape) => keys::ESCAPE,
                     _ => return EventResult::Propagate,
                 };
-                // Mapped keys never reach the firmware UI (Return only via BOOT).
+                // Mapped keys never reach the firmware UI directly: Return goes through
+                // BOOT and Escape through PWR, which re-inject them.
                 let Some(pressed) = keys::action_for(text) else {
                     return EventResult::Propagate;
                 };
@@ -464,6 +486,7 @@ fn main() -> Result<(), slint::PlatformError> {
     control.on_jump_to_alarm(forward(act, Action::JumpToAlarm));
     control.on_ring_now(forward(act, Action::RingNow));
     control.on_gallery(forward(act, Action::Gallery));
+    control.on_pwr(forward(act, Action::Pwr));
     control.on_boot_pressed(forward(act, Action::BootPress));
     control.on_boot_released(forward(act, Action::BootRelease));
     control.on_boot_focus_lost({
@@ -519,3 +542,7 @@ fn main() -> Result<(), slint::PlatformError> {
     drop(sim);
     result
 }
+
+#[cfg(test)]
+#[path = "ui_tests.rs"]
+mod ui_tests;

@@ -1,0 +1,94 @@
+// Mini-player on the Library (t-243), shown while `playback != stopped`:
+// a 72 px band at the bottom in portrait, a 156 px rail on the right in
+// landscape. Touching it opens Lecture; its round button pauses or resumes.
+
+import { Theme } from "../theme.slint";
+import { TextBody, TextMeta, TextCaption } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Pod, PlaybackState } from "../pod.slint";
+import { Icon, RoundButton, ProgressBar, PressArea } from "../components.slint";
+import { Format } from "common.slint";
+
+export component MiniPlayer inherits Rectangle {
+    in property <bool> wide;
+    // BOOT on the Library acts on the round button.
+    in property <bool> focused;
+    callback open();
+    callback toggled();
+
+    property <bool> playing: Pod.playback == PlaybackState.playing;
+    property <float> progress: Pod.duration-s > 0 ? Pod.position-s / Pod.duration-s : 0;
+    property <string> time: Format.clock(Pod.position-s) + " / "
+        + (Pod.duration-s > 0 ? Format.clock(Pod.duration-s) : "--:--");
+
+    background: Theme.abysse;
+    border-radius: root.wide ? Theme.radius-card : 0px;
+
+    // The whole surface opens Lecture; the button above it takes its touches.
+    PressArea {
+        activated => { root.open(); }
+    }
+
+    if !root.wide: ProgressBar {
+        y: 0px;
+        width: parent.width;
+        thickness: 4px;
+        value: root.progress;
+    }
+
+    if !root.wide: HorizontalLayout {
+        padding-left: Theme.s3;
+        padding-right: Theme.s3;
+        padding-top: Theme.s1;
+        spacing: Theme.s3;
+        VerticalLayout {
+            alignment: center;
+            RoundButton {
+                size: Theme.touch-back;
+                icon: root.playing ? Icons.pause : Icons.play;
+                focused: root.focused;
+                clicked => { root.toggled(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            // The spec asks 24/600; no text style has it, so TextBody (24/500).
+            TextBody { text: Pod.now-playing-title; }
+            TextMeta { text: root.time; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.chevron-up; color: Theme.galet; }
+        }
+    }
+
+    if root.wide: VerticalLayout {
+        padding: Theme.s3;
+        spacing: Theme.s2;
+        HorizontalLayout {
+            TextCaption { text: "En cours"; }
+            Icon { source: Icons.chevron-up; color: Theme.galet; }
+        }
+        // One elided line: word-wrap breaks a word wider than the 156 px
+        // rail mid-word ("microcontrô/leur").
+        TextBody {
+            text: Pod.now-playing-title;
+            vertical-stretch: 1;
+            vertical-alignment: top;
+        }
+        ProgressBar {
+            thickness: 4px;
+            value: root.progress;
+        }
+        // 18 px: "12:34 / 30:00" in 20 px overflows the 156 px rail.
+        TextCaption { text: root.time; }
+        HorizontalLayout {
+            alignment: center;
+            RoundButton {
+                icon: root.playing ? Icons.pause-32 : Icons.play-32;
+                focused: root.focused;
+                clicked => { root.toggled(); }
+            }
+        }
+    }
+}

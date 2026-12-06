@@ -29,10 +29,15 @@ pub enum Action {
     RingNow,
     /// Show or hide the design-system gallery.
     Gallery,
+    /// Short PWR press (Escape): "back" in the UI.
+    Pwr,
 }
 
 /// Text of Return in Slint and winit key events.
 pub const RETURN: &str = "\n";
+
+/// Text of Escape in Slint and winit key events (`Key::Escape`, U+001B).
+pub const ESCAPE: &str = "\u{1b}";
 
 /// Maps the text of a key event to an action.
 ///
@@ -58,6 +63,7 @@ pub fn action_for(text: &str) -> Option<Action> {
         "n" => Some(Action::RingNow),
         "g" => Some(Action::Gallery),
         RETURN => Some(Action::BootPress),
+        ESCAPE => Some(Action::Pwr),
         _ => None,
     }
 }

@@ -1,0 +1,78 @@
+// Building blocks of the base components (t-242, t-254, ADR-0037): the
+// recoloured icon, the focus ring and the touch area every control acts
+// through.
+//
+// Each interactive component has four states:
+// - normal;
+// - pressed while the finger is down on it (the action fires on release
+//   inside; sliding off cancels both): a lagon fill turns écume, an abysse
+//   one galet, a list row abysse;
+// - focused: a 3 px ring with a 3 px gap, écume around a lagon fill, lagon
+//   elsewhere;
+// - disabled: nuit fill, contour outline, galet text.
+//
+// Components take plain values and never read `Pod`: screens bind them.
+
+import { Theme } from "../theme.slint";
+
+// A recoloured icon at its intrinsic size (24 px unless a `-32`/`-48` one).
+export component Icon inherits Image {
+    in property <color> color: Theme.ecume;
+    colorize: root.color;
+    width: self.source.width * 1px;
+    height: self.source.height * 1px;
+    image-fit: fill;
+}
+
+// The 3 px focus ring, drawn outside its parent's edge with a 3 px gap (the
+// component fills its parent; the ring inside it overflows).
+export component FocusRing inherits Rectangle {
+    in property <bool> on;
+    in property <length> radius;
+    in property <color> ring: Theme.lagon;
+    visible: root.on;
+    Rectangle {
+        x: -2 * Theme.focus-ring;
+        y: -2 * Theme.focus-ring;
+        width: parent.width + 4 * Theme.focus-ring;
+        height: parent.height + 4 * Theme.focus-ring;
+        border-width: Theme.focus-ring;
+        border-color: root.ring;
+        border-radius: root.radius + 2 * Theme.focus-ring;
+    }
+}
+
+// Touch area that acts on release (never on press), and with `repeat`
+// also every 400 ms while held inside (seek, volume). A hold that repeated
+// does not fire once more on release.
+export component PressArea inherits TouchArea {
+    in property <bool> repeat: false;
+    // Down and still inside: sliding off drops the look, and the release
+    // outside does not click.
+    out property <bool> inside: self.pressed
+        && self.mouse-x >= 0 && self.mouse-x <= self.width
+        && self.mouse-y >= 0 && self.mouse-y <= self.height;
+    callback activated();
+
+    property <bool> repeated;
+
+    pointer-event(event) => {
+        if (event.kind == PointerEventKind.down) {
+            self.repeated = false;
+        }
+    }
+    clicked => {
+        if (!self.repeated) {
+            root.activated();
+        }
+    }
+
+    Timer {
+        interval: 400ms;
+        running: root.repeat && root.inside && root.enabled;
+        triggered => {
+            root.repeated = true;
+            root.activated();
+        }
+    }
+}

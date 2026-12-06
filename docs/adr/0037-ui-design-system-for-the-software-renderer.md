@@ -57,7 +57,8 @@ build time and the firmware's Slint features do not include
   mockup's paths were not available.
 - **Shapes without paths:** the download progress ring and the dotted
   "queued" circle are 16 round dots (`DotRing`); the battery is rectangles.
-- **Base components in `ui/components.slint`** take plain values, never read
+- **Base components in `ui/components/`** (re-exported by
+  `ui/components.slint`; split in t-254) take plain values, never read
   `Pod`, and show four states (action on release): pressed (finger down
   and still inside, sliding off cancels both) turns a lagon fill écume, an
   abysse one galet, a list row abysse; focused draws a 3 px
@@ -65,6 +66,9 @@ build time and the firmware's Slint features do not include
   disabled is a nuit fill, contour outline and galet text (a disabled
   switch keeps its position). `StatusBar` shows the clock corail while it
   is not synchronised (`clock-known`).
+- **`MainWindow` holds a `Charset {}` and sets `default-font-family:
+  "Nunito"`**, as the gallery does, or the firmware embeds neither the
+  accented glyphs nor Nunito (t-243).
 - **Gallery:** `tools/theo-sim/ui/gallery.slint` shows every component and
   state; the simulator's *Galerie* button (`g`) opens it at the device size
   and orientation, and snapshots include it (`snapshot-gallery-…`). The
@@ -78,8 +82,12 @@ build time and the firmware's Slint features do not include
   boxes; extending it costs flash per face and size.
 - Adding an icon or size means editing the generator and running
   `just ui-icons`.
-- Flash cost of fonts and icons is measured in step 5 (t-245) and recorded
-  here.
+- Flash cost (t-248, release build, `xtensa-esp32s3-elf-size -A`): the
+  step-2 `MainWindow` (Charset, Nunito, icons, the three screens) against
+  the earlier demo window adds 578 448 B of `.rodata` (pre-rendered glyphs
+  and icons: 365 640 → 944 088 B) and 963 884 B of `.text` (generated UI
+  code: 3 839 777 → 4 803 661 B), 1.47 MiB in all. `.data` grows by 128 B;
+  RAM sections are unchanged.
 - The gallery window and every window of the simulator keep a fixed size:
   the simulator restores it at each tick (it undoes the live-reload resize on
   Retina, and manual resizes too). Polling is a trade-off: a resize shows
@@ -87,9 +95,6 @@ build time and the firmware's Slint features do not include
 
 ### Deferred
 
-- Step 2 (t-243): `MainWindow` must hold a `Charset {}` and set
-  `default-font-family: "Nunito"`, as the gallery does, or the firmware
-  embeds neither the accented glyphs nor Nunito.
 - Automated rule checks (t-245 or later): no `Path`, literal font sizes only,
   RGB565-exact colours, actions on release only, disabled components never
   firing.

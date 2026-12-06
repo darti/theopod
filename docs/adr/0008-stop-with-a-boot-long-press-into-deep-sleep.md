@@ -1,6 +1,6 @@
 # ADR-0008: Stop with a BOOT long press into deep sleep
 
-- Status: Accepted; amended by ADR-0035
+- Status: Accepted; amended by ADR-0035 and ADR-0039
 - Date: 2026-10-15
 - Amended: 2026-10-16, host-tested long-press race (t-52), bounded wait
   for the panel's sleep-in (t-54), start cause logged (t-51), watchdog
@@ -9,6 +9,8 @@
   sleep path (t-66)
 - Amended: 2026-12-05, the power key is readable over I2C and an armed
   alarm adds a timer wake (ADR-0035, t-235)
+- Amended: 2026-12-06, the UI acts on BOOT's release, so a long press
+  never also activates the focused control (ADR-0039, t-243)
 
 ## Context
 

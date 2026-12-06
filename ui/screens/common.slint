@@ -1,0 +1,95 @@
+// Shared pieces of the screens (t-243): text formatting and the header.
+// Formatting is presentation only: the backend sends seconds and indexes.
+
+import { Theme } from "../theme.slint";
+import { TextHeadline, TextTitle } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Icon, PressArea } from "../components.slint";
+import { Pod, PlaybackState } from "../pod.slint";
+
+export global Format {
+    // "12:34" (minutes may pass 59: "75:00").
+    public pure function clock(seconds: int) -> string {
+        let s = max(seconds, 0);
+        let rest = Math.mod(s, 60);
+        return Math.floor(s / 60) + ":" + (rest < 10 ? "0" : "") + rest;
+    }
+    // "30 min", rounded, at least 1.
+    public pure function minutes(seconds: int) -> string {
+        return max(1, Math.round(seconds / 60)) + " min";
+    }
+    // "mar 7h05" for the next alarm (day 0 = Monday).
+    public pure function alarm(day: int, minute: int) -> string {
+        let m = Math.mod(minute, 60);
+        return ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"][day] + " "
+            + Math.floor(minute / 60) + "h" + (m < 10 ? "0" : "") + m;
+    }
+}
+
+// 56 px back target (←, or the "reduce" chevron of Lecture).
+export component BackButton inherits Rectangle {
+    in property <image> icon: Icons.back;
+    callback clicked();
+    width: Theme.touch-back;
+    height: Theme.touch-back;
+    border-radius: self.height / 2;
+    background: touch.inside ? Theme.abysse : transparent;
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+    }
+    touch := PressArea {
+        activated => { root.clicked(); }
+    }
+}
+
+// 56 px screen header: optional back target, then a title.
+export component Header inherits Rectangle {
+    in property <string> title;
+    // 30 px "Bibliothèque" (the root screen), else 26 px.
+    in property <bool> root-screen: false;
+    in property <bool> has-back: true;
+    in property <image> back-icon: Icons.back;
+    callback back();
+
+    height: Theme.header-height;
+
+    HorizontalLayout {
+        padding-left: root.has-back ? Theme.s1 : Theme.screen-margin;
+        padding-right: Theme.screen-margin;
+        spacing: Theme.s1;
+        if root.has-back: VerticalLayout {
+            alignment: center;
+            BackButton {
+                icon: root.back-icon;
+                clicked => { root.back(); }
+            }
+        }
+        if root.root-screen: TextHeadline {
+            text: root.title;
+            vertical-alignment: center;
+        }
+        if !root.root-screen: TextTitle {
+            text: root.title;
+            vertical-alignment: center;
+        }
+        @children
+    }
+}
+
+// Play/pause of the current episode, shared by the mini-player and Lecture.
+export global Transport {
+    // Whether there is an episode to pause, resume or restart.
+    out property <bool> loaded: Pod.now-playing >= 0;
+
+    public function toggle() {
+        if (Pod.playback == PlaybackState.playing) {
+            Pod.pause();
+        } else if (Pod.playback == PlaybackState.paused) {
+            Pod.resume();
+        } else if (Pod.now-playing >= 0) {
+            Pod.play(Pod.now-playing);
+        }
+    }
+}

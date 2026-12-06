@@ -1,0 +1,89 @@
+// Presentation lookups over the `Pod` lists (t-243). Slint functions have
+// no loops, so each scan is unrolled over the contract's bound: `shows`,
+// `episodes` and `wake-playlist` hold at most 50 rows (ui/pod.slint). Indexes past the
+// end are guarded with `length` (an out-of-range read gives a default row,
+// id 0, which is a real id).
+
+import { Pod, DownloadState } from "../pod.slint";
+
+export global Lookup {
+    // Whether episode `id` is in the Wake playlist.
+    public pure function in-wake(id: int) -> bool {
+        return self.wake10(id, 0) || self.wake10(id, 10) || self.wake10(id, 20)
+            || self.wake10(id, 30) || self.wake10(id, 40);
+    }
+
+    // Index of the first unplayed, downloaded episode, -1 when none: the
+    // default focus of Épisodes.
+    public pure function first-ready() -> int {
+        let a = self.ready10(0);
+        let b = self.ready10(10);
+        let c = self.ready10(20);
+        let d = self.ready10(30);
+        let e = self.ready10(40);
+        return a >= 0 ? a : b >= 0 ? b : c >= 0 ? c : d >= 0 ? d : e;
+    }
+
+    // Index of show `id` in `shows`, -1 when absent.
+    public pure function show-index(id: int) -> int {
+        let a = self.show10(id, 0);
+        let b = self.show10(id, 10);
+        let c = self.show10(id, 20);
+        let d = self.show10(id, 30);
+        let e = self.show10(id, 40);
+        return a >= 0 ? a : b >= 0 ? b : c >= 0 ? c : d >= 0 ? d : e;
+    }
+
+    pure function show-at(id: int, i: int) -> bool {
+        return i < Pod.shows.length && Pod.shows[i].id == id;
+    }
+
+    pure function show10(id: int, s: int) -> int {
+        return self.show-at(id, s) ? s : self.show-at(id, s + 1) ? s + 1
+            : self.show-at(id, s + 2) ? s + 2 : self.show-at(id, s + 3) ? s + 3
+            : self.show-at(id, s + 4) ? s + 4 : self.show-at(id, s + 5) ? s + 5
+            : self.show-at(id, s + 6) ? s + 6 : self.show-at(id, s + 7) ? s + 7
+            : self.show-at(id, s + 8) ? s + 8 : self.show-at(id, s + 9) ? s + 9 : -1;
+    }
+
+    // Whether the next ring plays episode `id` (`WakeEpisode.next`).
+    public pure function wake-next(id: int) -> bool {
+        return self.next10(id, 0) || self.next10(id, 10) || self.next10(id, 20)
+            || self.next10(id, 30) || self.next10(id, 40);
+    }
+
+    pure function next-at(id: int, i: int) -> bool {
+        return self.wake-at(id, i) && Pod.wake-playlist[i].next;
+    }
+
+    pure function next10(id: int, s: int) -> bool {
+        return self.next-at(id, s) || self.next-at(id, s + 1) || self.next-at(id, s + 2)
+            || self.next-at(id, s + 3) || self.next-at(id, s + 4) || self.next-at(id, s + 5)
+            || self.next-at(id, s + 6) || self.next-at(id, s + 7) || self.next-at(id, s + 8)
+            || self.next-at(id, s + 9);
+    }
+
+    pure function wake-at(id: int, i: int) -> bool {
+        return i < Pod.wake-playlist.length && Pod.wake-playlist[i].id == id;
+    }
+
+    pure function wake10(id: int, s: int) -> bool {
+        return self.wake-at(id, s) || self.wake-at(id, s + 1) || self.wake-at(id, s + 2)
+            || self.wake-at(id, s + 3) || self.wake-at(id, s + 4) || self.wake-at(id, s + 5)
+            || self.wake-at(id, s + 6) || self.wake-at(id, s + 7) || self.wake-at(id, s + 8)
+            || self.wake-at(id, s + 9);
+    }
+
+    pure function ready-at(i: int) -> bool {
+        return i < Pod.episodes.length && !Pod.episodes[i].played
+            && Pod.episodes[i].download == DownloadState.downloaded;
+    }
+
+    pure function ready10(s: int) -> int {
+        return self.ready-at(s) ? s : self.ready-at(s + 1) ? s + 1 : self.ready-at(s + 2) ? s + 2
+            : self.ready-at(s + 3) ? s + 3 : self.ready-at(s + 4) ? s + 4
+            : self.ready-at(s + 5) ? s + 5 : self.ready-at(s + 6) ? s + 6
+            : self.ready-at(s + 7) ? s + 7 : self.ready-at(s + 8) ? s + 8
+            : self.ready-at(s + 9) ? s + 9 : -1;
+    }
+}

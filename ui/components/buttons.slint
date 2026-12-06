@@ -1,0 +1,174 @@
+// Buttons and the switch (t-242, t-254, ADR-0037); states in base.slint.
+
+import { Theme } from "../theme.slint";
+import { TextLabel } from "../text.slint";
+import { Icon, FocusRing, PressArea } from "base.slint";
+
+export enum ButtonKind { primary, secondary }
+
+// Rectangular button: label, optional icon. 64 px high (an action).
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    // The icon after the label ("next" arrows) instead of before it.
+    in property <bool> icon-after: false;
+    in property <ButtonKind> kind: ButtonKind.secondary;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    // Placed on an abysse surface: a secondary button is nuit there.
+    in property <bool> on-surface: false;
+    // 8 px side padding instead of 16 (narrow transport buttons).
+    in property <bool> compact: false;
+    // Repeat every 400 ms while held (seek).
+    in property <bool> repeat: false;
+    // Extra outline in the normal state (corail: "already in the playlist").
+    in property <color> outline: transparent;
+    out property <bool> pressed: touch.inside && root.enabled;
+    callback clicked();
+
+    property <bool> primary: root.kind == ButtonKind.primary;
+    property <color> fill: root.primary ? Theme.lagon
+        : root.on-surface ? Theme.nuit : Theme.abysse;
+    property <color> fg: !root.enabled ? Theme.galet
+        : root.pressed || root.primary ? Theme.nuit
+        : root.outline != transparent ? root.outline : Theme.ecume;
+
+    height: Theme.touch-action;
+    border-radius: Theme.radius-button;
+    background: !root.enabled ? Theme.nuit
+        : root.pressed ? (root.primary ? Theme.ecume : Theme.galet) : root.fill;
+    border-width: !root.enabled || root.outline != transparent ? 2px : 0px;
+    border-color: !root.enabled ? Theme.contour : root.outline;
+
+    HorizontalLayout {
+        padding-left: root.compact ? Theme.s2 : Theme.s4;
+        padding-right: root.compact ? Theme.s2 : Theme.s4;
+        spacing: root.compact ? Theme.s1 : Theme.s2;
+        alignment: center;
+        // Layouts put a fixed-height child at the top: centre the icon.
+        if root.has-icon && !root.icon-after: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                color: root.fg;
+            }
+        }
+        TextLabel {
+            text: root.text;
+            color: root.fg;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+        if root.has-icon && root.icon-after: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                color: root.fg;
+            }
+        }
+    }
+
+    FocusRing {
+        on: root.focused && root.enabled;
+        radius: root.border-radius;
+        ring: root.primary ? Theme.ecume : Theme.lagon;
+    }
+
+    touch := PressArea {
+        enabled: root.enabled;
+        repeat: root.repeat;
+        activated => { root.clicked(); }
+    }
+}
+
+// Round button with one icon (play/pause, volume).
+export component RoundButton inherits Rectangle {
+    in property <image> icon;
+    in property <ButtonKind> kind: ButtonKind.primary;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <length> size: Theme.touch-action;
+    // Repeat every 400 ms while held (volume).
+    in property <bool> repeat: false;
+    out property <bool> pressed: touch.inside && root.enabled;
+    callback clicked();
+
+    property <bool> primary: root.kind == ButtonKind.primary;
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: !root.enabled ? Theme.nuit
+        : root.pressed ? (root.primary ? Theme.ecume : Theme.galet)
+        : root.primary ? Theme.lagon : Theme.abysse;
+    border-width: root.enabled ? 0px : 2px;
+    border-color: Theme.contour;
+
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        color: !root.enabled ? Theme.galet
+            : root.pressed || root.primary ? Theme.nuit : Theme.ecume;
+    }
+
+    FocusRing {
+        on: root.focused && root.enabled;
+        radius: root.border-radius;
+        ring: root.primary ? Theme.ecume : Theme.lagon;
+    }
+
+    touch := PressArea {
+        enabled: root.enabled;
+        repeat: root.repeat;
+        activated => { root.clicked(); }
+    }
+}
+
+// On/off switch: 72x56 target around a 68x38 track that shows the state.
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <bool> focused: false;
+    in property <color> accent: Theme.corail;
+    out property <bool> pressed: touch.inside && root.enabled;
+    callback toggled(bool);
+
+    width: 72px;
+    height: Theme.touch-back;
+
+    track := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 68px;
+        height: 38px;
+        border-radius: self.height / 2;
+        background: !root.enabled ? Theme.nuit : root.pressed ? Theme.ecume
+            : root.on ? root.accent : Theme.abysse;
+        border-width: root.enabled ? 0px : 2px;
+        border-color: Theme.contour;
+
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            y: (parent.height - self.height) / 2;
+            // Disabled keeps the position: a greyed switch still shows its state.
+            x: root.on ? parent.width - self.width - 5px : 5px;
+            border-radius: self.height / 2;
+            background: !root.enabled ? Theme.galet : root.on || root.pressed ? Theme.nuit : Theme.galet;
+            // At most 200 ms on the MCU (ADR-0037).
+            animate x { duration: 160ms; }
+        }
+
+        FocusRing {
+            on: root.focused && root.enabled;
+            radius: parent.border-radius;
+        }
+    }
+
+    touch := PressArea {
+        enabled: root.enabled;
+        activated => { root.toggled(!root.on); }
+    }
+}

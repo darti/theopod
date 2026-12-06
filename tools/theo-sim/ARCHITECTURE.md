@@ -24,17 +24,14 @@ shows the result. The UI never computes domain state.
 ## Windows
 
 The tick also calls `fit_windows`: the device and the gallery keep the board
-size of the current orientation, the control window its size at the zoom
-`control_fit` derives from the native scale factor (2 on Retina, with
-`SLINT_SCALE_FACTOR=1`). It undoes live-reload and manual resizes. `g` (or
+size of the current orientation, the control window its zoom (`control_fit`,
+from the native scale factor). It undoes live-reload and manual resizes. `g` (or
 *Galerie*) shows or hides the gallery; closing it only hides it.
 
 ## Alarm
 
-A simulated wall clock (`Backend::now`, from Monday 2026-12-07 16:00) asks
-`theo_alarm::AlarmClock` each second whether a ring is due, and plays the
-Wake episode or the tone with the ramped volume. `a` jumps to the next ring,
-`n` rings at once.
+A simulated clock (`Backend::now`, from Monday 2026-12-07 16:00) asks
+`theo_alarm::AlarmClock` each second whether a ring is due and plays it.
 
 ## Keys and BOOT
 
@@ -43,10 +40,11 @@ never does: it feeds `boot::Boot`, which forwards presses as the firmware's
 Return key, and turns a press held `LONG_PRESS_MS` into `Stop` (deep sleep:
 device window hidden, backend frozen except the clock and the alarm). Asleep,
 only `keys::allowed_while_asleep` actions run; BOOT, Wake or a ring wake it.
-Losing focus resets BOOT.
+Losing focus resets BOOT. `Esc` (or *PWR*) sends short PWR as an Escape
+press and release; `ui_tests.rs` drives `MainWindow` headless with both.
 
 `1`-`6` scenario, `f` speed x1/x30, `r` rotate, `+`/`=` `-` volume, `w`
 Wi-Fi, `c` charging, `s` snapshot, `a` next alarm, `n` ring now, `g`
-gallery, `Return` BOOT. Snapshots go to `target/sim/snapshot-<window>-<ms>.png`
-(`device`, and `gallery` when shown), never overwriting; errors go to stderr
-and the summary. They use `std::fs`: host only, never copy into firmware.
+gallery, `Return` BOOT, `Esc` PWR. Snapshots (`device`, and `gallery` when
+shown) go to `target/sim/snapshot-<window>-<ms>.png`, never overwriting;
+errors go to stderr and the summary. Host only (`std::fs`).

@@ -93,7 +93,7 @@ Power key (*AXP DS* p. 17, 29–31, 34–36; `XPowersParams.hpp:299-300`):
   1.5 s); bits 3:2 OFFLEVEL (hardware power-off: 4/6/8/10 s, default
   6 s); bits 1:0 ONLEVEL (power-on: 128 ms/512 ms/1 s/2 s, eFuse default).
   Inferred, not stated by the datasheet: a press shorter than IRQLEVEL is
-  a short press (ADR-0035 board check 2).
+  a short press (ADR-0035 board check 2, confirmed on this board).
 - `0x22` PWROFF_EN: bit 1 enables the OFFLEVEL power-off (eFuse default),
   bit 0 selects power-off (0) or restart (1). The shutdown threshold is
   thus configurable (4–10 s) and can be disabled.
@@ -122,6 +122,24 @@ Battery (*AXP DS* p. 23–26, 28, 32–33, 45):
   percentage. Waveshare reads it with `getBatteryPercent` after enabling
   the IRQs (`port_axp2101.cpp:105-140`).
 
+Measured on this board (pmic-probe, 2026-12-06, USB without battery;
+ADR-0035 board checks). The PMIC was not power-cycled between probe runs,
+so these reads may not be the eFuse defaults:
+
+- `0x27`=14: IRQLEVEL 1.5 s, OFFLEVEL 6 s, ONLEVEL 128 ms. `0x22`=06
+  (OFFLEVEL power-off on). `0x41`=fc: bits 7–2 on (short and long press
+  included), the edge bits 1 and 0 off.
+- **EXIO4 follows the PWR level** for the whole press.
+- A long press sets `0x49` bit 2 at 1.5 s, while PWR is still held; its
+  release sets **no** short bit. A short press sets bit 3 on release.
+- `0x49` bits 7, 1 and 0 latch too (1 and 0 although not enabled) and
+  stay set when only bits 3 and 2 are cleared (83 after the boot clear).
+- **EXIO5 read 0 throughout**: inconclusive, since the latched bit 7
+  (enabled in `0x41`) may hold the IRQ line low; VCC-RTC is unmeasured
+  (check 9). The firmware must clear bits 7, 1 and 0 too (t-231).
+- Without a battery `0x00` reports `battery_present` false and vbat reads
+  garbage (5–16377 mV): ignore vbat and the gauge then.
+
 ### PCF85063A (RTC, 0x51)
 
 - Address 0x51 (`1010001`, *PCF DS* p. 34–35); 32.768 kHz crystal on the
@@ -140,8 +158,9 @@ Battery (*AXP DS* p. 23–26, 28, 32–33, 45):
 - Slow clock: RC_SLOW (~136 kHz). With no 32 kHz crystal, esp-hal keeps
   `RtcSlowClock::RcSlow` (`esp-hal-1.2.2/src/soc/xtal32k.rs:41`) and does
   not calibrate it, only estimates it (`src/soc/esp32s3/clocks.rs:8`);
-  timer wake-ups convert through that calibration (`src/clock/mod.rs:573`). Expect a
-  drift of percents, to be measured.
+  timer wake-ups convert through that calibration (`src/clock/mod.rs:573`).
+  Measured about 0.47 % fast on this board in one room-temperature run
+  (ADR-0035 board check 6): timer wakes come early.
 - Timer wake: `LowPower::set_wakeup_deadline` takes an absolute deadline
   and panics on a past one (`src/rtc_cntl/sleep/mod.rs:94`). The firmware
   arms it today only in the `sd-check` build with `THEO_SD_FAULT=sleep`

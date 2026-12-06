@@ -1,6 +1,7 @@
 # ADR-0035: Poll the PMIC and wake on the RTC timer
 
-- Status: Accepted; board checks pending (t-238)
+- Status: Accepted; board checks partly done (t-238): 4, 5, 8 on battery
+  and 9 pending, 10 with t-59
 - Date: 2026-12-05
 - Related: t-235, t-231 (PWR key), t-233 (alarm), t-234, t-236 (RTC
   driver), t-237 (PMIC driver), t-238 (board checks), t-239 (NTP), t-59
@@ -21,7 +22,7 @@ the ESP32-S3-Touch-AMOLED-1.8 V2 allows. The evidence, with sources, is in
 - The AXP2101 debounces PWRON itself and latches short and long presses in
   `0x49` (write 1 to clear). It powers the board off on a hold longer than
   OFFLEVEL (4–10 s, default 6 s) if `0x22` bit 1 is set (an eFuse
-  default, to be read on the board). Once off, VCC3V3 and the ESP32 are
+  default; read set on the board, check 1). Once off, VCC3V3 and the ESP32 are
   off; PWRON powers it on again, and VBUS insertion probably does too (the
   datasheet lists it as an eFuse option).
 - A PCF85063A (0x51, 32.768 kHz crystal) runs from the AXP2101 RTCLDO,
@@ -62,14 +63,19 @@ the ESP32-S3-Touch-AMOLED-1.8 V2 allows. The evidence, with sources, is in
   next to GPIO0 (ADR-0008), through `LowPower::set_wakeup_deadline`. Both
   stops that share `DeepSleep::enter`, the BOOT long press and the stop
   after repeated watchdog reboots (ADR-0009), arm it.
-- Because RC_SLOW drifts by an unknown amount, the wake is staged: each
+- Because RC_SLOW drifts (about 0.5 % fast on this board, check 6), the
+  wake is staged: each
   boot reads the PCF85063A and, while more than about 2 min remain, sleeps
   for half of the remainder; under that, it stays up with the panel off,
   waiting with `with_timeout` (ADR-0009), and rings at the PCF85063A time.
   A wake that lands after the alarm rings at once. The deadline is always
   computed from the PCF85063A, so the drift never accumulates, the number
   of wakes is bounded by log2 of the sleep length, and a past deadline is
-  never armed (esp-hal panics on it). Board check 6 may tighten this.
+  never armed (esp-hal panics on it). Board check 6 (2026-12-06, one run at
+  room temperature) measured RC_SLOW about 0.47 % fast, so the chip wakes
+  early (3583 s for 3600 s, the 1.2 s boot included): the halving absorbs
+  it and the stages are kept; the wake margin is about 0.5 % of the
+  requested sleep, early (about 0.6 s at 2 min).
 - A wake is a full boot: the normal `Board::init` brings the audio path
   up (codec muted, amplifier on GPIO46, unmute). The next alarm lives in
   the PCF85063A alarm registers, to the second, so it survives any reset.
@@ -84,9 +90,10 @@ the ESP32-S3-Touch-AMOLED-1.8 V2 allows. The evidence, with sources, is in
 - The firmware polls the AXP2101 IRQ status `0x49` (short press bit 3,
   long press bit 2) at a bounded rate, about 10 Hz, and clears exactly the
   bits it read as set by writing them back, never `0xFF`, which could drop
-  a press latched between the read and the write. A read with both bits
-  counts as a long press. It clears `0x49` at boot: a press made during
-  deep sleep is latched but stale.
+  a press latched between the read and the write. That includes bits 7, 1
+  and 0, which latch too (board check 2), not only the key bits. A read
+  with both key bits counts as a long press. It clears `0x49` at boot: a
+  press made during deep sleep is latched but stale.
 - The PMIC latches presses, so a short press between two polls is not
   lost. That is why it polls `0x49` rather than EXIO4: a raw level would
   need a faster poll to catch a short press.
@@ -139,15 +146,21 @@ whole seconds give about ±2 s. Note the power
 source (battery, USB, both) of every run; checks 2–7 need a person at the
 board.
 
-| # | Check | Feeds | Pass | If it fails |
-| --- | --- | --- | --- | --- |
-| 1 | Read `0x22` (PWROFF_EN), `0x27` (levels), `0x41` (IRQ enable 1), and `0x20`/`0x21` (on/off causes, informational) at boot | PWR key, after a stop | `0x22` bit 1 set; `0x41` bits 3 and 2 set | Bit 1 clear: no hardware power-off, rewrite "After a stop". Enable bits clear: t-237 sets them at init |
-| 2 | Poll `0x49` while pressing PWR for < 1 s, 2 s and > 2.5 s, with the poll paused during a press; clear the bits read and read again | PWR key, IRQLEVEL | Short press sets bit 3 only, holds past IRQLEVEL set bit 2, bits stay set while unpolled and clear on write | Change the press classification in t-231 |
-| 3 | Press PWR during deep sleep, wake with BOOT, read `0x49` | PWR key | A latched bit appears and the boot clear removes it | — (confirms the boot clear) |
-| 4 | Hold PWR past OFFLEVEL, then plug USB | After a stop | The board powers on from VBUS | Only PWR powers it on: update the UI warning |
-| 5 | Set the PCF85063A and an alarm, cut the PMIC with PWR, wait a timed interval on battery only, power on, read the time, `OS`, `AF` and the alarm | Time source | Time advanced by the elapsed time (±2 s), `OS` clear, alarm kept | RTC not kept on battery: the backup cell becomes required |
-| 6 | Timer sleeps of 60 s, 10 min and 1 h through `set_wakeup_deadline`, comparing the PCF85063A before and after; log the boot time | Wake staging | Error under half the sleep length (the staging bound) | Shorten the stages or stay up longer |
-| 7 | Arm a 60 s deadline and GPIO0: one run left alone, one pressing BOOT before 60 s; also a BOOT stop with an alarm armed | Wake-up | Wake causes Timer and Ext1, the alarm rings after the stop | Rework the sleep path |
-| 8 | Read `0x00`, `0x01`, `0x30`, `0x18`, `0x34/0x35`, `0xA4` on battery, on USB and on USB without battery | Battery | Plausible pack voltage, percentage follows it, battery-present bit right | t-237 enables the ADC/gauge itself |
-| 9 | VCC-RTC voltage with a multimeter | EXIO5 level, RTC supply | 0.9–5.5 V, and above the TCA9554 high input level if EXIO5 is read | Do not read EXIO5 |
-| 10 | Sleep current | Battery life | — | Needs an instrument (t-59); accepted as unknown |
+Results of the 2026-12-06 run (USB, no battery; reported in the t-238
+comments) are in the Status column. The PMIC was not power-cycled between
+probe runs, so the boot reads may not be the eFuse defaults. Checks 4, 5
+and 8 on battery need the battery, check 9 a multimeter; check 10 stays
+with t-59.
+
+| # | Check | Feeds | Pass | If it fails | Status |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Read `0x22` (PWROFF_EN), `0x27` (levels), `0x41` (IRQ enable 1), and `0x20`/`0x21` (on/off causes, informational) at boot | PWR key, after a stop | `0x22` bit 1 set; `0x41` bits 3 and 2 set | Bit 1 clear: no hardware power-off, rewrite "After a stop". Enable bits clear: t-237 sets them at init | **Pass**: `0x22`=06 (bit 1 set), `0x41`=fc (bits 7–2 on, edge bits 1/0 off; read without a PMIC power cycle, so possibly not the default), `0x27`=14 (IRQLEVEL 1.5 s, OFFLEVEL 6 s, ONLEVEL 128 ms), `0x20`=04 (VBUS insert) |
+| 2 | Poll `0x49` while pressing PWR for < 1 s, 2 s and > 2.5 s, with the poll paused during a press; clear the bits read and read again | PWR key, IRQLEVEL | Short press sets bit 3 only, holds past IRQLEVEL set bit 2, bits stay set while unpolled and clear on write | Change the press classification in t-231 | **Pass** for the < 1 s press and one 4.5 s hold (the 2 s hold not reported): the short press sets bit 3 on release; the hold sets bit 2 at 1.5 s while still held, and no bit 3 on release (`0x49` 83→87); bits latch until cleared. `0x49` bits 7/1/0 also latch (1/0 though not enabled) and stay after a 3/2-only clear |
+| 3 | Press PWR during deep sleep, wake with BOOT, read `0x49` | PWR key | A latched bit appears and the boot clear removes it | — (confirms the boot clear) | **Pass** for bit 3: a short PWR press in deep sleep does not wake the chip (woken by the timer at 61 s, not BOOT); `0x49`=8b at boot, bit 3 latched; the 3/2-only boot clear leaves 83 (bits 7/1/0) |
+| 4 | Hold PWR past OFFLEVEL, then plug USB | After a stop | The board powers on from VBUS | Only PWR powers it on: update the UI warning | **Pending**: needs the battery |
+| 5 | Set the PCF85063A and an alarm, cut the PMIC with PWR, wait a timed interval on battery only, power on, read the time, `OS`, `AF` and the alarm | Time source | Time advanced by the elapsed time (±2 s), `OS` clear, alarm kept | RTC not kept on battery: the backup cell becomes required | **Pending**: needs the battery. First boot read `OS` set (`0x04`=81, clock never set); after `set-rtc`, `OS` clear |
+| 6 | Timer sleeps of 60 s, 10 min and 1 h through `set_wakeup_deadline`, comparing the PCF85063A before and after; log the boot time | Wake staging | Error under half the sleep length (the staging bound) | Shorten the stages or stay up longer | **Pass**: 60 s→61 (+1), 600 s→598 (−2), 3600 s→3583 (−17, host serial agrees: 3582 s); all within bound; RC_SLOW ≈ 0.47 % fast; boot snapshot ≈ 1243 ms after the wake. Wake margin: 0.5 % early |
+| 7 | Arm a 60 s deadline and GPIO0: one run left alone, one pressing BOOT before 60 s; also a BOOT stop with an alarm armed | Wake-up | Wake causes Timer and Ext1, the alarm rings after the stop | Rework the sleep path | Wake causes **pass**: BOOT wake = Ext1, 60 s timer wake = Timer; a PWR bit latched across the sleep. The alarm ringing after a BOOT stop was not exercised (no alarm armed): **pending** |
+| 8 | Read `0x00`, `0x01`, `0x30`, `0x18`, `0x34/0x35`, `0xA4` on battery, on USB and on USB without battery | Battery | Plausible pack voltage, percentage follows it, battery-present bit right | t-237 enables the ADC/gauge itself | USB without battery: battery-present bit **pass** (`battery_present` false; vbat garbage 5–16377 mV, so ignore vbat/gauge without a battery). Voltage and gauge, battery only and USB with battery: **pending** |
+| 9 | VCC-RTC voltage with a multimeter | EXIO5 level, RTC supply | 0.9–5.5 V, and above the TCA9554 high input level if EXIO5 is read | Do not read EXIO5 | **Pending**: needs a multimeter. EXIO5 read 0 throughout, inconclusive: `0x49` bit 7 stays latched and may hold IRQ low |
+| 10 | Sleep current | Battery life | — | Needs an instrument (t-59); accepted as unknown | Unmeasured (t-59) |

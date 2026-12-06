@@ -44,6 +44,8 @@ mod logging;
 pub mod network;
 #[cfg(not(feature = "audio-bench"))]
 pub(crate) mod player;
+#[cfg(feature = "pmic-probe")]
+mod pmic_probe;
 mod psram_tx_buf;
 mod restart;
 mod sd;
@@ -251,6 +253,15 @@ impl Board {
     /// Panics if a bring-up step fails: the board cannot run without it.
     /// A touch controller or IMU that fails to start is only logged: the
     /// display and the BOOT button still work.
+    #[cfg_attr(
+        feature = "pmic-probe",
+        expect(
+            unreachable_code,
+            unused_assignments,
+            unused_variables,
+            reason = "the probe replaces the app after the bring-up (t-238)"
+        )
+    )]
     pub async fn init() -> Self {
         logging::init();
         log::info!("firmware init");
@@ -280,6 +291,11 @@ impl Board {
         // I2C0: SCL on GPIO14, SDA on GPIO15 (Waveshare `pin_config.h`),
         // freed first (t-84).
         let i2c = i2c_bus::init(peripherals.I2C0, peripherals.GPIO14, peripherals.GPIO15);
+        // Before anything writes the PMIC, the RTC or the expander (t-238).
+        #[cfg(feature = "pmic-probe")]
+        let probe = pmic_probe::snapshot(i2c).await;
+        #[cfg(feature = "pmic-probe")]
+        watchdog.feed();
         let mut expander = Tca9554::new(I2cDevice::new(i2c), TCA9554_ADDRESS);
         let sd_powered = expander
             .configure_output(SD_CARD_SELECT, sd::CARD_SELECT_LEVEL)
@@ -499,6 +515,20 @@ impl Board {
         restart::hang_until_watchdog();
 
         log_heap_usage();
+        #[cfg(feature = "pmic-probe")]
+        match pmic_probe::run(
+            probe,
+            pmic_probe::Parts {
+                display,
+                button,
+                deep_sleep,
+                touch,
+                imu,
+                expander,
+                watchdog,
+            },
+        )
+        .await {}
         Self {
             display,
             button,

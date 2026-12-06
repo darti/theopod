@@ -122,6 +122,10 @@ sleep-check = []
 # Decodes 30 s AAC (Helix) and MP3 (nanomp3-core) clips on core1 and logs
 # cycles per frame and stack depth (`just audio-bench`, t-164, ADR-0026).
 audio-bench = ["dep:nanomp3-core"]
+# Replaces the app with ADR-0035's PMIC, RTC and wake-up board checks over
+# serial; `THEO_PMIC_PROBE` picks watch, set-rtc or sleep (`just pmic-probe`,
+# t-238). Uses STORE0 like `sleep-check`, so the two exclude each other.
+pmic-probe = []
 
 [build-dependencies]
 slint-build.workspace = true

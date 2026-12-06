@@ -54,6 +54,14 @@ impl DeepSleep {
         self.enter(pin)
     }
 
+    /// Also wakes the next [`Self::enter`] after `duration`, as an alarm
+    /// would (`pmic-probe`, t-238).
+    #[cfg(feature = "pmic-probe")]
+    pub(super) fn arm_timer(&mut self, duration: esp_hal::time::Duration) {
+        self.low_power
+            .set_wakeup_deadline(esp_hal::time::Instant::now() + duration);
+    }
+
     /// Sleeps until `pin`, the BOOT button on GPIO0 pulled up, goes low.
     ///
     /// The path shared by every stop: [`Self::until_pressed`] after the

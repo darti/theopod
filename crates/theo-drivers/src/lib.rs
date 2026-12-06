@@ -44,6 +44,8 @@
 //! - [`Pcf85063a`], [`RtcAlarm`], [`Pcf85063aError`]: PCF85063A real-time
 //!   clock: UTC time, oscillator-stop flag and alarm.
 //! - [`DateTime`]: UTC calendar time of 2000–2099, with Unix conversions.
+//! - [`pmic_probe`]: decisions of the `pmic-probe` diagnostic build
+//!   (`ProbeMode`, `SleepRecord`, `measure_sleep`, `KeyWatch`; t-238).
 //! - [`gcm`]: AES-GCM [`seal`](gcm::seal)/[`open`](gcm::open) on any
 //!   [`GcmCipher`](gcm::GcmCipher) cipher (hardware AES, software GHASH).
 
@@ -67,6 +69,7 @@ pub mod orientation;
 pub mod panel;
 pub mod panel_power;
 pub mod pcf85063a;
+pub mod pmic_probe;
 pub mod qmi8658;
 pub mod qspi;
 pub mod reboot_cap;
@@ -107,6 +110,8 @@ mod orientation_tests;
 mod panel_power_tests;
 #[cfg(test)]
 mod pcf85063a_tests;
+#[cfg(test)]
+mod pmic_probe_tests;
 #[cfg(test)]
 mod qmi8658_tests;
 #[cfg(test)]

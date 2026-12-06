@@ -121,12 +121,23 @@ the ESP32-S3-Touch-AMOLED-1.8 V2 allows. The evidence, with sources, is in
 
 ## Board checks
 
-All need a small probe build (t-238; no recipe exists yet: a `pmic-probe`
-feature logging the reads below over serial, run with `just flash-log`
-then `just monitor-passive`, only on explicit request). Read registers
-before anything writes them, so the values are the eFuse defaults. Note
-the power source (battery, USB, both) of every run; checks 5–7 need a
-person at the board.
+All run on the `pmic-probe` build (t-238): `just pmic-probe <mode>`
+flashes it and records a passive serial log in
+`target/pmic-probe-<mode>.log` (overwritten by the next run of that mode),
+only on explicit request. `watch` logs the boot reads, then `0x49` and
+EXIO4/EXIO5 at 10 Hz, polled without clearing (so latched bits show as
+repeated reads) until 10 s pass without a change, and a heartbeat every
+10 s; a BOOT hold of 1 s or more stops with a 60 s timer. `set-rtc` sets
+the PCF85063A to the build host's UTC time (taken before the build, so the
+RTC lags by the build and flash time) and an alarm a day later first;
+`sleep` runs the timed sleeps of check 6. The boot reads come before
+anything writes the PMIC, the RTC or the expander, so they are the eFuse
+defaults (if the PMIC lost power since the last write) and any press
+latched in deep sleep; the probe then enables the key IRQs and the battery
+ADC and gauge. Take the wake margin from the 1 h stage: the RTC's
+whole seconds give about ±2 s. Note the power
+source (battery, USB, both) of every run; checks 2–7 need a person at the
+board.
 
 | # | Check | Feeds | Pass | If it fails |
 | --- | --- | --- | --- | --- |

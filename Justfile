@@ -31,6 +31,7 @@ lint: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features watchdog-loop -- -D warnings
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sleep-check -- -D warnings
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-check -- -D warnings
+    THEO_PMIC_PROBE=set-rtc THEO_PMIC_PROBE_TIME=0 LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features pmic-probe -- -D warnings
     THEO_SD_PROVISION=format LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-provision -- -D warnings
     RUSTUP_TOOLCHAIN=stable cargo clippy -p theo-alarm -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}} --all-targets -- -D warnings
 
@@ -169,6 +170,16 @@ watchdog-loop log="target/watchdog-loop.log" port="": opencore-aacdec
 # the log with `monitor-passive`: stop, wake, and read the start after it.
 sleep-check log="target/sleep.log" port="": opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features sleep-check --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
+    python3 -I tools/passive-monitor.py {{quote(log)}} {{ if port != "" { quote(port) } else { "" } }}
+
+# Flash the PMIC, RTC and wake-up board checks of ADR-0035, then record the
+# log passively across deep sleeps (t-238). mode: watch (key, levels,
+# battery), set-rtc (sets the RTC to this host's UTC time and an alarm a day
+# later, then watches) or sleep (timed sleeps of 60 s, 10 min, 1 h). The log
+# defaults to target/pmic-probe-<mode>.log; a rerun overwrites it. Needs
+# a TTY; Ctrl-C to stop. Flash `just flash` afterwards.
+pmic-probe mode="watch" log=("target/pmic-probe-" + mode + ".log") port="": opencore-aacdec
+    THEO_PMIC_PROBE={{quote(mode)}} THEO_PMIC_PROBE_TIME="$(date -u +%s)" ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features pmic-probe --chip {{chip}} {{ if port != "" { "--port " + quote(port) } else { "" } }}
     python3 -I tools/passive-monitor.py {{quote(log)}} {{ if port != "" { quote(port) } else { "" } }}
 
 # Record the serial log without resetting the chip, across deep-sleep

@@ -35,6 +35,9 @@ sibling crates; the firmware crate (`theo-pod`) depends on this one.
 - `pcf85063a.rs`: `Pcf85063a` RTC (ADR-0035): `OS`/`STOP` as lost time,
   `STOP`-synchronized set, alarm registers armed after writing with
   `AIE`/`AF`. `datetime.rs`: UTC `DateTime` (2000–2099, Unix conversions).
+- `pmic_probe.rs`: not a driver; host-testable decisions of the
+  `pmic-probe` diagnostic build (t-238): `ProbeMode`, `SleepRecord` (kept
+  in STORE0 across deep sleep), `measure_sleep`, `KeyWatch`.
 - `geometry.rs`, `orientation.rs`: `PanelSize`/`TouchPoint`;
   `OrientationDetector` (gravity to `Rotation`), `AxisMap` (const-checked
   by `is_rotation`), the rotated view size and touch mapping.

@@ -38,11 +38,15 @@
 //! - [`Tca9554`], [`ExpanderPin`]: TCA9554 async I2C I/O expander with per-pin access.
 //! - [`PanelPower`]: panel rail/reset power-up and power-down through the
 //!   expander.
+//! - [`Axp2101`], [`PowerKeyPress`], [`PowerStatus`], [`Axp2101Error`]: AXP2101
+//!   PMIC power key, key timings, power-on/off causes and battery state;
+//!   the other decoded types are in [`axp2101`].
 //! - [`gcm`]: AES-GCM [`seal`](gcm::seal)/[`open`](gcm::open) on any
 //!   [`GcmCipher`](gcm::GcmCipher) cipher (hardware AES, software GHASH).
 
 #![cfg_attr(not(test), no_std)]
 
+pub mod axp2101;
 pub mod bus_clear;
 pub mod button;
 pub mod chip_select;
@@ -66,6 +70,8 @@ pub mod retry;
 pub mod stale_watch;
 pub mod tca9554;
 
+#[cfg(test)]
+mod axp2101_tests;
 #[cfg(test)]
 mod bus_clear_tests;
 #[cfg(test)]
@@ -107,6 +113,7 @@ mod tca9554_tests;
 #[cfg(test)]
 mod test_support;
 
+pub use axp2101::{Axp2101, Error as Axp2101Error, PowerKeyPress, PowerStatus};
 pub use bus_clear::{BusClear, BusClearError, MAX_CLOCK_PULSES, clear_i2c_bus};
 pub use button::{ButtonEvent, DebouncedButton};
 pub use chip_select::ChipSelect;

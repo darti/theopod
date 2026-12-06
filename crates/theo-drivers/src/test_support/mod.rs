@@ -9,6 +9,8 @@
 //! - [`FakeCst820`]: async I2C bus replaying scripted CST820 touch reports
 //!   and recording register writes.
 //! - [`FakeQmi8658`]: async I2C bus modelling a QMI8658's registers.
+//! - [`FakeAxp2101`]: async I2C bus modelling an AXP2101 with its
+//!   write-1-to-clear IRQ status registers.
 //! - [`ScriptedPin`]: input pin replaying scripted levels; waits return at
 //!   once, or stay pending once the script is exhausted.
 //! - [`NoDelay`]: [`DelayNs`] that returns immediately.
@@ -33,12 +35,14 @@ use crate::{
     retry::Transient,
 };
 
+mod axp2101;
 mod clock;
 mod cst820;
 mod pin;
 mod qmi8658;
 mod tca9554;
 
+pub use axp2101::FakeAxp2101;
 pub use clock::FakeClock;
 pub use cst820::FakeCst820;
 pub use pin::ScriptedPin;

@@ -29,13 +29,15 @@ sibling crates; the firmware crate (`theo-pod`) depends on this one.
 - `cst820.rs`: `Cst820` touch, reset by a `Tca9554` pin; interrupt-driven
   when idle, polled while touched; cancels a touch that a read, reset or
   `hold_in_reset` interrupts. `qmi8658.rs`: `Qmi8658`, accelerometer only.
+- `axp2101.rs`, `axp2101/types.rs`: `Axp2101` PMIC; polls and clears
+  latched power-key presses (only the bits read), key timings, causes,
+  battery voltage and gauge (ADR-0035).
 - `geometry.rs`, `orientation.rs`: `PanelSize`/`TouchPoint`;
   `OrientationDetector` (gravity to `Rotation`), `AxisMap` (const-checked
   by `is_rotation`), the rotated view size and touch mapping.
 - `button.rs`, `long_press.rs`: `DebouncedButton`, cancel-safe debounced
   press/release; `LongPress`, short vs long presses, and `LongPressButton`,
   a button raced against the long-press deadline (ADR-0008).
-
 - `gcm.rs`: AES-GCM `seal`/`open` on any `GcmCipher` (ECB blocks, CTR
   keystream; software GHASH); `ctr_in_pieces` for stateless DMA engines
   (ADR-0024).

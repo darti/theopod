@@ -40,7 +40,7 @@ for the V2 pinout and hardware resources.
   sleep.
 - `src/slint_backend.rs`: Slint platform and framebuffer rendering.
 - `crates/theo-drivers/`: HAL-independent drivers (CO5300, TCA9554, CST820,
-  QMI8658, panel power-up/down, button and long press, `Panel`,
+  QMI8658, AXP2101, panel power-up/down, button and long press, `Panel`,
   `QspiBus`/`FrameBus`, framebuffer flushing) and the view-orientation logic,
   unit-tested on the host. See its `ARCHITECTURE.md`.
 - `crates/theo-frame-dump/`: `no_std` text format for dumping the framebuffer

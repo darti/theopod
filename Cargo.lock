@@ -6237,6 +6237,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
 
 [[package]]
+name = "theo-alarm"
+version = "0.1.0"
+dependencies = [
+ "speculoos",
+]
+
+[[package]]
 name = "theo-audio"
 version = "0.1.1"
 dependencies = [
@@ -6335,6 +6342,7 @@ dependencies = [
  "slint-build",
  "snafu",
  "speculoos",
+ "theo-alarm",
  "theo-drivers",
 ]
 

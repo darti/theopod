@@ -1,6 +1,6 @@
 import { MainWindow } from "../../../ui/main.slint";
 export { MainWindow }
-export { Pod, Show, Episode, DownloadState, PlaybackState, NetworkState } from "../../../ui/pod.slint";
+export { Pod, Show, Episode, DownloadState, PlaybackState, NetworkState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing } from "../../../ui/pod.slint";
 
 component SimButton inherits Rectangle {
     in property <string> label;
@@ -48,6 +48,8 @@ export component ControlWindow inherits Window {
     callback wifi();
     callback charge();
     callback snapshot();
+    callback jump-to-alarm();
+    callback ring-now();
     callback wake();
     callback boot-pressed();
     callback boot-released();
@@ -107,8 +109,13 @@ export component ControlWindow inherits Window {
             }
             if !root.device-awake: SimButton { label: "Wake"; clicked => { root.wake(); } }
         }
+        HorizontalLayout {
+            spacing: 4px;
+            SimButton { label: "Next alarm"; clicked => { root.jump-to-alarm(); } }
+            SimButton { label: "Ring now"; clicked => { root.ring-now(); } }
+        }
         Text {
-            text: "1-6 scenario  f speed  r rotate  +/- volume  w Wi-Fi  c charge  s snapshot  Return BOOT (hold = sleep)";
+            text: "1-6 scenario  f speed  r rotate  +/- volume  w Wi-Fi  c charge  s snapshot  a next alarm  n ring now  Return BOOT (hold = sleep)";
             color: #888888;
             font-size: 11px;
             wrap: word-wrap;

@@ -18,6 +18,7 @@ install:
 check: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo check
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo check -p theo-podcasts
+    RUSTUP_TOOLCHAIN=esp cargo check -p theo-alarm
     RUSTUP_TOOLCHAIN=stable cargo check -p theo-sim --target {{host_target}}
 
 # Clippy on the firmware (ESP toolchain) and the host crates.
@@ -31,7 +32,7 @@ lint: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sleep-check -- -D warnings
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-check -- -D warnings
     THEO_SD_PROVISION=format LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-provision -- -D warnings
-    RUSTUP_TOOLCHAIN=stable cargo clippy -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}} --all-targets -- -D warnings
+    RUSTUP_TOOLCHAIN=stable cargo clippy -p theo-alarm -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}} --all-targets -- -D warnings
 
 build: opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo build --release
@@ -201,7 +202,7 @@ sd-format device sectors="":
 
 # Run the HAL-independent unit tests on the host.
 test: opencore-aacdec
-    RUSTUP_TOOLCHAIN=stable cargo test -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}}
+    RUSTUP_TOOLCHAIN=stable cargo test -p theo-alarm -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}}
     RUSTUP_TOOLCHAIN=stable cargo test -p theo-podcasts --example prepare_image --target {{host_target}}
     # The vendored esp-radio's TX gate (t-172) is dependency-free: test it alone.
     mkdir -p target/host

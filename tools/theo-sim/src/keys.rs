@@ -23,6 +23,10 @@ pub enum Action {
     BootRelease,
     /// Save a PNG of the device window.
     Snapshot,
+    /// Move the clock to the next alarm and ring it.
+    JumpToAlarm,
+    /// Ring the alarm now.
+    RingNow,
 }
 
 /// Text of Return in Slint and winit key events.
@@ -48,6 +52,8 @@ pub fn action_for(text: &str) -> Option<Action> {
         "w" => Some(Action::Wifi),
         "c" => Some(Action::Charge),
         "s" => Some(Action::Snapshot),
+        "a" => Some(Action::JumpToAlarm),
+        "n" => Some(Action::RingNow),
         RETURN => Some(Action::BootPress),
         _ => None,
     }
@@ -61,13 +67,18 @@ pub fn release_for(text: &str) -> Option<Action> {
 
 /// Whether `action` may run while the device is asleep.
 ///
-/// Asleep, only BOOT (which wakes the device) and snapshots act; the Wake
-/// button and closing the window bypass actions and always work.
+/// Asleep, only BOOT (which wakes the device), snapshots and the alarm
+/// controls (a ring wakes the device) act; the Wake button and closing the
+/// window bypass actions and always work.
 #[must_use]
 pub fn allowed_while_asleep(action: Action) -> bool {
     matches!(
         action,
-        Action::BootPress | Action::BootRelease | Action::Snapshot
+        Action::BootPress
+            | Action::BootRelease
+            | Action::Snapshot
+            | Action::JumpToAlarm
+            | Action::RingNow
     )
 }
 

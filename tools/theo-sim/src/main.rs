@@ -1,6 +1,7 @@
 //! Opens the firmware UI (`ui/main.slint`) in a host window.
 
 mod bind;
+mod bind_alarm;
 mod keys;
 
 use std::cell::{Cell, RefCell};
@@ -17,6 +18,7 @@ use theo_sim::{
 };
 
 use bind::PodModels;
+use bind_alarm::AlarmModels;
 use keys::Action;
 
 slint::include_modules!();
@@ -41,6 +43,7 @@ fn snapshot_dir() -> PathBuf {
 struct Sim {
     backend: Rc<RefCell<Backend>>,
     models: Rc<PodModels>,
+    alarm_models: AlarmModels,
     clock: RefCell<Clock>,
     rotation: RefCell<Rotation>,
     boot: RefCell<Boot>,
@@ -59,12 +62,17 @@ impl Sim {
         let backend = self.backend.borrow();
         if let Some(device) = self.device.upgrade() {
             bind::push(&backend, &self.models, &device.global::<Pod>());
+            bind_alarm::push(&backend, &self.alarm_models, &device.global::<Pod>());
         }
         if let Some(control) = self.control.upgrade() {
             let speed = self.clock.borrow().speed();
             control.set_scenario_name(backend.scenario().name().into());
             control.set_speed(i32::try_from(speed).unwrap_or(1));
-            let mut summary = bind::summary(&backend, speed);
+            let mut summary = format!(
+                "{}\n{}",
+                bind::summary(&backend, speed),
+                bind_alarm::summary(&backend)
+            );
             if let Some(notice) = self.notice.borrow().as_deref() {
                 summary = format!("{notice}\n{summary}");
             }
@@ -74,9 +82,10 @@ impl Sim {
 
     fn tick(&self) {
         let now = Instant::now();
-        // The clock keeps advancing while asleep; the backend ignores the time.
+        // The clock keeps advancing while asleep: only the alarm runs then.
         let elapsed = self.clock.borrow_mut().advance(now);
         self.backend.borrow_mut().tick(elapsed);
+        self.wake_on_ring();
         let stop = self.boot.borrow_mut().poll(self.now_ms(now));
         self.boot_action(stop);
         self.refresh();
@@ -139,6 +148,14 @@ impl Sim {
         self.resize(self.rotation.borrow().orientation());
         if let Some(control) = self.control.upgrade() {
             control.set_device_awake(true);
+        }
+    }
+
+    /// Shows the device again when a ring woke the backend.
+    fn wake_on_ring(&self) {
+        let rang = !self.boot.borrow().is_awake() && !self.backend.borrow().asleep();
+        if rang {
+            self.wake();
         }
     }
 
@@ -213,6 +230,14 @@ impl Sim {
                 self.boot_action(boot);
             }
             Action::Snapshot => self.snapshot(),
+            Action::JumpToAlarm => {
+                self.backend.borrow_mut().jump_to_next_alarm();
+                self.wake_on_ring();
+            }
+            Action::RingNow => {
+                self.backend.borrow_mut().ring_now();
+                self.wake_on_ring();
+            }
         }
     }
 
@@ -284,11 +309,14 @@ fn main() -> Result<(), slint::PlatformError> {
     let backend = Rc::new(RefCell::new(Backend::new(Scenario::Normal)));
     let models = Rc::new(PodModels::install(&device.global::<Pod>()));
     bind::connect(&backend, &device.global::<Pod>());
+    let alarm_models = AlarmModels::install(&device.global::<Pod>());
+    bind_alarm::connect(&backend, &device.global::<Pod>());
 
     let started = Instant::now();
     let sim = Rc::new(Sim {
         backend,
         models,
+        alarm_models,
         clock: RefCell::new(Clock::new(started)),
         rotation: RefCell::new(Rotation::new()),
         boot: RefCell::new(Boot::new(LONG_PRESS_MS)),
@@ -345,6 +373,8 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     control.on_snapshot(forward(act, Action::Snapshot));
+    control.on_jump_to_alarm(forward(act, Action::JumpToAlarm));
+    control.on_ring_now(forward(act, Action::RingNow));
     control.on_boot_pressed(forward(act, Action::BootPress));
     control.on_boot_released(forward(act, Action::BootRelease));
     control.on_boot_focus_lost({

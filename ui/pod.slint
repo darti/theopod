@@ -18,11 +18,43 @@
 //   for downloaded.
 //
 // Sim-first, no firmware source yet: `network`, `battery-percent`, `charging`,
-// `storage-ready`.
+// `storage-ready`, and every `alarm-*` / `wake-*` member (t-232; firmware
+// t-233, storage t-234).
+//
+// Alarm (t-232, ADR-0036). Times are local wall time; the rules live in
+// `crates/theo-alarm`, the UI only shows them.
+// - Days are 0 (Monday) ..= 6 (Sunday); `minute` is minutes since midnight,
+//   0..=1439. `alarm-week-a` and `alarm-week-b` hold exactly 7 rows, Monday
+//   first. A day keeps its time while disabled.
+// - `alarm-periodicity`: `every-week` uses week A only (week B is kept);
+//   `every-other-week` alternates them, Monday to Sunday.
+//   `alarm-current-week` is the week of today (`a` when every week).
+// - `alarm-next-day` / `alarm-next-minute`: the next ring, -1 when none (master
+//   switch off, every day off). While snoozed it is the end of the snooze.
+// - `alarm-ring`: `ringing` plays the Wake episode (`now-playing`, volume
+//   ramping up in `volume`) or, with `now-playing` -1, the built-in tone;
+//   `snoozed` waits 5 minutes then rings again (a scheduled alarm inside
+//   the snooze does not ring on its own). A ring ends on `alarm-stop()`,
+//   the master switch going off, sleep (a snooze survives it), or its
+//   episode ending, pausing or being replaced. An alarm checked late
+//   still rings within 10 minutes; an edit never rings a time already past.
+// - `wake-playlist`: ordered, at most 50 rows, no duplicates. A ring plays
+//   the first unplayed downloaded episode after the one the last ring
+//   played, wrapping; `WakeEpisode.next` marks it. All played: the first
+//   downloaded one, still continuing after the last ring's; nothing
+//   downloaded or empty: the tone (then no row is `next`).
+// - Callbacks ignore invalid days, minutes and ids. `wake-add` ignores an id
+//   already listed or a full playlist; `wake-move(id, index)` clamps the
+//   index to the playlist; `alarm-set-periodicity(p, current)` makes today's
+//   week `current` (ignored for `every-week`).
 
 export enum DownloadState { queued, downloading, downloaded, failed }
 export enum PlaybackState { stopped, playing, paused }
 export enum NetworkState { offline, connecting, online }
+
+export enum AlarmPeriodicity { every-week, every-other-week }
+export enum AlarmWeek { a, b }
+export enum AlarmRing { idle, ringing, snoozed }
 
 export struct Show { id: int, title: string, unplayed: int }
 
@@ -35,6 +67,16 @@ export struct Episode {
     played: bool,
     download: DownloadState,
     download-percent: int,
+}
+
+export struct AlarmDay { enabled: bool, minute: int }
+
+export struct WakeEpisode {
+    id: int,
+    title: string,
+    played: bool,
+    downloaded: bool,
+    next: bool,
 }
 
 export global Pod {
@@ -59,4 +101,27 @@ export global Pod {
     callback volume-up();
     callback volume-down();
     callback mark-played(int);
+
+    in property <bool> alarm-enabled;
+    in property <[AlarmDay]> alarm-week-a;
+    in property <[AlarmDay]> alarm-week-b;
+    in property <AlarmPeriodicity> alarm-periodicity;
+    in property <AlarmWeek> alarm-current-week;
+    in property <int> alarm-next-day: -1;
+    in property <int> alarm-next-minute: -1;
+    in property <AlarmRing> alarm-ring;
+    in property <[WakeEpisode]> wake-playlist;
+    // (week, day, minute)
+    callback alarm-set-day-time(AlarmWeek, int, int);
+    // (week, day)
+    callback alarm-toggle-day(AlarmWeek, int);
+    // (periodicity, week of today)
+    callback alarm-set-periodicity(AlarmPeriodicity, AlarmWeek);
+    callback alarm-toggle();
+    callback alarm-stop();
+    callback alarm-snooze();
+    callback wake-add(int);
+    callback wake-remove(int);
+    // (id, new index)
+    callback wake-move(int, int);
 }

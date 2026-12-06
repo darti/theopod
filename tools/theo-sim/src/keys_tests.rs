@@ -52,8 +52,14 @@ fn keys_unmapped_text_maps_nothing() {
 // Regression (t-209): while asleep, scenario and other keys still mutated the
 // backend (a scenario switch even reset it to awake behind a hidden window).
 #[test]
-fn keys_allowed_while_asleep_only_boot_and_snapshot() {
-    let allowed = [Action::BootPress, Action::BootRelease, Action::Snapshot];
+fn keys_allowed_while_asleep_only_boot_snapshot_and_alarm() {
+    let allowed = [
+        Action::BootPress,
+        Action::BootRelease,
+        Action::Snapshot,
+        Action::JumpToAlarm,
+        Action::RingNow,
+    ];
     let refused = [
         Action::Scenario(1),
         Action::ToggleSpeed,
@@ -69,4 +75,10 @@ fn keys_allowed_while_asleep_only_boot_and_snapshot() {
     for action in refused {
         assert_that!(allowed_while_asleep(action)).is_false();
     }
+}
+
+#[test]
+fn keys_alarm_controls_map_a_and_n() {
+    assert_that!(action_for("a")).is_equal_to(Some(Action::JumpToAlarm));
+    assert_that!(action_for("N")).is_equal_to(Some(Action::RingNow));
 }

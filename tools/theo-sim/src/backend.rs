@@ -5,6 +5,9 @@
 
 use std::time::Duration;
 
+use theo_alarm::LocalTime;
+
+use crate::alarm::{self, Alarm};
 use crate::catalogue;
 
 /// Seconds Wi-Fi needs to go from `Connecting` to `Online`.
@@ -149,6 +152,9 @@ pub struct Backend {
     charging: bool,
     carry_ns: u128,
     asleep: bool,
+    /// Simulated local wall time.
+    now: LocalTime,
+    alarm: Alarm,
 }
 
 impl Backend {
@@ -156,6 +162,7 @@ impl Backend {
     #[must_use]
     pub fn new(scenario: Scenario) -> Self {
         let (shows, episodes) = catalogue::seed(scenario);
+        let library = !episodes.is_empty();
         let wifi = scenario != Scenario::NoWifi;
         Self {
             scenario,
@@ -181,6 +188,8 @@ impl Backend {
             charging: false,
             carry_ns: 0,
             asleep: false,
+            now: alarm::START,
+            alarm: Alarm::seed(library),
         }
     }
 
@@ -197,15 +206,18 @@ impl Backend {
 
     /// Advances simulated time, applying whole seconds one at a time.
     ///
-    /// Ignored while asleep: the device is stopped.
+    /// While asleep only the wall clock and the alarm run: the device is
+    /// stopped, but the RTC keeps time and a ring wakes it (ADR-0035).
     pub fn tick(&mut self, elapsed: Duration) {
-        if self.asleep {
-            return;
-        }
         self.carry_ns = self.carry_ns.saturating_add(elapsed.as_nanos());
         while self.carry_ns >= NANOS_PER_SECOND {
             self.carry_ns -= NANOS_PER_SECOND;
-            self.step_second();
+            self.now = self.now.plus_seconds(1);
+            if self.asleep {
+                self.step_alarm();
+            } else {
+                self.step_second();
+            }
         }
     }
 
@@ -215,6 +227,7 @@ impl Backend {
         self.step_network();
         self.step_battery();
         self.step_playback();
+        self.step_alarm();
     }
 
     fn step_network(&mut self) {
@@ -313,10 +326,19 @@ impl Backend {
         self.playback = Playback::Playing;
     }
 
-    /// Stops the pod: pauses playback and freezes time until [`Self::wake`].
+    /// Stops the pod: ends a ring (a snooze still rings), pauses playback
+    /// and freezes everything but the clock and the alarm until
+    /// [`Self::wake`] or a ring.
     pub fn sleep(&mut self) {
+        self.stop_ringing();
         self.pause();
         self.asleep = true;
+    }
+
+    /// Returns whether the pod is stopped.
+    #[must_use]
+    pub fn asleep(&self) -> bool {
+        self.asleep
     }
 
     /// Wakes the pod: time runs again, playback stays paused.
@@ -451,10 +473,10 @@ impl Backend {
         self.current.and_then(|id| self.episode(id))
     }
 
-    /// Returns the volume, 0 to 100.
+    /// Returns the output volume, 0 to 100: ramping up while ringing.
     #[must_use]
     pub fn volume(&self) -> u8 {
-        self.volume
+        self.ring_volume().unwrap_or(self.volume)
     }
 
     /// Returns the Wi-Fi state.
@@ -475,6 +497,9 @@ impl Backend {
         self.charging
     }
 }
+
+#[path = "backend_alarm.rs"]
+mod backend_alarm;
 
 #[cfg(test)]
 #[path = "backend_tests.rs"]

@@ -157,7 +157,11 @@ impl PodModels {
 /// Replaces the whole vector when the id sequence changes (which resets a
 /// bound `ListView`'s scroll position), otherwise updates only the rows that
 /// differ.
-fn sync<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>, id: impl Fn(&T) -> i32) {
+pub(crate) fn sync<T: Clone + PartialEq + 'static>(
+    model: &VecModel<T>,
+    rows: Vec<T>,
+    id: impl Fn(&T) -> i32,
+) {
     let same_ids = model.row_count() == rows.len()
         && rows
             .iter()

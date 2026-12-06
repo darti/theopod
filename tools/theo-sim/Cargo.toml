@@ -25,6 +25,7 @@ slint = { version = "1.18", default-features = false, features = ["compat-1-2", 
 # Winit event hook (`WinitWindowAccessor`) without `unstable-winit-030`: the
 # same crate `slint::winit_030` re-exports, pinned to slint's exact version.
 i-slint-backend-winit = { version = "=1.18.1", default-features = false, features = ["x11"] }
+theo-alarm.workspace = true
 theo-drivers.workspace = true
 png.workspace = true
 snafu.workspace = true

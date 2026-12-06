@@ -1,6 +1,6 @@
 [workspace]
 exclude = ["vendor/littlefs", "vendor/esp-radio"]
-members = ["crates/theo-drivers", "crates/theo-frame-dump", "crates/theo-storage", "crates/theo-podcasts", "crates/theo-audio", "tools/aacdec-fuzz", "tools/frame-png", "tools/theo-sim"]
+members = ["crates/theo-alarm", "crates/theo-drivers", "crates/theo-frame-dump", "crates/theo-storage", "crates/theo-podcasts", "crates/theo-audio", "tools/aacdec-fuzz", "tools/frame-png", "tools/theo-sim"]
 
 [workspace.package]
 edition = "2024"
@@ -43,6 +43,7 @@ speculoos = "0.13"
 static_cell = "2.1"
 # `IntoStaticStr` only; no_std without default features.
 strum = { version = "0.28", default-features = false, features = ["derive"] }
+theo-alarm = { path = "crates/theo-alarm" }
 theo-drivers = { path = "crates/theo-drivers" }
 theo-frame-dump = { path = "crates/theo-frame-dump" }
 theo-storage = { path = "crates/theo-storage" }

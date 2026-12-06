@@ -1,0 +1,11 @@
+[package]
+name = "theo-alarm"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Alarm schedule and wake rules of the Theo Pod, HAL-independent"
+
+[dev-dependencies]
+speculoos.workspace = true

@@ -1,0 +1,29 @@
+//! Alarm schedule and wake rules of the Theo Pod (t-232, ADR-0036).
+//!
+//! Pure and `no_std`: no clock, no HAL, no allocation. Time is local wall
+//! time given by the caller ([`LocalTime`]); converting from the RTC's UTC
+//! (ADR-0035) is the firmware's job.
+//!
+//! - [`LocalTime`], [`Weekday`]: local time in seconds since 1970-01-01.
+//! - [`Schedule`], [`Week`], [`DayAlarm`], [`AlarmTime`], [`Periodicity`],
+//!   [`WeekId`]: the A/B weekly schedule and its next alarm.
+//! - [`pick`], [`WakeEntry`], [`WakeChoice`]: what a ring plays.
+//! - [`ramp_volume`], [`SNOOZE_SECONDS`]: ring volume ramp and snooze length.
+//! - [`AlarmClock`], [`Ring`], [`Due`]: when a ring starts, snoozes and ends.
+
+#![no_std]
+#![forbid(unsafe_code)]
+#![deny(missing_docs)]
+
+mod clock;
+mod schedule;
+mod time;
+mod wake;
+
+pub use clock::{AlarmClock, Due, LATE_GRACE_SECONDS, Ring};
+pub use schedule::{AlarmTime, DayAlarm, Periodicity, Schedule, Week, WeekId};
+pub use time::{LocalTime, MINUTES_PER_DAY, Weekday};
+pub use wake::{
+    RAMP_SECONDS, RAMP_START_PERCENT, SNOOZE_SECONDS, WAKE_PLAYLIST_MAX, WakeChoice, WakeEntry,
+    pick, ramp_volume,
+};

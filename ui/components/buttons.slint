@@ -91,6 +91,10 @@ export component RoundButton inherits Rectangle {
     in property <length> size: Theme.touch-action;
     // Repeat every 400 ms while held (volume).
     in property <bool> repeat: false;
+    // Invisible touch margin below and beside the disc, never above: a
+    // button near the bottom edge also takes the taps between it and the
+    // edge (t-288). Controls closer than `reach` there would lose taps.
+    in property <length> reach: 0px;
     out property <bool> pressed: touch.inside && root.enabled;
     callback clicked();
 
@@ -120,6 +124,11 @@ export component RoundButton inherits Rectangle {
     }
 
     touch := PressArea {
+        // Explicit: a child without `y` is centred, which would reach up.
+        x: -root.reach;
+        y: 0;
+        width: root.width + 2 * root.reach;
+        height: root.height + root.reach;
         enabled: root.enabled;
         repeat: root.repeat;
         activated => { root.clicked(); }

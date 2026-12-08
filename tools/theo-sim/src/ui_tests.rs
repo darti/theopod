@@ -17,6 +17,8 @@ const SHOW: i32 = 1;
 
 /// Portrait, the default device orientation.
 const PORTRAIT: PhysicalSize = PhysicalSize::new(368, 448);
+/// Landscape, the device turned a quarter.
+const LANDSCAPE: PhysicalSize = PhysicalSize::new(448, 368);
 
 /// The UI with one show, its episodes and the Pod calls it made.
 struct Ui {
@@ -116,6 +118,10 @@ impl Ui {
                 window.global::<Pod>().set_playback(PlaybackState::Paused);
             }
         });
+        let log = calls.clone();
+        pod.on_volume_up(move || log.borrow_mut().push("volume-up".to_owned()));
+        let log = calls.clone();
+        pod.on_volume_down(move || log.borrow_mut().push("volume-down".to_owned()));
         let log = calls.clone();
         pod.on_mark_played(move |id| {
             log.borrow_mut().push(format!("mark-played {id}"));
@@ -363,7 +369,7 @@ fn ui_landscape_navigation_matches_portrait() {
         vec![episode(101, DownloadState::Downloaded)],
         &[],
         &[SHOW],
-        PhysicalSize::new(448, 368),
+        LANDSCAPE,
     );
     ui.boot();
     ui.boot();
@@ -419,4 +425,80 @@ fn ui_pwr_on_lecture_from_the_mini_player_goes_back_to_the_library() {
     ui.boot();
 
     assert_that!(ui.calls()).is_equal_to(vec!["pause".to_owned(), "select-show 1".to_owned()]);
+}
+
+/// Lecture of a playing episode, opened from the mini-player, in `size`.
+fn lecture(size: PhysicalSize) -> Ui {
+    let ui = Ui::with(
+        vec![episode(101, DownloadState::Downloaded)],
+        &[],
+        &[SHOW],
+        size,
+    );
+    let pod = ui.window.global::<Pod>();
+    pod.set_now_playing(101);
+    pod.set_now_playing_title("Épisode 101".into());
+    pod.set_playback(PlaybackState::Playing);
+    // The mini-player band, right of its button (the rail in landscape).
+    if size == PORTRAIT {
+        ui.tap(250.0, 420.0);
+    } else {
+        ui.tap(370.0, 150.0);
+    }
+    ui
+}
+
+/// The volume buttons end this far above the bottom edge.
+const VOLUME_BOTTOM: f32 = 12.0;
+/// The volume buttons' size.
+const VOLUME_SIZE: f32 = 56.0;
+
+// Regression (t-288): taps between the volume buttons and the bottom edge
+// missed them, and the user read the missed taps as seconds of lag.
+#[test]
+fn ui_volume_taps_below_and_beside_the_buttons_reach_them_in_portrait() {
+    volume_taps_reach_the_buttons(PORTRAIT);
+}
+
+#[test]
+fn ui_volume_taps_below_and_beside_the_buttons_reach_them_in_landscape() {
+    volume_taps_reach_the_buttons(LANDSCAPE);
+}
+
+fn volume_taps_reach_the_buttons(size: PhysicalSize) {
+    let ui = lecture(size);
+    let (width, height) = (size.width as f32, size.height as f32);
+    let middle = height - VOLUME_BOTTOM - VOLUME_SIZE / 2.0;
+    ui.tap(44.0, height - 1.0); // Below −, on the last row.
+    ui.tap(width - 44.0, height - 1.0); // Below +.
+    ui.tap(1.0, middle); // Left of −.
+    ui.tap(width - 1.0, middle); // Right of +.
+
+    assert_that!(ui.calls()).is_equal_to(vec![
+        "volume-down".to_owned(),
+        "volume-up".to_owned(),
+        "volume-down".to_owned(),
+        "volume-up".to_owned(),
+    ]);
+}
+
+#[test]
+fn ui_volume_reach_stops_above_the_buttons_and_past_its_margin_in_portrait() {
+    volume_reach_is_bounded(PORTRAIT);
+}
+
+#[test]
+fn ui_volume_reach_stops_above_the_buttons_and_past_its_margin_in_landscape() {
+    volume_reach_is_bounded(LANDSCAPE);
+}
+
+fn volume_reach_is_bounded(size: PhysicalSize) {
+    let ui = lecture(size);
+    let height = size.height as f32;
+    // − spans x 16..72, its reach 16 px more: 2 px past it, then 2 px
+    // above the button, where the transport row may sit.
+    ui.tap(16.0 + VOLUME_SIZE + 16.0 + 2.0, height - 1.0);
+    ui.tap(44.0, height - VOLUME_BOTTOM - VOLUME_SIZE - 2.0);
+
+    assert_that!(ui.calls()).is_empty();
 }

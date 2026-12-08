@@ -187,6 +187,8 @@ export component Player inherits Rectangle {
                     kind: ButtonKind.secondary;
                     icon: Icons.minus;
                     repeat: true;
+                    // Taps between these and the bottom edge missed them (t-288).
+                    reach: Theme.screen-margin;
                     focused: root.cursor == PlayerControl.volume-down;
                     clicked => { root.run(PlayerControl.volume-down); }
                 }
@@ -214,6 +216,7 @@ export component Player inherits Rectangle {
                     kind: ButtonKind.secondary;
                     icon: Icons.plus;
                     repeat: true;
+                    reach: Theme.screen-margin;
                     focused: root.cursor == PlayerControl.volume-up;
                     clicked => { root.run(PlayerControl.volume-up); }
                 }

@@ -735,7 +735,7 @@ fn completed_audio_length_commits_with_available_and_clears_after_reclaim() {
     assert!(cat.get(id, &mut scratch).unwrap().unwrap().state.read);
 }
 
-// Regression (t-133): a schema other than 3 is refused, never recreated.
+// Regression (t-133): an unknown schema is refused, never recreated.
 #[test]
 fn schema_mismatch_is_refused_without_writes() {
     let image = Image::new();

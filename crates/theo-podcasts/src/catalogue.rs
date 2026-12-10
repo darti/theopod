@@ -165,6 +165,8 @@ pub struct Catalogue {
     /// Episodes kept before one is pruned from the largest subscription
     /// (ADR-0030, ADR-0032).
     limit: u64,
+    /// Every episode is in the show index (ADR-0041).
+    shows_indexed: bool,
 }
 
 /// Reads see the last committed state, or a batch's held writes.
@@ -258,6 +260,7 @@ impl Catalogue {
             batch: false,
             commits: 0,
             limit: MAX_EPISODES,
+            shows_indexed: false,
         };
         let fresh = {
             let tx = catalogue.db.begin_read().map_err(db_error)?;
@@ -285,6 +288,8 @@ impl Catalogue {
         tx.open_table(PRUNABLE).map_err(db_error)?;
         tx.open_table(SUBSCRIPTION_EPISODES).map_err(db_error)?;
         tx.open_table(SUBSCRIPTION_SIZES).map_err(db_error)?;
+        tx.open_table(SHOW_EPISODES).map_err(db_error)?;
+        tx.open_table(SHOW_UNPLAYED).map_err(db_error)?;
         {
             let mut counters = tx.open_table(COUNTERS).map_err(db_error)?;
             for (key, value) in [
@@ -292,6 +297,7 @@ impl Catalogue {
                 (NEXT_EPISODE, 1),
                 (NEXT_SUBSCRIPTION, 1),
                 (UNITS_USED, 0),
+                (SHOW_INDEXED, shows::INDEXED),
             ] {
                 counters.insert(key, value).map_err(db_error)?;
             }
@@ -299,13 +305,23 @@ impl Catalogue {
         tx.commit().map_err(db_error)
     }
 
-    /// Read-only schema check. Never formats or migrates.
+    /// Schema check. Never formats; the only migration adds the empty show
+    /// index to a schema 4 catalogue (ADR-0041).
     fn validate(&mut self) -> Result<(), Error> {
+        let schema = {
+            let tx = self.db.begin_read().map_err(db_error)?;
+            number(&tx.open_table(COUNTERS).map_err(db_error)?, SCHEMA_KEY)?
+        };
+        if schema == Some(SCHEMA_WITHOUT_SHOW_INDEX) {
+            shows::migrate(self)?;
+        }
         let tx = self.db.begin_read().map_err(db_error)?;
         let counters = tx.open_table(COUNTERS).map_err(db_error)?;
         if number(&counters, SCHEMA_KEY)? != Some(SCHEMA) {
             return Err(Error::Schema);
         }
+        let shows_indexed =
+            number(&counters, SHOW_INDEXED)?.ok_or(Error::Corrupt)? == shows::INDEXED;
         let next = number(&counters, NEXT_EPISODE)?
             .filter(|&n| n != 0)
             .ok_or(Error::Corrupt)?;
@@ -322,9 +338,10 @@ impl Catalogue {
         tx.open_table(UNIT_PAGES).map_err(db_error)?;
         tx.open_table(UNIT_EXTENTS).map_err(db_error)?;
         tx.open_table(EVICTABLE).map_err(db_error)?;
-        // The pruning tables (ADR-0032) are not opened: each costs ~8 reads
-        // against the open bound (t-133), and write transactions create them.
+        // The pruning tables (ADR-0032) and the show index (ADR-0041) are not
+        // opened: each costs ~8 reads against the open bound (t-133).
         self.next = next;
+        self.shows_indexed = shows_indexed;
         Ok(())
     }
 
@@ -856,6 +873,7 @@ fn reindex(
     (state, published): (EpisodeState, Option<i64>),
 ) -> Result<(), Error> {
     prune::reindex(tx, subscription, id, old, (state, published))?;
+    shows::reindex(tx, subscription, id, old, Some((state, published)))?;
     let old = old
         .filter(|&(s, _)| evictable(s))
         .map(|(_, p)| evict_key(id, p));
@@ -946,9 +964,12 @@ mod codec;
 use codec::{decode, encode};
 #[path = "catalogue_prune.rs"]
 mod prune;
+#[path = "catalogue_shows.rs"]
+mod shows;
 #[path = "catalogue_sweep.rs"]
 mod sweep;
 pub use prune::MAX_EPISODES;
+pub use shows::ShowCursor;
 #[cfg(test)]
 #[path = "catalogue_create_tests.rs"]
 mod create_tests;

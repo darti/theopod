@@ -2,7 +2,7 @@
 use crate::{
     catalogue::{self, *},
     download::*,
-    listing::EpisodePage,
+    listing::{EpisodePage, ShowPage},
     media::*,
     network_policy::{ContentRange, range_validator},
     reclaim::Reclaim,
@@ -87,9 +87,19 @@ pub enum Command {
         id: EpisodeId,
         position: u64,
     },
-    /// The episode rows after this id (from the first when `None`), one
-    /// bounded scan page: `Episodes` (t-268).
-    Episodes(Option<EpisodeId>),
+    /// One bounded step filling the show index of a migrated catalogue:
+    /// `Pending` (send again) or `Done` once complete, which reads nothing
+    /// (ADR-0041).
+    IndexShows,
+    /// The shows followed after this one (from the first when `None`), with
+    /// their unplayed counts, one page: `Shows` (t-289).
+    Shows(Option<SubscriptionId>),
+    /// The show's episode rows older than `before` (from the newest when
+    /// `None`), newest first, one page: `Episodes` (t-289).
+    ShowEpisodes {
+        show: SubscriptionId,
+        before: Option<ShowCursor>,
+    },
 }
 #[derive(strum::IntoStaticStr)]
 pub enum Reply {
@@ -120,9 +130,9 @@ pub enum Reply {
     Downloaded(DownloadOutcome),
     /// `SyncChunk`: bytes consumed; send the rest again.
     Consumed(usize),
-    /// `DownloadStart`, `DownloadChunk` or `SyncEnd` made one bounded step
-    /// (a commit, a reclaim scan or a tombstone sweep step): send the same
-    /// command again.
+    /// `DownloadStart`, `DownloadChunk`, `SyncEnd` or `IndexShows` made one
+    /// bounded step (a commit, a reclaim scan, a tombstone sweep step or a
+    /// show index step): send the same command again.
     Pending,
     /// `PlayStart`: the leased episode, its length and saved position (0
     /// when none).
@@ -135,8 +145,10 @@ pub enum Reply {
     NothingToPlay,
     /// `ReadAudio`: the bytes read.
     Audio(AudioChunk),
-    /// `Episodes`: one page of rows.
-    Episodes(EpisodePage),
+    /// `Shows`: one page of shows.
+    Shows(ShowPage),
+    /// `ShowEpisodes`: one page of rows.
+    ShowEpisodes(EpisodePage),
 }
 impl Command {
     /// The variant name, for logs.
@@ -588,10 +600,25 @@ impl<M: MediaStore> Runtime<M> {
                 .await
             }
             Command::PlayStart(id) => apart(self.play_start(*id, scratch)).await,
-            Command::Episodes(after) => {
+            Command::IndexShows => {
                 apart(async move {
-                    Ok(Reply::Episodes(
-                        crate::listing::page(&mut self.catalogue, *after, scratch)
+                    let done = self.catalogue.index_shows(scratch).map_err(cat_error)?;
+                    Ok(if done { Reply::Done } else { Reply::Pending })
+                })
+                .await
+            }
+            Command::Shows(after) => {
+                apart(async move {
+                    Ok(Reply::Shows(
+                        crate::listing::shows(&mut self.catalogue, *after).map_err(cat_error)?,
+                    ))
+                })
+                .await
+            }
+            Command::ShowEpisodes { show, before } => {
+                apart(async move {
+                    Ok(Reply::ShowEpisodes(
+                        crate::listing::episodes(&mut self.catalogue, *show, *before, scratch)
                             .map_err(cat_error)?,
                     ))
                 })
@@ -708,6 +735,9 @@ fn media_error<M: MediaStore>(error: MediaError<M::Error>) -> Error {
 #[cfg(test)]
 #[path = "runtime_fault_tests.rs"]
 mod fault_tests;
+#[cfg(test)]
+#[path = "runtime_shows_tests.rs"]
+mod shows_tests;
 #[cfg(test)]
 #[path = "runtime_tests.rs"]
 mod tests;

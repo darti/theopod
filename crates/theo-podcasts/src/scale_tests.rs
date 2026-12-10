@@ -27,7 +27,7 @@ fn add(cat: &mut Catalogue, i: u64) {
         .unwrap();
 }
 
-fn fill() -> Image {
+pub(crate) fn fill() -> Image {
     let image = Image::new();
     let mut cat = image.create();
     for i in 0..EPISODES {
@@ -104,11 +104,11 @@ fn upsert_commit_stays_within_the_io_budget() {
 /// sector commands at 2 ms each, catalogue and media sectors together.
 /// User-approved 2026-11-12 (was 500 ms / 250): cold-cache redb commits
 /// measured ~250 commands.
-const REQUEST_COMMANDS: usize = 500;
+pub(crate) const REQUEST_COMMANDS: usize = 500;
 
 /// Reopen the catalogue and scan every episode: redb's page cache then
 /// holds none of the pages a commit needs (the worst case measured).
-fn chill(image: &Image) -> Catalogue {
+pub(crate) fn chill(image: &Image) -> Catalogue {
     let mut cat = image.reopen();
     let mut scratch = [0; MAX_RECORD_BYTES];
     let mut after = None;

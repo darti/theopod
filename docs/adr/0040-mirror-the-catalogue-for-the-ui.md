@@ -1,6 +1,6 @@
 # ADR-0040: Mirror the catalogue for the UI
 
-- Status: Accepted; board check pending
+- Status: Accepted; board check pending; listing superseded by ADR-0041
 - Date: 2026-12-06
 - Related: t-266 to t-271, ADR-0009 (bounded UI loop), ADR-0022 (redb
   catalogue), ADR-0023 (storage core), ADR-0034 (Pod contract)
@@ -18,7 +18,8 @@ feed URL and validators only.
 
 - A mirror task (`src/device/library.rs`) lists shows
   (`Command::Subscription`) and episodes (`Command::Episodes`, pages of
-  `listing::EpisodeRow`) into a `listing::Library` snapshot, every 30 s
+  `listing::EpisodeRow`; both replaced by the per-show index of ADR-0041)
+  into a `listing::Library` snapshot, every 30 s
   (120 s while playing), after an action, a selection change or a network
   link change. The snapshot is published as an `Arc` behind a critical
   section that only clones or swaps the pointer; the UI converts it to
@@ -40,9 +41,8 @@ feed URL and validators only.
 
 ## Consequences
 
-- Each listing reads the whole catalogue in bounded steps, taking storage
-  turns from the player and downloads; the longer period while playing
-  limits that. A change counter or per-show query is the follow-up.
+- Each listing read the whole catalogue in bounded steps, minutes on the
+  board; ADR-0041 replaces that scan with a per-show index.
 - Paused state lives in the UI binding: the player only plays or stops.
 - Battery, charging and alarm members keep placeholder values until their
   sources exist (t-272, t-273).

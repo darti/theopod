@@ -46,9 +46,30 @@ fn owner_imports_downloads_and_marks_read_through_bounded_commands() {
             end_sync(&mut owner, &mut scratch).await,
             Reply::Synced(_)
         ));
-        // Regression (t-268): the UI lists the imported episode.
-        let Reply::Episodes(page) = owner
-            .handle(Command::Episodes(None), &mut scratch)
+        // Regression (t-268, t-289): the UI lists the show and its imported
+        // episode through the show index.
+        assert!(matches!(
+            owner.handle(Command::IndexShows, &mut scratch).await,
+            Ok(Reply::Done)
+        ));
+        let Reply::Shows(shows) = owner
+            .handle(Command::Shows(None), &mut scratch)
+            .await
+            .unwrap()
+        else {
+            panic!("expected show rows")
+        };
+        assert_eq!(shows.rows.len(), 1);
+        assert_eq!((shows.rows[0].id, shows.rows[0].unplayed), (id, 1));
+        assert!(!shows.has_more);
+        let Reply::ShowEpisodes(page) = owner
+            .handle(
+                Command::ShowEpisodes {
+                    show: id,
+                    before: None,
+                },
+                &mut scratch,
+            )
             .await
             .unwrap()
         else {
@@ -57,7 +78,7 @@ fn owner_imports_downloads_and_marks_read_through_bounded_commands() {
         assert_eq!(page.rows.len(), 1);
         assert_eq!(page.rows[0].title, "Episode");
         assert_eq!(page.rows[0].subscription, id);
-        assert!(!page.has_more);
+        assert_eq!(page.resume, None);
         let Reply::Job { job: Some(job), .. } = owner
             .handle(Command::NextJob(None), &mut scratch)
             .await
@@ -924,6 +945,15 @@ fn command_name_each_variant_returns_its_variant_name() {
             "SyncChunk",
         ),
         (Command::SyncEnd, "SyncEnd"),
+        (Command::IndexShows, "IndexShows"),
+        (Command::Shows(None), "Shows"),
+        (
+            Command::ShowEpisodes {
+                show: SubscriptionId(1),
+                before: None,
+            },
+            "ShowEpisodes",
+        ),
         (Command::NextJob(None), "NextJob"),
         (
             Command::DownloadStart(DownloadJob {
@@ -1019,6 +1049,8 @@ fn reply_name_each_variant_returns_its_variant_name() {
         ),
         (Reply::NothingToPlay, "NothingToPlay"),
         (Reply::Audio(crate::test_support::audio_chunk(b"")), "Audio"),
+        (Reply::Shows(Default::default()), "Shows"),
+        (Reply::ShowEpisodes(Default::default()), "ShowEpisodes"),
     ];
     for (reply, name) in replies {
         assert_eq!(reply.name(), name);

@@ -35,6 +35,8 @@ pub mod resume;
 #[cfg(test)]
 mod scale_tests;
 pub mod service;
+#[cfg(test)]
+mod show_scale_tests;
 pub mod sync;
 mod tables;
 #[cfg(test)]

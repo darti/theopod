@@ -1,9 +1,11 @@
 //! redb tables of the podcast catalogue (ADR-0022). Values keep the byte
-//! layouts of schema 2 (schema 4 adds tables only); keys are typed, so ranges
-//! keep their order.
+//! layouts of schema 2 (schemas 4 and 5 add tables only); keys are typed, so
+//! ranges keep their order.
 use redb::TableDefinition;
 
-pub(crate) const SCHEMA: u64 = 4;
+pub(crate) const SCHEMA: u64 = 5;
+/// The schema migrated on open by adding the show index (ADR-0041).
+pub(crate) const SCHEMA_WITHOUT_SHOW_INDEX: u64 = 4;
 
 /// Episode id → episode record.
 pub(crate) const EPISODES: TableDefinition<u64, &[u8]> = TableDefinition::new("episodes");
@@ -44,6 +46,12 @@ pub(crate) const SUBSCRIPTION_SIZES: TableDefinition<(u64, u64), ()> =
 /// stores an AAC frame index). An absent entry is position 0. Not opened by
 /// `validate`: a write transaction creates it, so no schema bump (t-199).
 pub(crate) const PLAYBACK: TableDefinition<u64, u64> = TableDefinition::new("playback");
+/// Show index (ADR-0041): (subscription, dated 1 / undated 0, publication
+/// date, episode id) → (), so a show's newest episodes are its last keys.
+pub(crate) const SHOW_EPISODES: TableDefinition<(u64, u8, i64, u64), ()> =
+    TableDefinition::new("show_episodes");
+/// Subscription id → its episodes not marked read (ADR-0041).
+pub(crate) const SHOW_UNPLAYED: TableDefinition<u64, u64> = TableDefinition::new("show_unplayed");
 /// Named `u64` counters, keyed by the constants below.
 pub(crate) const COUNTERS: TableDefinition<&str, u64> = TableDefinition::new("counters");
 
@@ -51,3 +59,5 @@ pub(crate) const NEXT_EPISODE: &str = "next_episode";
 pub(crate) const NEXT_SUBSCRIPTION: &str = "next_subscription";
 pub(crate) const UNITS_USED: &str = "units_used";
 pub(crate) const SCHEMA_KEY: &str = "schema";
+/// Episodes with a lower id are in the show index; `u64::MAX` once all are.
+pub(crate) const SHOW_INDEXED: &str = "show_indexed";

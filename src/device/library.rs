@@ -17,7 +17,7 @@ use embassy_sync::{
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use theo_podcasts::{
     catalogue::{EpisodeId, SubscriptionId},
-    listing::{Library, LibraryBuilder},
+    listing::{Library, MAX_LISTED},
     runtime::{Command, Reply},
 };
 
@@ -52,6 +52,9 @@ static GENERATION: AtomicU32 = AtomicU32::new(0);
 static SELECTED: AtomicU32 = AtomicU32::new(0);
 /// False once listing failed twice in a row; true again on success.
 static STORAGE_READY: AtomicBool = AtomicBool::new(true);
+/// True once the show index is complete; it stays so until reboot, so later
+/// listings skip asking (ADR-0041).
+static INDEXED: AtomicBool = AtomicBool::new(false);
 
 /// Re-lists at least this often, for downloads progressing.
 const PERIOD: Duration = Duration::from_secs(30);
@@ -63,6 +66,9 @@ const POLL: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(5);
 /// Pause between storage commands, leaving turns to the player.
 const GAP: Duration = Duration::from_millis(5);
+/// Most episode pages one listing reads; stale index entries can leave a
+/// page short or empty (ADR-0041).
+const MAX_EPISODE_PAGES: u32 = 16;
 
 /// Queues `action`; false when the queue is full (the UI drops it).
 pub fn send(action: Action) -> bool {
@@ -111,6 +117,7 @@ async fn run() {
     let mut failures = 0u32;
     let mut link = network::link();
     let mut listed_at: Option<Instant> = None;
+    let mut index_steps = 0u32;
     loop {
         let mut due = listed_at.is_none_or(|at| {
             let period = if player::status().episode.is_some() {
@@ -140,7 +147,27 @@ async fn run() {
             continue;
         }
         listed_at = Some(Instant::now());
-        match list(selected).await {
+        let listed = match list(selected).await {
+            // A migrated catalogue fills its show index first, one step per
+            // turn so queued actions run between steps (ADR-0041). `act` is
+            // awaited only in this loop: nested in `list` it would grow this
+            // task's static future and shrink core0's main stack.
+            Ok(None) => {
+                index_steps += 1;
+                listed_at = None;
+                Timer::after(GAP).await;
+                continue;
+            }
+            Ok(Some(library)) => {
+                if index_steps > 0 {
+                    log::info!("library: show index filled in {index_steps} steps");
+                    index_steps = 0;
+                }
+                Ok(library)
+            }
+            Err(()) => Err(()),
+        };
+        match listed {
             Ok(library) => {
                 failures = 0;
                 listed_for = Some(selected);
@@ -175,35 +202,58 @@ async fn act(action: Action) {
     }
 }
 
-/// Lists every show, then every episode page.
-async fn list(selected: Option<SubscriptionId>) -> Result<Library, ()> {
-    let mut builder = LibraryBuilder::new(selected);
+/// Lists the shows, then the selected show's newest episodes, from the
+/// show index (ADR-0041); `None` after one step filling that index.
+async fn list(selected: Option<SubscriptionId>) -> Result<Option<Library>, ()> {
+    if !INDEXED.load(Ordering::Acquire) {
+        match storage::command(Command::IndexShows).await? {
+            Reply::Pending => return Ok(None),
+            Reply::Done => INDEXED.store(true, Ordering::Release),
+            _ => return Err(()),
+        }
+    }
+    let mut library = Library::default();
     let mut after = None;
-    loop {
-        let Reply::Subscription(next) = storage::command(Command::Subscription(after)).await?
+    while library.shows.len() < MAX_LISTED {
+        let Reply::Shows(page) = storage::command(Command::Shows(after)).await? else {
+            return Err(());
+        };
+        let Some(last) = page.rows.last() else {
+            break;
+        };
+        after = Some(last.id);
+        let more = page.has_more;
+        library.shows.extend(page.rows);
+        if !more {
+            break;
+        }
+        Timer::after(GAP).await;
+    }
+    library.shows.truncate(MAX_LISTED);
+    let Some(show) = selected else {
+        return Ok(Some(library));
+    };
+    let mut before = None;
+    for _ in 0..MAX_EPISODE_PAGES {
+        let Reply::ShowEpisodes(page) =
+            storage::command(Command::ShowEpisodes { show, before }).await?
         else {
             return Err(());
         };
-        let Some(subscription) = next else {
-            break;
-        };
-        builder.show(&subscription);
-        after = Some(subscription.id);
-        Timer::after(GAP).await;
-    }
-    let mut after = None;
-    loop {
-        let Reply::Episodes(page) = storage::command(Command::Episodes(after)).await? else {
-            return Err(());
-        };
-        for row in page.rows {
-            builder.episode(row);
+        if page.skipped > 0 {
+            log::warn!(
+                "library: {} stale index entries skipped in show {}",
+                page.skipped,
+                show.0
+            );
         }
-        if !page.has_more || page.resume_after == after {
+        library.episodes.extend(page.rows);
+        before = page.resume;
+        if before.is_none() || library.episodes.len() >= MAX_LISTED {
             break;
         }
-        after = page.resume_after;
         Timer::after(GAP).await;
     }
-    Ok(builder.finish())
+    library.episodes.truncate(MAX_LISTED);
+    Ok(Some(library))
 }

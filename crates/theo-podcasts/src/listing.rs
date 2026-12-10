@@ -1,12 +1,14 @@
-//! Compact episode rows for the device UI (t-268).
+//! Compact show and episode rows for the device UI (t-268, t-289).
 //!
-//! The UI lists episodes through [`crate::runtime::Command::Episodes`]: one
-//! bounded catalogue scan page per request, each record copied into an
-//! owned [`EpisodeRow`] so no view into the owner's scratch buffer escapes.
+//! The UI lists shows through [`crate::runtime::Command::Shows`] and a
+//! show's episodes through [`crate::runtime::Command::ShowEpisodes`]: one
+//! bounded page per request, read from the show index (ADR-0041), each
+//! record copied into an owned row so no view into the owner's scratch
+//! buffer escapes.
 use crate::catalogue::{
-    AudioState, Catalogue, Episode, EpisodeId, Error, MAX_SCAN_RECORDS, SubscriptionId,
+    AudioState, Catalogue, Episode, EpisodeId, Error, MAX_SCAN_RECORDS, ShowCursor, SubscriptionId,
 };
-use crate::{subscriptions::Subscription, sync::SHOW_TITLE_BYTES};
+use crate::sync::SHOW_TITLE_BYTES;
 use alloc::vec::Vec as AllocVec;
 use heapless::{String, Vec};
 
@@ -30,13 +32,15 @@ pub struct EpisodeRow {
     pub audio: AudioState,
 }
 
-/// One scan page of rows, in import (id) order.
+/// One page of a show's rows, newest first.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EpisodePage {
     pub rows: Vec<EpisodeRow, MAX_SCAN_RECORDS>,
-    /// Ask again after this id while [`Self::has_more`] holds.
-    pub resume_after: Option<EpisodeId>,
-    pub has_more: bool,
+    /// Where the next page starts; `None` once the show is listed. It can
+    /// follow an empty page: skipped entries also move it.
+    pub resume: Option<ShowCursor>,
+    /// Stale index entries passed over (ADR-0041); the caller logs them.
+    pub skipped: u32,
 }
 
 impl EpisodeRow {
@@ -53,21 +57,23 @@ impl EpisodeRow {
     }
 }
 
-/// The page of rows after `after` (from the first when `None`).
-pub fn page(
+/// The page of `show`'s rows older than `before` (from the newest when
+/// `None`), from the show index (ADR-0041).
+pub fn episodes(
     catalogue: &mut Catalogue,
-    after: Option<EpisodeId>,
+    show: SubscriptionId,
+    before: Option<ShowCursor>,
     scratch: &mut [u8],
 ) -> Result<EpisodePage, Error> {
     let mut rows = Vec::new();
-    let scan = catalogue.scan(after, scratch, |episode| {
-        // Cannot fail: a scan page holds at most `MAX_SCAN_RECORDS`.
+    let scan = catalogue.show_episodes(show, before, scratch, |episode| {
+        // Cannot fail: a page holds at most `MAX_SCAN_RECORDS`.
         let _ = rows.push(EpisodeRow::new(&episode));
     })?;
     Ok(EpisodePage {
         rows,
-        resume_after: scan.resume_after.or(after),
-        has_more: scan.has_more,
+        resume: scan.resume,
+        skipped: scan.skipped,
     })
 }
 
@@ -81,6 +87,33 @@ pub struct ShowRow {
     pub unplayed: u32,
 }
 
+/// Shows listed per [`shows`] page.
+pub const SHOW_PAGE: usize = 8;
+
+/// One page of shows, in follow order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ShowPage {
+    pub rows: Vec<ShowRow, SHOW_PAGE>,
+    /// Ask again after the last row while this holds.
+    pub has_more: bool,
+}
+
+/// The page of shows followed after `after` (from the first when `None`),
+/// each with its unplayed count from the show index (ADR-0041), in one read
+/// transaction.
+pub fn shows(catalogue: &mut Catalogue, after: Option<SubscriptionId>) -> Result<ShowPage, Error> {
+    let mut rows = Vec::new();
+    let has_more = catalogue.shows(after, SHOW_PAGE, |subscription, unplayed| {
+        // Cannot fail: a page holds at most `SHOW_PAGE`.
+        let _ = rows.push(ShowRow {
+            id: subscription.id,
+            title: subscription.title,
+            unplayed: u32::try_from(unplayed).unwrap_or(u32::MAX),
+        });
+    })?;
+    Ok(ShowPage { rows, has_more })
+}
+
 /// What the UI lists: the shows, and the selected show's episodes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Library {
@@ -88,68 +121,6 @@ pub struct Library {
     pub shows: AllocVec<ShowRow>,
     /// The selected show's newest [`MAX_LISTED`], newest first.
     pub episodes: AllocVec<EpisodeRow>,
-}
-
-/// Builds a [`Library`] from every subscription, then every episode page.
-#[derive(Debug, Default)]
-pub struct LibraryBuilder {
-    selected: Option<SubscriptionId>,
-    library: Library,
-}
-
-impl LibraryBuilder {
-    /// Keeps the episodes of `selected` only.
-    pub fn new(selected: Option<SubscriptionId>) -> Self {
-        Self {
-            selected,
-            library: Library::default(),
-        }
-    }
-
-    /// Lists `subscription`, unless [`MAX_LISTED`] shows already are.
-    pub fn show(&mut self, subscription: &Subscription) {
-        if self.library.shows.len() < MAX_LISTED {
-            self.library.shows.push(ShowRow {
-                id: subscription.id,
-                title: subscription.title.clone(),
-                unplayed: 0,
-            });
-        }
-    }
-
-    /// Counts `row` for its show and keeps it when its show is selected.
-    pub fn episode(&mut self, row: EpisodeRow) {
-        if !row.read
-            && let Some(show) = self
-                .library
-                .shows
-                .iter_mut()
-                .find(|s| s.id == row.subscription)
-        {
-            show.unplayed = show.unplayed.saturating_add(1);
-        }
-        if Some(row.subscription) != self.selected {
-            return;
-        }
-        let episodes = &mut self.library.episodes;
-        episodes.push(row);
-        // Bounded: trims back to the newest whenever twice the limit piles up.
-        if episodes.len() >= 2 * MAX_LISTED {
-            newest_first(episodes);
-        }
-    }
-
-    pub fn finish(mut self) -> Library {
-        newest_first(&mut self.library.episodes);
-        self.library
-    }
-}
-
-/// Sorts newest first (publication date, then import order) and keeps
-/// [`MAX_LISTED`].
-fn newest_first(episodes: &mut AllocVec<EpisodeRow>) {
-    episodes.sort_unstable_by_key(|e| core::cmp::Reverse((e.published, e.id.0)));
-    episodes.truncate(MAX_LISTED);
 }
 
 /// `text` cut to `N` bytes on a char boundary.

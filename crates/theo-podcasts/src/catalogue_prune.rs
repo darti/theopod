@@ -271,12 +271,19 @@ fn remove(tx: &WriteTransaction, key: PruneKey, scratch: &mut [u8]) -> Result<bo
         .map_err(db_error)?
         .remove(key)
         .map_err(db_error)?;
-    if let Some((_, _, subscription)) = state.filter(|_| eligible) {
+    if let Some((state, published, subscription)) = state.filter(|_| eligible) {
         tx.open_table(EPISODES)
             .map_err(db_error)?
             .remove(id)
             .map_err(db_error)?;
         count_pruned(tx, subscription)?;
+        super::shows::reindex(
+            tx,
+            subscription,
+            EpisodeId(id),
+            Some((state, published)),
+            None,
+        )?;
     }
     Ok(eligible)
 }

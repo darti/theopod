@@ -79,36 +79,42 @@ impl Catalogue {
         after: Option<SubscriptionId>,
     ) -> Result<Option<Subscription>, Error> {
         let tx = self.db.begin_read().map_err(db_error)?;
-        let table = tx.open_table(SUBSCRIPTIONS).map_err(db_error)?;
-        let lower = Bound::Excluded(after.unwrap_or(SubscriptionId(0)).0);
-        let Some(entry) = table
-            .range((lower, Bound::Unbounded))
-            .map_err(db_error)?
-            .next()
-        else {
-            return Ok(None);
-        };
-        let (id, feed) = entry.map_err(db_error)?;
-        let (id, feed) = (SubscriptionId(id.value()), feed.value());
-        if id.0 == 0 || FeedUrl::parse(feed).map_err(|_| Error::Corrupt)?.page != 0 {
-            return Err(Error::Corrupt);
-        }
-        let feed = heapless::String::try_from(feed).map_err(|_| Error::Corrupt)?;
-        let title = match tx
-            .open_table(SYNC)
-            .map_err(db_error)?
-            .get(id.0)
-            .map_err(db_error)?
-        {
-            // A bad checkpoint costs only the name: the next sync rewrites it,
-            // and failing here would hide every later show from the listing.
-            Some(record) => crate::sync::Checkpoint::decode(record.value())
-                .map(|checkpoint| checkpoint.title)
-                .unwrap_or_default(),
-            None => heapless::String::new(),
-        };
-        Ok(Some(Subscription { id, feed, title }))
+        let subscriptions = tx.open_table(SUBSCRIPTIONS).map_err(db_error)?;
+        let sync = tx.open_table(SYNC).map_err(db_error)?;
+        subscription_after(&subscriptions, &sync, after)
     }
+}
+
+/// The first subscription after `after` (from the first when `None`), read
+/// through tables already open: a page of shows opens them once (t-289).
+pub(crate) fn subscription_after(
+    subscriptions: &impl ReadableTable<u64, &'static str>,
+    sync: &impl ReadableTable<u64, &'static [u8]>,
+    after: Option<SubscriptionId>,
+) -> Result<Option<Subscription>, Error> {
+    let lower = Bound::Excluded(after.unwrap_or(SubscriptionId(0)).0);
+    let Some(entry) = subscriptions
+        .range((lower, Bound::Unbounded))
+        .map_err(db_error)?
+        .next()
+    else {
+        return Ok(None);
+    };
+    let (id, feed) = entry.map_err(db_error)?;
+    let (id, feed) = (SubscriptionId(id.value()), feed.value());
+    if id.0 == 0 || FeedUrl::parse(feed).map_err(|_| Error::Corrupt)?.page != 0 {
+        return Err(Error::Corrupt);
+    }
+    let feed = heapless::String::try_from(feed).map_err(|_| Error::Corrupt)?;
+    let title = match sync.get(id.0).map_err(db_error)? {
+        // A bad checkpoint costs only the name: the next sync rewrites it,
+        // and failing here would hide every later show from the listing.
+        Some(record) => crate::sync::Checkpoint::decode(record.value())
+            .map(|checkpoint| checkpoint.title)
+            .unwrap_or_default(),
+        None => heapless::String::new(),
+    };
+    Ok(Some(Subscription { id, feed, title }))
 }
 #[cfg(test)]
 #[path = "subscriptions_tests.rs"]

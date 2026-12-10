@@ -9,7 +9,7 @@ the executor.
 
 - `catalogue`: redb database (ADR-0022) of subscriptions, episodes, sync
   checkpoints and local state. `tables` defines the redb tables; the
-  `catalogue_*` modules add codec, pruning and sweep logic.
+  `catalogue_*` modules add codec, pruning, sweep and the per-show index.
 - `units`, `unit_media`: audio bodies live in 1 MiB raw allocation units
   (ADR-0020). `units` persists bitmap, counter and extents in the catalogue;
   `unit_media::UnitMedia` implements `media::MediaStore` over them.
@@ -18,8 +18,8 @@ the executor.
 - `recovery`, `reclaim`: boot recovery by local identity; space-pressure
   reclamation. `playback`: saved playback positions. `subscriptions`:
   persisted follows, named by the title in their sync checkpoint.
-- `listing`: bounded episode pages and the `Library` the UI shows
-  (ADR-0040), built from `Command::Subscription` and `Command::Episodes`.
+- `listing`: show and episode pages the UI mirrors (ADR-0040), read from the
+  per-show index (`IndexShows`, `Shows`, `ShowEpisodes`; ADR-0041).
 - `runtime`: `Runtime<M>` executes one `Command` at a time against the
   catalogue and media store and returns a `Reply`; it is the only entry
   point into the storage side (bounded, one catalogue commit per request).

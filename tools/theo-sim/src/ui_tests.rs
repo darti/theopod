@@ -12,8 +12,12 @@ use slint::{
 use speculoos::prelude::*;
 
 use super::{
-    AlarmRing, DownloadState, Episode, MainWindow, Period, PlaybackState, Pod, Show, WakeEpisode,
+    AlarmRing, DownloadState, Episode, MainWindow, NetworkState, Period, PlaybackState, Pod, Show,
+    WakeEpisode,
 };
+
+#[path = "ui_states_tests.rs"]
+mod states;
 
 const SHOW: i32 = 1;
 
@@ -157,6 +161,11 @@ impl Ui {
         let window = MainWindow::new().expect("create the main window");
         window.window().set_size(size);
         let pod = window.global::<Pod>();
+        // A card, the network and a charged battery: no banner, no full
+        // screen (t-244 tests set the special states themselves).
+        pod.set_storage_ready(true);
+        pod.set_network(NetworkState::Online);
+        pod.set_battery_percent(80);
         let shows = Rc::new(VecModel::from(
             show_ids.iter().map(|&id| show(id)).collect::<Vec<_>>(),
         ));

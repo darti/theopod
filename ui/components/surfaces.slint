@@ -74,6 +74,9 @@ export component Banner inherits Rectangle {
     in property <image> icon;
     // écume for information, corail for alerts.
     in property <color> accent: Theme.ecume;
+    // The text's colour, the accent unless an écume text sits by a coloured
+    // icon (charging: lagon bolt).
+    in property <color> ink: root.accent;
     in property <bool> closable: false;
     callback closed();
 
@@ -94,7 +97,7 @@ export component Banner inherits Rectangle {
         }
         TextSmall {
             text: root.text;
-            color: root.accent;
+            color: root.ink;
             vertical-alignment: center;
         }
         if root.closable: Rectangle {

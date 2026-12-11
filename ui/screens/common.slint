@@ -5,7 +5,7 @@ import { Theme } from "../theme.slint";
 import { TextHeadline, TextTitle } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Icon, PressArea } from "../components.slint";
-import { Pod, PlaybackState } from "../pod.slint";
+import { Pod, PlaybackState, Episode, DownloadState } from "../pod.slint";
 
 export global Format {
     // "12:34" (minutes may pass 59: "75:00").
@@ -17,6 +17,28 @@ export global Format {
     // "30 min", rounded, at least 1.
     public pure function minutes(seconds: int) -> string {
         return max(1, Math.round(seconds / 60)) + " min";
+    }
+    // An episode row's meta line: "30 min · reste 17 min", "64 % · 30 min",
+    // "En attente · 30 min"... Offline, a download waits for the network
+    // (t-244).
+    public pure function episode-meta(ep: Episode, offline: bool) -> string {
+        return ep.download == DownloadState.failed ? "Échec du téléchargement"
+            : ep.played ? Format.joined("Écouté", Format.length(ep))
+            : offline && ep.download == DownloadState.queued ? Format.joined("Attend le réseau", Format.length(ep))
+            : offline && ep.download == DownloadState.downloading ? "Attend le réseau · " + ep.download-percent + " %"
+            : ep.download == DownloadState.queued ? Format.joined("En attente", Format.length(ep))
+            : ep.download == DownloadState.downloading ? Format.joined(ep.download-percent + " %", Format.length(ep))
+            : ep.position-s > 0 && ep.duration-s > 0
+                ? Format.length(ep) + " · reste " + Format.minutes(ep.duration-s - ep.position-s)
+            : Format.length(ep);
+    }
+    // "30 min", or "" without a duration.
+    pure function length(ep: Episode) -> string {
+        return ep.duration-s > 0 ? Format.minutes(ep.duration-s) : "";
+    }
+    // "head · tail", or "head" alone without a tail.
+    pure function joined(head: string, tail: string) -> string {
+        return tail != "" ? head + " · " + tail : head;
     }
     // "mar 7h05" for the next alarm (day 0 = Monday).
     public pure function alarm(day: int, minute: int) -> string {

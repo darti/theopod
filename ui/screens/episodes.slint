@@ -10,6 +10,7 @@
 import { Theme } from "../theme.slint";
 import { Pod, Episode, DownloadState } from "../pod.slint";
 import { Header } from "common.slint";
+import { Notice, Notices, NoticeKind } from "notice.slint";
 import { Lookup } from "lookup.slint";
 import { EpisodeRow, EpisodeAction } from "episode-row.slint";
 
@@ -138,6 +139,7 @@ export component Episodes inherits Rectangle {
             title: root.period;
             back => { root.back(); }
         }
+        if root.visible && Notices.kind != NoticeKind.none: Notice { }
 
         list := Flickable {
             vertical-stretch: 1;

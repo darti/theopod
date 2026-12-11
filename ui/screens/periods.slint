@@ -12,6 +12,7 @@ import { Icons } from "../icons.slint";
 import { Period } from "../pod.slint";
 import { Icon, Row, Badge } from "../components.slint";
 import { Header } from "common.slint";
+import { Notice, Notices, NoticeKind } from "notice.slint";
 
 export global PeriodName {
     // "2024", or "Sans date" for year 0.
@@ -69,6 +70,7 @@ export component Periods inherits Rectangle {
             title: root.title;
             back => { root.back(); }
         }
+        if root.visible && Notices.kind != NoticeKind.none: Notice { }
 
         Rectangle {
             vertical-stretch: 1;

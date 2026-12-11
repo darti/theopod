@@ -93,7 +93,8 @@ export struct WakeEpisode {
 }
 
 export global Pod {
-    in property <bool> storage-ready;
+    // Defaults until the host's first push: no full screen, no banner (t-244).
+    in property <bool> storage-ready: true;
     in property <[Show]> shows;
     in property <int> selected-show: -1;
     in property <[Period]> years;
@@ -108,7 +109,7 @@ export global Pod {
     in property <int> duration-s;
     in property <int> volume;
     in property <NetworkState> network;
-    in property <int> battery-percent;
+    in property <int> battery-percent: 100;
     in property <bool> charging;
     callback select-show(int);
     callback select-year(int);

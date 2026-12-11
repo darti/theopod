@@ -21,6 +21,7 @@ import { Library } from "screens/library.slint";
 import { Episodes } from "screens/episodes.slint";
 import { Periods, PeriodName } from "screens/periods.slint";
 import { Player, PlayerControl } from "screens/player.slint";
+import { Notices } from "screens/notice.slint";
 
 // `episodes` is an opened show, at the level `Pod` selected (`level`).
 enum Screen { library, episodes, player }
@@ -54,6 +55,45 @@ export component MainWindow inherits Window {
     changed ring => {
         if (root.ring == AlarmRing.ringing) {
             root.screen-off = false;
+        }
+    }
+
+    // Banners (t-244). A closed low-battery banner opens again at 5 % when
+    // closed above, and for good once recharged to 15 % (above 10: a gauge
+    // jittering around a threshold neither reopens nor hides it).
+    property <int> battery: Pod.battery-percent;
+    changed battery => {
+        if (root.battery >= 15 || (root.battery <= 5 && Notices.battery-closed-at > 5)) {
+            Notices.battery-closed-at = -1;
+        }
+    }
+    // Plugging the cable shows "En charge" 3 s. The first readings of a
+    // boot already charging are not a plug-in: it arms after 1 s (the
+    // firmware pushes every 250 ms).
+    property <bool> charge-armed;
+    Timer {
+        interval: 1s;
+        running: !root.charge-armed;
+        triggered => { root.charge-armed = true; }
+    }
+    property <bool> charging: Pod.charging;
+    changed charging => {
+        Notices.plugged = root.charging && root.charge-armed;
+    }
+    Timer {
+        interval: 3s;
+        running: Notices.plugged;
+        triggered => { Notices.plugged = false; }
+    }
+    // Without a card, the Library shows "Pas de carte SD" in place of the
+    // shows (t-244): an opened show goes back to it, and so does Lecture.
+    property <bool> storage-ready: Pod.storage-ready;
+    changed storage-ready => {
+        if (!root.storage-ready) {
+            if (root.screen == Screen.episodes) {
+                root.screen = Screen.library;
+            }
+            root.player-from = Screen.library;
         }
     }
 

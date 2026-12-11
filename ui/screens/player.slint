@@ -9,6 +9,7 @@ import { Icons } from "../icons.slint";
 import { Pod, PlaybackState } from "../pod.slint";
 import { Icon, Button, RoundButton, ButtonKind, ProgressBar, PressArea } from "../components.slint";
 import { Format, Header, BackButton, Transport } from "common.slint";
+import { Notice, Notices, NoticeKind } from "notice.slint";
 
 // Focusable controls, in reading order.
 export enum PlayerControl { rewind, play, forward, volume-down, volume-up }
@@ -16,8 +17,9 @@ export enum PlayerControl { rewind, play, forward, volume-down, volume-up }
 // Cover tile. No cover in the contract (reported): the placeholder.
 // MVP: t-265
 component Cover inherits Rectangle {
-    width: Theme.cover-size;
-    height: Theme.cover-size;
+    in property <length> size: Theme.cover-size;
+    width: root.size;
+    height: root.size;
     border-radius: Theme.radius-card;
     background: Theme.abysse;
     Icon {
@@ -95,6 +97,10 @@ export component Player inherits Rectangle {
 
     property <bool> playing: Pod.playback == PlaybackState.playing;
     property <bool> known: Pod.duration-s > 0;
+    // With a banner (56 px) the cover shrinks to 88 px, 64 in landscape (the
+    // spec); the layout's spacing gives up the rest.
+    property <bool> notice: root.visible && Notices.kind != NoticeKind.none;
+    property <length> cover: !root.notice ? Theme.cover-size : root.wide ? 64px : 88px;
 
     // BOOT short.
     public function activate() {
@@ -126,18 +132,19 @@ export component Player inherits Rectangle {
             back-icon: Icons.chevron-down;
             back => { root.back(); }
         }
+        if !root.wide && root.notice: Notice { }
         if !root.wide: HorizontalLayout {
             padding-left: Theme.screen-margin;
             padding-right: Theme.screen-margin;
             spacing: Theme.s4;
-            Cover { }
+            Cover { size: root.cover; }
             // The spec asks 22/600 and a scrolling marquee past 3 lines;
             // 26/600 is the nearest style: 2 lines fit the cover height,
             // then it elides (ADR-0037, ADR-0039).
             TextTitle {
                 text: Pod.now-playing-title;
                 wrap: word-wrap;
-                height: Theme.cover-size;
+                height: root.cover;
             }
         }
         // Landscape: chevron, cover and title on one row.
@@ -153,13 +160,14 @@ export component Player inherits Rectangle {
                     clicked => { root.back(); }
                 }
             }
-            Cover { }
+            Cover { size: root.cover; }
             TextTitle {
                 text: Pod.now-playing-title;
                 wrap: word-wrap;
-                height: Theme.cover-size;
+                height: root.cover;
             }
         }
+        if root.wide && root.notice: Notice { }
 
         VerticalLayout {
             padding-left: Theme.screen-margin;

@@ -4,7 +4,7 @@
 import { Theme } from "../theme.slint";
 import { TextBody, TextMeta } from "../text.slint";
 import { Icons } from "../icons.slint";
-import { Episode, DownloadState } from "../pod.slint";
+import { Pod, Episode, DownloadState, NetworkState } from "../pod.slint";
 import { Icon, Row, Button, ButtonKind, ProgressBar, DotRing } from "../components.slint";
 import { Format } from "common.slint";
 
@@ -86,14 +86,7 @@ export component EpisodeRow inherits Row {
     callback act(EpisodeAction);
 
     property <bool> ready: root.ep.download == DownloadState.downloaded;
-    property <string> length: root.ep.duration-s > 0 ? Format.minutes(root.ep.duration-s) : "";
-    property <string> meta: root.ep.download == DownloadState.failed ? "Échec du téléchargement"
-        : root.ep.played ? "Écouté" + (root.length != "" ? " · " + root.length : "")
-        : root.ep.download == DownloadState.queued ? "En attente" + (root.length != "" ? " · " + root.length : "")
-        : root.ep.download == DownloadState.downloading ? root.ep.download-percent + " %" + (root.length != "" ? " · " + root.length : "")
-        : root.ep.position-s > 0 && root.ep.duration-s > 0
-            ? root.length + " · reste " + Format.minutes(root.ep.duration-s - root.ep.position-s)
-        : root.length;
+    property <string> meta: Format.episode-meta(root.ep, Pod.network == NetworkState.offline);
 
     raised: root.open;
     leaf: root.open;

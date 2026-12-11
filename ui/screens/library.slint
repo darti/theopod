@@ -3,13 +3,17 @@
 //
 // Focus: a show row (default the first visible one; scrolling moves it to
 // the first fully visible row) or the mini-player button (-1).
+//
+// Without a card, or without a show, a full screen takes the list's place
+// (t-244): BOOT then acts only on the mini-player.
 
 import { Theme } from "../theme.slint";
-import { TextTitle, TextLabel } from "../text.slint";
+import { TextTitle, TextLabel, TextSmall } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Pod, PlaybackState } from "../pod.slint";
 import { Icon, Row, Badge } from "../components.slint";
 import { Format, Header } from "common.slint";
+import { Notice, Notices, NoticeKind } from "notice.slint";
 import { MiniPlayer } from "mini-player.slint";
 
 // Vertical list of fixed-pitch rows in a Flickable, with the 4 px galet
@@ -73,6 +77,80 @@ export component ShowList inherits Rectangle {
     }
 }
 
+// Full screen in place of the list: an icon in an abysse disc, a title and
+// a paragraph, centred.
+component EmptyState inherits Rectangle {
+    in property <bool> wide;
+    in property <image> icon;
+    in property <color> accent;
+    in property <string> title;
+    in property <string> body;
+
+    property <length> disc: root.wide ? 64px : 80px;
+
+    VerticalLayout {
+        alignment: center;
+        padding-left: Theme.screen-margin * 2;
+        padding-right: Theme.screen-margin * 2;
+        padding-bottom: Theme.s4;
+        spacing: Theme.s3;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: root.disc;
+                height: root.disc;
+                border-radius: self.height / 2;
+                background: Theme.abysse;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: root.icon;
+                    color: root.accent;
+                }
+            }
+        }
+        TextTitle {
+            text: root.title;
+            horizontal-alignment: center;
+        }
+        TextSmall {
+            text: root.body;
+            color: Theme.galet;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component NoCard inherits EmptyState {
+    icon: Icons.sd-card-48;
+    accent: Theme.corail;
+    title: "Pas de carte SD";
+    body: "Remets la carte microSD pour retrouver tes épisodes. Le réveil sonnera quand même, avec le son intégré.";
+}
+
+component NoShow inherits EmptyState {
+    icon: Icons.headphones-48;
+    accent: Theme.lagon;
+    title: "Aucune émission";
+    body: "Les émissions s’ajoutent depuis l’ordinateur. Dès qu’elles arrivent, elles s’affichent ici.";
+}
+
+// The full screen that takes the list's place: no card wins over no show.
+component Empty inherits Rectangle {
+    in property <bool> wide;
+    if !Pod.storage-ready: NoCard {
+        width: 100%;
+        height: 100%;
+        wide: root.wide;
+    }
+    if Pod.storage-ready: NoShow {
+        width: 100%;
+        height: 100%;
+        wide: root.wide;
+    }
+}
+
 export component Library inherits Rectangle {
     in property <bool> wide;
     in-out property <int> cursor: 0;
@@ -81,10 +159,12 @@ export component Library inherits Rectangle {
     callback toggle-playback();
 
     property <bool> playing: Pod.playback != PlaybackState.stopped;
+    property <bool> empty: !Pod.storage-ready || Pod.shows.length == 0;
     // The ring shows what BOOT will do: the mini-player gone (playback
     // stopped) falls back to the first row, a row past a shrunk list to the
     // last one.
-    property <int> shown-cursor: root.cursor == -1 ? (root.playing ? -1 : 0)
+    // A full screen leaves only the mini-player to BOOT.
+    property <int> shown-cursor: root.cursor == -1 || root.empty ? (root.playing ? -1 : 0)
         : min(root.cursor, max(0, Pod.shows.length - 1));
 
     // BOOT short: opens the focused show, or toggles the mini-player.
@@ -92,7 +172,7 @@ export component Library inherits Rectangle {
         root.cursor = root.shown-cursor;
         if (root.cursor == -1) {
             root.toggle-playback();
-        } else if (root.cursor >= 0 && root.cursor < Pod.shows.length) {
+        } else if (!root.empty && root.cursor >= 0 && root.cursor < Pod.shows.length) {
             root.open-show(Pod.shows[root.cursor].id);
         }
     }
@@ -127,7 +207,12 @@ export component Library inherits Rectangle {
             }
         }
 
-        if !root.wide: ShowList {
+        if root.visible && Notices.kind != NoticeKind.none: notice := Notice { }
+
+        if !root.wide && root.empty: Empty {
+            vertical-stretch: 1;
+        }
+        if !root.wide && !root.empty: ShowList {
             vertical-stretch: 1;
             cursor <=> root.cursor;
             ring: root.shown-cursor;
@@ -148,7 +233,11 @@ export component Library inherits Rectangle {
             padding-right: root.playing ? Theme.list-margin : 0px;
             padding-bottom: root.playing ? Theme.list-margin : 0px;
             spacing: Theme.s1;
-            ShowList {
+            if root.empty: Empty {
+                horizontal-stretch: 1;
+                wide: true;
+            }
+            if !root.empty: ShowList {
                 horizontal-stretch: 1;
                 cursor <=> root.cursor;
                 ring: root.shown-cursor;

@@ -1,0 +1,60 @@
+// Banner under a screen's header (t-244, docs/design/README.md "États
+// particuliers"): one at a time, the most urgent first. The low battery
+// (≤ 10 % and not charging, closable), the charging cable just plugged
+// (3 s), offline, connecting. A failed download has no banner: it stays on
+// its row.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Banner } from "../components.slint";
+import { Pod, NetworkState } from "../pod.slint";
+
+export enum NoticeKind { none, battery, charging, offline, connecting }
+
+// Presentation state of the banners, shared by every screen. `MainWindow`
+// clears `battery-closed-at` and runs the charging timers.
+export global Notices {
+    // The battery percent when the low-battery banner was closed, -1 while
+    // it is not closed.
+    in-out property <int> battery-closed-at: -1;
+    // The cable was plugged less than 3 s ago.
+    in-out property <bool> plugged;
+
+    out property <bool> low: !Pod.charging && Pod.battery-percent <= 10;
+    property <bool> battery: root.low && root.battery-closed-at < 0;
+    out property <NoticeKind> kind: root.battery ? NoticeKind.battery
+        : Pod.charging && root.plugged ? NoticeKind.charging
+        : Pod.network == NetworkState.offline ? NoticeKind.offline
+        : Pod.network == NetworkState.connecting ? NoticeKind.connecting
+        : NoticeKind.none;
+    out property <string> text: root.kind == NoticeKind.battery ? Pod.battery-percent + " % · branche-moi bientôt"
+        : root.kind == NoticeKind.charging ? "En charge · " + Pod.battery-percent + " %"
+        : root.kind == NoticeKind.offline ? "Hors ligne · seuls les épisodes téléchargés se lisent"
+        : root.kind == NoticeKind.connecting ? "Connexion au Wi-Fi…"
+        : "";
+}
+
+// The banner with its margins; a screen instantiates it only while it is
+// visible and `Notices.kind` is not `none`.
+export component Notice inherits Rectangle {
+    property <NoticeKind> kind: Notices.kind;
+
+    height: Theme.banner-height + Theme.s2;
+
+    Banner {
+        x: Theme.list-margin;
+        y: 0;
+        width: parent.width - 2 * Theme.list-margin;
+        text: Notices.text;
+        icon: root.kind == NoticeKind.battery ? Icons.alert
+            : root.kind == NoticeKind.charging ? Icons.bolt
+            : root.kind == NoticeKind.offline ? Icons.wifi-off
+            : Icons.wifi-connecting;
+        accent: root.kind == NoticeKind.battery || root.kind == NoticeKind.offline ? Theme.corail
+            : root.kind == NoticeKind.charging ? Theme.lagon
+            : Theme.ecume;
+        ink: root.kind == NoticeKind.charging ? Theme.ecume : self.accent;
+        closable: root.kind == NoticeKind.battery;
+        closed => { Notices.battery-closed-at = Pod.battery-percent; }
+    }
+}

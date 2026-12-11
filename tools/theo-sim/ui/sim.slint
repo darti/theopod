@@ -1,6 +1,9 @@
 import { MainWindow } from "../../../ui/main.slint";
 import { GalleryWindow } from "gallery.slint";
 export { MainWindow, GalleryWindow }
+// The UI tests read the banner's state and the rows' meta line (t-244).
+export { Notices, NoticeKind } from "../../../ui/screens/notice.slint";
+export { Format } from "../../../ui/screens/common.slint";
 export { Pod, Show, Episode, DownloadState, PlaybackState, NetworkState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing } from "../../../ui/pod.slint";
 
 // Host display scale factor for the control window: SLINT_SCALE_FACTOR=1

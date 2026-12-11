@@ -1,0 +1,126 @@
+// Années and Mois (t-286): the selected show's years, or the selected
+// year's months, one 80 px row each with its unplayed badge, like the
+// Library's shows. A level with a single entry never shows: the backend
+// selects it (ui/pod.slint).
+//
+// Focus: a row (default the first; scrolling moves it to the first fully
+// visible row). BOOT opens the focused row, PWR goes back.
+
+import { Theme } from "../theme.slint";
+import { TextTitle } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Period } from "../pod.slint";
+import { Icon, Row, Badge } from "../components.slint";
+import { Header } from "common.slint";
+
+export global PeriodName {
+    // "2024", or "Sans date" for year 0.
+    public pure function year(year: int) -> string {
+        return year == 0 ? "Sans date" : "\{year}";
+    }
+    // "Mars", or "Sans date" for month 0.
+    public pure function month(month: int) -> string {
+        return month >= 1 && month <= 12
+            ? ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet",
+               "Août", "Septembre", "Octobre", "Novembre", "Décembre"][month - 1]
+            : "Sans date";
+    }
+    // "Mars 2024", or "Sans date" for the undated episodes.
+    public pure function full(year: int, month: int) -> string {
+        return year == 0 ? "Sans date" : self.month(month) + " " + year;
+    }
+}
+
+export component Periods inherits Rectangle {
+    in property <string> title;
+    // The years (`months` false) or the months of the selected year.
+    in property <[Period]> rows;
+    in property <bool> months;
+    in-out property <int> cursor: 0;
+    callback back();
+    // The year or month of the opened row.
+    callback open(int);
+
+    property <length> pitch: Theme.show-row-height + Theme.s2;
+    property <length> pad: Theme.s2;
+    // A row past a shrunk list falls back to the last one.
+    property <int> shown-cursor: min(root.cursor, max(0, root.rows.length - 1));
+
+    // A new list: first row, top of the list.
+    public function reset() {
+        root.cursor = 0;
+        list.content-y = 0px;
+    }
+
+    // BOOT short: opens the focused row.
+    public function activate() {
+        root.cursor = root.shown-cursor;
+        if (root.cursor < root.rows.length) {
+            root.open-row(root.rows[root.cursor]);
+        }
+    }
+
+    function open-row(row: Period) {
+        root.open(root.months ? row.month : row.year);
+    }
+
+    VerticalLayout {
+        Header {
+            title: root.title;
+            back => { root.back(); }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            list := Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-height: root.pad + root.rows.length * root.pitch;
+                flicked => {
+                    root.cursor = max(0, min(Math.ceil((-self.content-y - root.pad) / root.pitch), root.rows.length - 1));
+                }
+
+                for period[i] in root.rows: row := Row {
+                    x: Theme.list-margin;
+                    y: root.pad + i * root.pitch;
+                    width: parent.width - 2 * Theme.list-margin;
+                    height: Theme.show-row-height;
+                    focused: root.shown-cursor == i;
+                    clicked => {
+                        root.cursor = i;
+                        root.open-row(period);
+                    }
+                    HorizontalLayout {
+                        padding-left: Theme.s4;
+                        padding-right: Theme.s3;
+                        spacing: Theme.s3;
+                        TextTitle {
+                            text: root.months ? PeriodName.month(period.month) : PeriodName.year(period.year);
+                            color: row.ink;
+                            vertical-alignment: center;
+                        }
+                        if period.unplayed > 0: VerticalLayout {
+                            alignment: center;
+                            Badge { count: period.unplayed; }
+                        }
+                        if period.unplayed == 0: VerticalLayout {
+                            alignment: center;
+                            Icon { source: Icons.check; color: Theme.galet; }
+                        }
+                    }
+                }
+            }
+
+            // Scroll indicator, only when the list overflows.
+            if list.content-height > list.height: Rectangle {
+                x: parent.width - 6px;
+                width: 4px;
+                height: max(24px, parent.height * parent.height / list.content-height);
+                y: (parent.height - self.height) * (-list.content-y) / (list.content-height - list.height);
+                border-radius: 2px;
+                background: Theme.galet;
+            }
+        }
+    }
+}

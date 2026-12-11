@@ -55,7 +55,7 @@ fn listed(cat: &mut Catalogue, show: u64) -> (Vec<u64>, u64) {
     loop {
         let mut page = Vec::new();
         let scan = cat
-            .show_episodes(SubscriptionId(show), before, &mut scratch, |e| {
+            .show_episodes(SubscriptionId(show), None, before, &mut scratch, |e| {
                 page.push(e.id.0);
             })
             .unwrap();
@@ -81,12 +81,7 @@ fn assert_index_matches_scan(cat: &mut Catalogue, shows: &[u64]) {
 /// Rows of the show index and episodes in the catalogue.
 fn sizes(cat: &Catalogue) -> (usize, usize) {
     let tx = cat.db.begin_read().unwrap();
-    let index = tx
-        .open_table(SHOW_EPISODES)
-        .unwrap()
-        .iter()
-        .unwrap()
-        .count();
+    let index = tx.open_table(SHOW_INDEX).unwrap().iter().unwrap().count();
     let episodes = tx.open_table(EPISODES).unwrap().iter().unwrap().count();
     (index, episodes)
 }
@@ -154,7 +149,7 @@ fn schema_4_catalogue_migrates_and_backfills_in_steps() {
     let mut cat = image.reopen();
     let mut scratch = [0; MAX_RECORD_BYTES];
     assert_eq!(
-        cat.show_episodes(SubscriptionId(1), None, &mut scratch, |_| ()),
+        cat.show_episodes(SubscriptionId(1), None, None, &mut scratch, |_| ()),
         Err(Error::InvalidState)
     );
     assert_eq!(cat.unplayed(SubscriptionId(1)), Err(Error::InvalidState));
@@ -205,10 +200,7 @@ fn open_other_schema_or_missing_cursor_is_refused() {
 /// Insert `key` into the show index directly, as a defect would.
 fn plant(cat: &Catalogue, key: ShowKey) {
     let tx = cat.db.begin_write().unwrap();
-    tx.open_table(SHOW_EPISODES)
-        .unwrap()
-        .insert(key, ())
-        .unwrap();
+    tx.open_table(SHOW_INDEX).unwrap().insert(key, 1).unwrap();
     tx.commit().unwrap();
 }
 
@@ -224,7 +216,7 @@ fn show_pages_end_exactly_and_resume_after_an_undated_row() {
             add(&mut cat, 1, n, Some(n as i64));
         }
         let scan = cat
-            .show_episodes(SubscriptionId(1), None, &mut scratch, |_| ())
+            .show_episodes(SubscriptionId(1), None, None, &mut scratch, |_| ())
             .unwrap();
         assert_eq!(scan.resume.is_some(), total > MAX_SCAN_RECORDS as u64);
     }
@@ -237,7 +229,7 @@ fn show_pages_end_exactly_and_resume_after_an_undated_row() {
         add(&mut cat, 1, n, None);
     }
     let scan = cat
-        .show_episodes(SubscriptionId(1), None, &mut scratch, |_| ())
+        .show_episodes(SubscriptionId(1), None, None, &mut scratch, |_| ())
         .unwrap();
     assert!(matches!(scan.resume, Some((None, _))), "{scan:?}");
     assert_index_matches_scan(&mut cat, &[1]);
@@ -265,7 +257,7 @@ fn stale_index_entries_are_skipped_within_a_bounded_page() {
     let (mut ids, mut skipped, mut pages, mut before) = (Vec::new(), 0, 0, None);
     loop {
         let scan = cat
-            .show_episodes(SubscriptionId(1), before, &mut scratch, |e| {
+            .show_episodes(SubscriptionId(1), None, before, &mut scratch, |e| {
                 ids.push(e.id.0);
             })
             .unwrap();
@@ -405,4 +397,91 @@ fn unplayed_counts_once_and_reaches_zero() {
         .unwrap()
         .count();
     assert_eq!(rows, 0);
+}
+
+/// Each index entry's flag against its episode's read state: (entries,
+/// mismatches).
+fn flags(cat: &mut Catalogue) -> (usize, usize) {
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    let mut read = BTreeMap::new();
+    let mut after = None;
+    loop {
+        let page = cat
+            .scan(after, &mut scratch, |e| {
+                read.insert(e.id.0, e.state.read);
+            })
+            .unwrap();
+        after = page.resume_after;
+        if !page.has_more {
+            break;
+        }
+    }
+    let tx = cat.db.begin_read().unwrap();
+    let index = tx.open_table(SHOW_INDEX).unwrap();
+    let (mut entries, mut wrong) = (0, 0);
+    for entry in index.iter().unwrap() {
+        let (key, flag) = entry.unwrap();
+        entries += 1;
+        let unplayed = flag.value() != 0;
+        if read.get(&key.value().3) != Some(&!unplayed) {
+            wrong += 1;
+        }
+    }
+    (entries, wrong)
+}
+
+/// True while schema 5's index is left to drain.
+fn draining(cat: &Catalogue) -> bool {
+    let tx = cat.db.begin_read().unwrap();
+    let counters = tx.open_table(COUNTERS).unwrap();
+    let marker = number(&counters, LEGACY_SHOW_INDEX).unwrap().is_some();
+    assert_eq!(tx.open_table(LEGACY_SHOW_EPISODES).is_ok(), marker);
+    marker
+}
+
+// Regression (t-286): a schema 5 card (show index without read flags)
+// drains its old index in exact steps, across reopens, then rebuilds it
+// with flags that follow marks on both sides of the cursor.
+#[test]
+fn schema_5_catalogue_drains_then_rebuilds_with_read_flags() {
+    let image = Image::new();
+    let mut cat = image.create();
+    // Exactly two drain steps of entries: the third finds none left.
+    let total = 2 * DRAIN as u64;
+    for n in 0..total {
+        add(&mut cat, 1 + n % 3, n, Some(1_700_000_000 + n as i64));
+    }
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    cat.mark_read(EpisodeId(5), &mut scratch).unwrap();
+    cat.drop_read_flags();
+    drop(cat);
+    let mut cat = image.reopen();
+    assert_eq!(
+        cat.show_periods(SubscriptionId(1), None, |_, _, _| ()),
+        Err(Error::InvalidState)
+    );
+    for step in 1..=3 {
+        assert!(draining(&cat), "step {step}");
+        assert!(!cat.index_shows(&mut scratch).unwrap());
+        // The drain resumes after a reboot between its steps.
+        drop(cat);
+        cat = image.reopen();
+    }
+    assert!(!draining(&cat));
+    assert_eq!(sizes(&cat).0, 0, "the rebuild starts empty");
+    assert!(!cat.index_shows(&mut scratch).unwrap());
+    assert!(!cat.index_shows(&mut scratch).unwrap());
+    // Two steps indexed the first ids: mark one behind the cursor and one
+    // ahead of it, then reboot mid-rebuild.
+    cat.mark_read(EpisodeId(3), &mut scratch).unwrap();
+    cat.mark_read(EpisodeId(total - 2), &mut scratch).unwrap();
+    drop(cat);
+    let mut cat = image.reopen();
+    let steps = backfill(&mut cat);
+    // `total / STEP` rebuild steps; the last one reports completion.
+    assert_eq!(steps as usize, total as usize / STEP - 3);
+    assert_eq!(flags(&mut cat), (total as usize, 0));
+    assert_index_matches_scan(&mut cat, &[1, 2, 3]);
+    // Show 3 holds ids 3, 6, …, 510: 170 episodes, two marked.
+    assert_eq!(cat.unplayed(SubscriptionId(3)), Ok(168));
 }

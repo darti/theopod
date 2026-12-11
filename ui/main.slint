@@ -1,6 +1,6 @@
-// Device window (t-243): status bar, then the Library, Episodes or Lecture
-// screen in portrait (368x448) or landscape (448x368), the layout chosen by
-// `width > height`.
+// Device window (t-243): status bar, then the Library, a show (its Années,
+// Mois or Épisodes, t-286) or Lecture screen, in portrait (368x448) or
+// landscape (448x368), the layout chosen by `width > height`.
 //
 // Keys (docs/design/README.md, "Focus et boutons"): the firmware forwards
 // BOOT as Return; short PWR arrives as Escape, from the simulator's PWR
@@ -9,18 +9,22 @@
 // (ADR-0008). Navigation is presentation state, kept here; `Pod` holds the
 // domain state (ADR-0034).
 
-export { Pod, Show, Episode, DownloadState, PlaybackState, NetworkState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing } from "pod.slint";
+export { Pod, Show, Period, Episode, DownloadState, PlaybackState, NetworkState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing } from "pod.slint";
 
 import { Pod, AlarmRing } from "pod.slint";
 import { Theme } from "theme.slint";
 import { Charset } from "text.slint";
 import { StatusBar } from "components.slint";
 import { Transport } from "screens/common.slint";
+import { Lookup } from "screens/lookup.slint";
 import { Library } from "screens/library.slint";
 import { Episodes } from "screens/episodes.slint";
+import { Periods, PeriodName } from "screens/periods.slint";
 import { Player, PlayerControl } from "screens/player.slint";
 
+// `episodes` is an opened show, at the level `Pod` selected (`level`).
 enum Screen { library, episodes, player }
+enum Level { years, months, episodes }
 
 export component MainWindow inherits Window {
     preferred-width: 368px;
@@ -33,6 +37,14 @@ export component MainWindow inherits Window {
     property <Screen> screen: Screen.library;
     // Where Lecture goes back to.
     property <Screen> player-from: Screen.library;
+    // An opened show's level: its years until one is selected (or the
+    // backend catches up with the show), then its months, then a month's
+    // episodes. The backend selects a single year or month itself.
+    property <Level> level: Pod.selected-show != episodes.show-id || Pod.selected-year < 0
+        ? Level.years
+        : Pod.selected-month < 0 ? Level.months : Level.episodes;
+    property <string> show-title: Lookup.show-index(episodes.show-id) >= 0
+        ? Pod.shows[Lookup.show-index(episodes.show-id)].title : "";
     // PWR on the Library blanks the screen; playback goes on. The panel
     // itself stays powered: the contract has no screen-off callback.
     // MVP: t-262
@@ -51,11 +63,34 @@ export component MainWindow inherits Window {
         root.screen = Screen.player;
     }
 
+    // Back one level, skipping a level of a single entry.
+    function back-from-episodes() {
+        if (Pod.months.length > 1) {
+            Pod.select-month(-1);
+        } else {
+            root.back-from-months();
+        }
+    }
+
+    function back-from-months() {
+        if (Pod.years.length > 1) {
+            Pod.select-year(-1);
+        } else {
+            root.screen = Screen.library;
+        }
+    }
+
     function boot() {
         if (root.screen == Screen.library) {
             library.activate();
         } else if (root.screen == Screen.episodes) {
-            episodes.activate();
+            if (root.level == Level.years) {
+                years.activate();
+            } else if (root.level == Level.months) {
+                months.activate();
+            } else {
+                episodes.activate();
+            }
         } else {
             player.activate();
         }
@@ -66,8 +101,12 @@ export component MainWindow inherits Window {
             // Never over a ringing alarm: its controls must show.
             root.screen-off = Pod.alarm-ring != AlarmRing.ringing;
         } else if (root.screen == Screen.episodes) {
-            if (!episodes.collapse()) {
+            if (root.level == Level.years) {
                 root.screen = Screen.library;
+            } else if (root.level == Level.months) {
+                root.back-from-months();
+            } else if (!episodes.collapse()) {
+                root.back-from-episodes();
             }
         } else {
             root.screen = root.player-from;
@@ -150,16 +189,56 @@ export component MainWindow inherits Window {
                 wide: root.wide;
                 open-show(id) => {
                     Pod.select-show(id);
-                    if (episodes.show-id != id) {
-                        episodes.show-id = id;
-                        episodes.reset();
-                    } else {
-                        episodes.open = -1;
-                    }
+                    episodes.show-id = id;
+                    years.reset();
+                    months.reset();
+                    episodes.reset();
                     root.screen = Screen.episodes;
                 }
                 open-player => { root.open-player(Screen.library); }
                 toggle-playback => { Transport.toggle(); }
+            }
+            years := Periods {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.episodes && root.level == Level.years;
+                title: root.show-title;
+                rows: Pod.years;
+                back => { root.screen = Screen.library; }
+                open(year) => {
+                    Pod.select-year(year);
+                    months.reset();
+                    episodes.reset();
+                }
+            }
+            months := Periods {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.episodes && root.level == Level.months;
+                title: PeriodName.year(Pod.selected-year);
+                rows: Pod.months;
+                months: true;
+                back => { root.back-from-months(); }
+                open(month) => {
+                    Pod.select-month(month);
+                    episodes.reset();
+                }
             }
             episodes := Episodes {
                 // Explicit bounds: a screen's layout constraints must not reach
@@ -172,9 +251,10 @@ export component MainWindow inherits Window {
                 max-height: 100000px;
                 preferred-height: 0px;
                 vertical-stretch: 1;
-                visible: root.screen == Screen.episodes;
+                visible: root.screen == Screen.episodes && root.level == Level.episodes;
                 wide: root.wide;
-                back => { root.screen = Screen.library; }
+                period: PeriodName.full(Pod.selected-year, Pod.selected-month);
+                back => { root.back-from-episodes(); }
                 playing(id) => { root.open-player(Screen.episodes); }
             }
             player := Player {

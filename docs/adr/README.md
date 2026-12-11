@@ -42,4 +42,5 @@
 | [0038](0038-name-the-fault-that-takes-podcasts-offline.md) | Name the fault that takes podcasts offline | Accepted; board check pending |
 | [0039](0039-navigate-the-ui-with-boot-and-pwr.md) | Navigate the UI with BOOT and PWR | Accepted; amends ADR-0008 |
 | [0040](0040-mirror-the-catalogue-for-the-ui.md) | Mirror the catalogue for the UI | Accepted; board check pending |
-| [0041](0041-index-each-shows-episodes.md) | Index each show's episodes | Accepted; board check pending |
+| [0041](0041-index-each-shows-episodes.md) | Index each show's episodes | Accepted; board check pending; amended by ADR-0042 |
+| [0042](0042-group-a-shows-episodes-by-year-and-month.md) | Group a show's episodes by year and month | Accepted; board check pending (t-301); amends ADR-0039 |

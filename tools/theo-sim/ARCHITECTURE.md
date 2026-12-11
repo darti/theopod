@@ -6,10 +6,10 @@ design-system gallery (ADR-0037).
 
 ## Library vs binary
 
-- `src/lib.rs` is pure and unit-tested: `backend` (fake podcast state and
-  scenarios; `backend_alarm` plays its rings), `alarm` (`theo-alarm` clock
-  and Wake playlist, t-232), `catalogue`, `clock`, `rotation`, `boot` (BOOT
-  state machine), `snapshot` (PNG).
+- `src/lib.rs` is pure and unit-tested: `backend` (fake podcast state;
+  `backend_alarm` rings, `backend_periods` years and months, t-286), `alarm`
+  (`theo-alarm` clock and Wake playlist, t-232), `catalogue`, `clock`,
+  `rotation`, `boot` (BOOT state machine), `snapshot` (PNG).
 - The binary is the Slint glue: `main.rs` (windows, timers, winit events),
   `bind.rs`/`bind_alarm.rs` (backend onto the `Pod` global), `keys.rs`
   (keys to actions), `zoom.rs` (window sizes, pure and tested).

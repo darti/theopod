@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    catalogue::{EpisodeMetadata, MAX_RECORD_BYTES},
+    catalogue::{EpisodeMetadata, MAX_RECORD_BYTES, UNDATED, first_day},
     test_support::Image,
 };
 use std::{format, vec::Vec};
@@ -42,7 +42,7 @@ fn episode_pages_list_one_show_newest_first_once() {
     let mut rows = Vec::new();
     let mut before = None;
     loop {
-        let page = episodes(&mut cat, SubscriptionId(2), before, &mut scratch).unwrap();
+        let page = episodes(&mut cat, SubscriptionId(2), None, before, &mut scratch).unwrap();
         assert_eq!(page.skipped, 0);
         rows.extend(page.rows);
         before = page.resume;
@@ -98,10 +98,168 @@ fn long_titles_are_cut_on_a_char_boundary() {
     let mut cat = image.create();
     add(&mut cat, 1, 1, &"é".repeat(EPISODE_TITLE_BYTES));
     let mut scratch = [0; MAX_RECORD_BYTES];
-    let rows = episodes(&mut cat, SubscriptionId(1), None, &mut scratch)
+    let rows = episodes(&mut cat, SubscriptionId(1), None, None, &mut scratch)
         .unwrap()
         .rows;
     assert_eq!(rows[0].title.len(), EPISODE_TITLE_BYTES);
     assert_eq!(truncated::<3>("aé b").as_str(), "aé");
     assert_eq!(truncated::<2>("aé").as_str(), "a");
+}
+
+/// Add an episode of `show` published on the 10th of `month` of `year`
+/// (`None`: undated); read when `read`.
+fn dated(cat: &mut Catalogue, show: u64, n: u32, date: Option<(i64, i64)>, read: bool) {
+    let guid = format!("g{n}");
+    let url = format!("https://x/{n}.m4a");
+    let published = date.map(|(year, month)| (first_day(year, month) + 9) * 86_400);
+    let metadata = EpisodeMetadata {
+        guid: Some(&guid),
+        title: "t",
+        enclosure: &url,
+        description: None,
+        published,
+        enclosure_bytes: None,
+        duration_seconds: None,
+    };
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    let id = cat
+        .upsert(SubscriptionId(show), metadata, &mut scratch)
+        .unwrap()
+        .id;
+    if read {
+        cat.mark_read(id, &mut scratch).unwrap();
+    }
+}
+
+fn row(year: u16, month: u8, episodes: u32, unplayed: u32) -> PeriodRow {
+    PeriodRow {
+        year,
+        month,
+        episodes,
+        unplayed,
+    }
+}
+
+/// A last page of `rows`.
+fn page(rows: &[PeriodRow]) -> PeriodPage {
+    PeriodPage {
+        rows: heapless::Vec::from_slice(rows).unwrap(),
+        resume: None,
+    }
+}
+
+#[test]
+fn periods_list_years_then_the_asked_years_months() {
+    // Regression (t-286): a show's episodes are drilled down by year, then
+    // month, each with its unplayed count; undated ones come last.
+    let image = Image::new();
+    let mut cat = image.create();
+    dated(&mut cat, 1, 1, Some((2023, 11)), false);
+    dated(&mut cat, 1, 2, Some((2024, 1)), true);
+    dated(&mut cat, 1, 3, Some((2024, 3)), false);
+    dated(&mut cat, 1, 4, Some((2024, 3)), false);
+    dated(&mut cat, 1, 5, None, false);
+    dated(&mut cat, 2, 6, Some((2022, 1)), false);
+    let all = periods(&mut cat, SubscriptionId(1), None, None).unwrap();
+    assert_eq!(
+        all.years.as_slice(),
+        [row(2024, 0, 3, 2), row(2023, 0, 1, 1), row(0, 0, 1, 1)]
+    );
+    assert!(all.months.is_empty());
+    assert_eq!((all.year, all.month, all.selected()), (None, None, None));
+    let year = periods(&mut cat, SubscriptionId(1), Some(2024), None).unwrap();
+    assert_eq!(
+        year.months.as_slice(),
+        [row(2024, 3, 2, 2), row(2024, 1, 1, 0)]
+    );
+    assert_eq!((year.year, year.month), (Some(2024), None));
+    let month = periods(&mut cat, SubscriptionId(1), Some(2024), Some(1)).unwrap();
+    assert_eq!(month.selected(), Some(Month::new(2024, 1)));
+    // A month asked without its year, or not listed, selects nothing.
+    let orphan = periods(&mut cat, SubscriptionId(1), None, Some(1)).unwrap();
+    assert_eq!((orphan.year, orphan.month), (None, None));
+    let gone = periods(&mut cat, SubscriptionId(1), Some(2024), Some(2)).unwrap();
+    assert_eq!((gone.year, gone.month), (Some(2024), None));
+    let gone = periods(&mut cat, SubscriptionId(1), Some(2019), Some(3)).unwrap();
+    assert_eq!((gone.year, gone.month), (None, None));
+    assert!(gone.months.is_empty());
+    let undated = periods(&mut cat, SubscriptionId(1), Some(0), None).unwrap();
+    assert_eq!(undated.selected(), Some(UNDATED));
+}
+
+#[test]
+fn periods_select_a_single_year_and_month() {
+    // Regression (t-286): a level with one entry selects it, so the UI
+    // skips it.
+    let image = Image::new();
+    let mut cat = image.create();
+    dated(&mut cat, 1, 1, Some((2024, 5)), false);
+    dated(&mut cat, 1, 2, Some((2024, 5)), false);
+    let single = periods(&mut cat, SubscriptionId(1), None, None).unwrap();
+    assert_eq!(single.years.as_slice(), [row(2024, 0, 2, 2)]);
+    assert_eq!(single.months.as_slice(), [row(2024, 5, 2, 2)]);
+    assert_eq!(single.selected(), Some(Month::new(2024, 5)));
+    dated(&mut cat, 1, 3, Some((2024, 7)), false);
+    let two = periods(&mut cat, SubscriptionId(1), None, None).unwrap();
+    assert_eq!((two.year, two.month), (Some(2024), None));
+    assert_eq!(two.months.len(), 2);
+    let empty = periods(&mut cat, SubscriptionId(9), None, None).unwrap();
+    assert!(empty.years.is_empty() && empty.complete);
+    assert_eq!(empty.selected(), None);
+}
+
+#[test]
+fn periods_merge_pages_cut_inside_a_year_and_a_month() {
+    // Regression (t-286): a period cut between two pages is counted once.
+    let mut all = Periods::default();
+    all.add(&page(&[row(2024, 3, 2, 1), row(2023, 12, 4, 0)]));
+    all.add(&page(&[
+        row(2023, 12, 1, 1),
+        row(2023, 2, 1, 0),
+        row(0, 0, 1, 1),
+    ]));
+    all.resolve(None, true);
+    assert_eq!(
+        all.years.as_slice(),
+        [row(2024, 0, 2, 1), row(2023, 0, 6, 1), row(0, 0, 1, 1)]
+    );
+    assert!(all.months.is_empty());
+    let mut year = Periods::asking(Some(2023));
+    year.add(&page(&[row(2024, 3, 2, 1), row(2023, 12, 4, 0)]));
+    year.add(&page(&[row(2023, 12, 1, 1), row(2023, 2, 1, 0)]));
+    year.resolve(Some(12), true);
+    assert_eq!(
+        year.months.as_slice(),
+        [row(2023, 12, 5, 1), row(2023, 2, 1, 0)]
+    );
+    assert_eq!(year.selected(), Some(Month::new(2023, 12)));
+}
+
+#[test]
+fn periods_keep_the_undated_row_past_max_years() {
+    // Regression (t-286): past `MAX_YEARS` dated years the undated row was
+    // dropped, leaving undated episodes out of reach.
+    let mut all = Periods::default();
+    for year in 0..40 {
+        all.add(&page(&[row(2050 - year, 1, 1, 0)]));
+    }
+    all.add(&page(&[row(0, 0, 3, 2)]));
+    all.resolve(None, true);
+    assert_eq!(all.years.len(), MAX_YEARS);
+    assert_eq!(all.years[MAX_YEARS - 2].year, 2050 - (MAX_YEARS as u16 - 2));
+    assert_eq!(all.years.last(), Some(&row(0, 0, 3, 2)));
+}
+
+#[test]
+fn periods_incomplete_select_no_single_entry() {
+    // Regression (t-286): a listing cut at its page cap may miss older
+    // years, so its only listed year is not selected for the UI.
+    let mut all = Periods::default();
+    all.add(&page(&[row(2024, 5, 2, 2)]));
+    all.resolve(None, false);
+    assert_eq!((all.year, all.month, all.complete), (None, None, false));
+    let mut asked = Periods::asking(Some(2024));
+    asked.add(&page(&[row(2024, 5, 2, 2)]));
+    asked.resolve(Some(5), false);
+    assert_eq!(asked.selected(), Some(Month::new(2024, 5)));
 }

@@ -10,6 +10,8 @@ use theo_alarm::LocalTime;
 use crate::alarm::{self, Alarm};
 use crate::catalogue;
 
+pub use periods::{PeriodCount, Published, UNDATED};
+
 /// Seconds Wi-Fi needs to go from `Connecting` to `Online`.
 const CONNECT_SECONDS: u32 = 3;
 /// Download progress gained per simulated second, in percent.
@@ -132,6 +134,8 @@ pub struct Episode {
     pub played: bool,
     /// Download state.
     pub download: Download,
+    /// Publication month (UTC); [`UNDATED`] without a date.
+    pub published: Published,
 }
 
 /// The simulated device state machine.
@@ -141,6 +145,9 @@ pub struct Backend {
     shows: Vec<Show>,
     episodes: Vec<Episode>,
     selected: Option<u32>,
+    /// The year and month asked for the selected show (t-286).
+    year: Option<u16>,
+    month: Option<u8>,
     current: Option<u32>,
     playback: Playback,
     volume: u8,
@@ -169,6 +176,8 @@ impl Backend {
             shows,
             episodes,
             selected: None,
+            year: None,
+            month: None,
             current: None,
             playback: Playback::Stopped,
             volume: 61,
@@ -304,10 +313,12 @@ impl Backend {
         self.playback = Playback::Stopped;
     }
 
-    /// Selects a show; unknown ids are ignored.
+    /// Selects a show and clears its year and month; unknown ids are
+    /// ignored.
     pub fn select_show(&mut self, id: u32) {
         if self.shows.iter().any(|s| s.id == id) {
             self.selected = Some(id);
+            self.select_year(None);
         }
     }
 
@@ -446,15 +457,6 @@ impl Backend {
         self.selected
     }
 
-    /// Returns the selected show's episodes in catalogue order.
-    #[must_use]
-    pub fn episodes_of_selected(&self) -> Vec<&Episode> {
-        let Some(show) = self.selected else {
-            return Vec::new();
-        };
-        self.episodes.iter().filter(|e| e.show_id == show).collect()
-    }
-
     /// Looks an episode up by id.
     #[must_use]
     pub fn episode(&self, id: u32) -> Option<&Episode> {
@@ -500,6 +502,8 @@ impl Backend {
 
 #[path = "backend_alarm.rs"]
 mod backend_alarm;
+#[path = "backend_periods.rs"]
+mod periods;
 
 #[cfg(test)]
 #[path = "backend_tests.rs"]

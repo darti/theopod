@@ -1,6 +1,7 @@
 # ADR-0041: Index each show's episodes
 
-- Status: Accepted; amends ADR-0040, ADR-0032 (migration)
+- Status: Accepted; amends ADR-0040, ADR-0032 (migration); index replaced by
+  ADR-0042's (schema 6)
 - Date: 2026-12-10
 - Related: t-289, ADR-0040 (catalogue mirror), ADR-0032 (schema 4 tables),
   ADR-0022 (bounded requests), ADR-0010 (offline after a failed request)

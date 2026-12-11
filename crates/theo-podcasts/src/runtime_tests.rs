@@ -66,6 +66,7 @@ fn owner_imports_downloads_and_marks_read_through_bounded_commands() {
             .handle(
                 Command::ShowEpisodes {
                     show: id,
+                    period: None,
                     before: None,
                 },
                 &mut scratch,
@@ -948,8 +949,16 @@ fn command_name_each_variant_returns_its_variant_name() {
         (Command::IndexShows, "IndexShows"),
         (Command::Shows(None), "Shows"),
         (
+            Command::Periods {
+                show: SubscriptionId(1),
+                before: None,
+            },
+            "Periods",
+        ),
+        (
             Command::ShowEpisodes {
                 show: SubscriptionId(1),
+                period: None,
                 before: None,
             },
             "ShowEpisodes",
@@ -1050,6 +1059,7 @@ fn reply_name_each_variant_returns_its_variant_name() {
         (Reply::NothingToPlay, "NothingToPlay"),
         (Reply::Audio(crate::test_support::audio_chunk(b"")), "Audio"),
         (Reply::Shows(Default::default()), "Shows"),
+        (Reply::Periods(Default::default()), "Periods"),
         (Reply::ShowEpisodes(Default::default()), "ShowEpisodes"),
     ];
     for (reply, name) in replies {

@@ -11,6 +11,11 @@ const EPISODES: u64 = 5_000;
 
 /// Upsert episode `i` (about 900-byte description) into feed `1 + i % 50`.
 fn add(cat: &mut Catalogue, i: u64) {
+    add_dated(cat, i, FEEDS, 1_700_000_000);
+}
+
+/// Upsert episode `i` into feed `1 + i % feeds`, published at `published`.
+fn add_dated(cat: &mut Catalogue, i: u64, feeds: u64, published: i64) {
     let mut scratch = [0; MAX_RECORD_BYTES];
     let guid = std::format!("guid-{i}");
     let url = std::format!("https://media.radiofrance-podcast.net/{i}.mp3");
@@ -19,12 +24,23 @@ fn add(cat: &mut Catalogue, i: u64) {
         title: "A title of moderate length for a podcast episode",
         enclosure: &url,
         description: Some(&"d".repeat(900)),
-        published: Some(1_700_000_000),
+        published: Some(published),
         enclosure_bytes: Some(30_000_000),
         duration_seconds: Some(3_000),
     };
-    cat.upsert(SubscriptionId(1 + i % FEEDS), metadata, &mut scratch)
+    cat.upsert(SubscriptionId(1 + i % feeds), metadata, &mut scratch)
         .unwrap();
+}
+
+/// The scale target over `feeds` shows, episode `i` published a day before
+/// episode `i - 1` (with 50 shows, each spans 14 years; t-286).
+pub(crate) fn fill_dated(feeds: u64) -> Image {
+    let image = Image::new();
+    let mut cat = image.create();
+    for i in 0..EPISODES {
+        add_dated(&mut cat, i, feeds, 1_700_000_000 - 86_400 * i as i64);
+    }
+    image
 }
 
 pub(crate) fn fill() -> Image {

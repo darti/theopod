@@ -3,25 +3,28 @@
 //!
 //! The UI lists the selected show's newest episodes and every show's
 //! unplayed count. Scanning the whole catalogue for that took minutes on the
-//! card, so `SHOW_EPISODES` and `SHOW_UNPLAYED` keep both, written in the
-//! transaction of every episode write. A schema 4 catalogue gains them empty
-//! on open, and [`Catalogue::index_shows`] fills them in bounded steps:
+//! card, so `SHOW_INDEX` and `SHOW_UNPLAYED` keep both, written in the
+//! transaction of every episode write. A schema 4 or 5 catalogue gains them
+//! empty on open, and [`Catalogue::index_shows`] fills them in bounded steps:
 //! episodes at or past the `SHOW_INDEXED` cursor are left to that backfill,
-//! so each episode is counted exactly once.
+//! so each episode is counted exactly once. Each index entry carries its
+//! episode's read flag, so a show's months and their unplayed counts are
+//! counted from its keys (ADR-0042).
+use super::periods::{self, Month};
 use super::{
     Catalogue, Episode, EpisodeId, EpisodeState, Error, MAX_RECORD_BYTES, MAX_SCAN_BYTES,
     MAX_SCAN_RECORDS, SubscriptionId, db_error, decode, number,
 };
 use crate::subscriptions::{Subscription, subscription_after};
 use crate::tables::{
-    COUNTERS, EPISODES, SCHEMA, SCHEMA_KEY, SHOW_EPISODES, SHOW_INDEXED, SHOW_UNPLAYED,
-    SUBSCRIPTIONS, SYNC,
+    COUNTERS, EPISODES, LEGACY_SHOW_EPISODES, LEGACY_SHOW_INDEX, SCHEMA, SCHEMA_KEY,
+    SCHEMA_WITHOUT_READ_FLAGS, SHOW_INDEX, SHOW_INDEXED, SHOW_UNPLAYED, SUBSCRIPTIONS, SYNC,
 };
 use core::ops::Bound;
 use redb::{ReadableDatabase, ReadableTable, Table, WriteTransaction};
 
-/// A `SHOW_EPISODES` key: show, dated (1) or not (0), date, id.
-type ShowKey = (u64, u8, i64, u64);
+/// A `SHOW_INDEX` key: show, dated (1) or not (0), date, id.
+pub(super) type ShowKey = (u64, u8, i64, u64);
 
 /// `SHOW_INDEXED` once every episode is in the index.
 pub(super) const INDEXED: u64 = u64::MAX;
@@ -30,6 +33,10 @@ pub(super) const INDEXED: u64 = u64::MAX;
 /// [`MAX_SCAN_BYTES`] cap it is bounded like a scan page plus one commit
 /// (`show_scale_tests`).
 pub(super) const STEP: usize = 32;
+
+/// Schema 5 index entries removed per drain step, each step one commit: a
+/// few leaves at the start of the table (ADR-0042).
+const DRAIN: usize = 256;
 
 /// Most index entries one show page examines, listed or skipped: a run of
 /// stale entries cannot stretch a request past its budget.
@@ -52,7 +59,11 @@ pub struct ShowScan {
     pub skipped: u32,
 }
 
-fn show_key(subscription: SubscriptionId, id: EpisodeId, published: Option<i64>) -> ShowKey {
+pub(super) fn show_key(
+    subscription: SubscriptionId,
+    id: EpisodeId,
+    published: Option<i64>,
+) -> ShowKey {
     (
         subscription.0,
         u8::from(published.is_some()),
@@ -61,7 +72,7 @@ fn show_key(subscription: SubscriptionId, id: EpisodeId, published: Option<i64>)
     )
 }
 
-fn cursor((_, dated, date, id): ShowKey) -> ShowCursor {
+pub(super) fn cursor((_, dated, date, id): ShowKey) -> ShowCursor {
     ((dated != 0).then_some(date), EpisodeId(id))
 }
 
@@ -89,15 +100,19 @@ pub(super) fn reindex(
     if id.0 >= indexed {
         return Ok(());
     }
-    let old_key = old.map(|(_, published)| show_key(subscription, id, published));
-    let new_key = new.map(|(_, published)| show_key(subscription, id, published));
-    if old_key != new_key {
-        let mut table = tx.open_table(SHOW_EPISODES).map_err(db_error)?;
-        if let Some(key) = old_key {
+    let entry = |episode: Option<Indexed>| {
+        episode.map(|(state, published)| {
+            (show_key(subscription, id, published), u8::from(!state.read))
+        })
+    };
+    let (old_entry, new_entry) = (entry(old), entry(new));
+    if old_entry != new_entry {
+        let mut table = tx.open_table(SHOW_INDEX).map_err(db_error)?;
+        if let Some((key, _)) = old_entry.filter(|(key, _)| Some(*key) != new_entry.map(|e| e.0)) {
             table.remove(key).map_err(db_error)?;
         }
-        if let Some(key) = new_key {
-            table.insert(key, ()).map_err(db_error)?;
+        if let Some((key, unplayed)) = new_entry {
+            table.insert(key, unplayed).map_err(db_error)?;
         }
     }
     let unplayed = |episode: Option<Indexed>| episode.is_some_and(|(state, _)| !state.read);
@@ -139,25 +154,53 @@ fn adjust(
     Ok(())
 }
 
-/// Add the show index to a schema 4 catalogue, empty, for the backfill to
-/// fill (ADR-0041).
-pub(super) fn migrate(catalogue: &Catalogue) -> Result<(), Error> {
+/// Give a schema 4 or 5 (`schema`) catalogue an empty show index for the
+/// backfill to fill (ADR-0041, ADR-0042). Schema 5's index has no read flags:
+/// deleting it here would walk all of it in one commit, so it is left for
+/// the backfill to drain first.
+pub(super) fn migrate(catalogue: &Catalogue, schema: u64) -> Result<(), Error> {
     let mut tx = catalogue.db.begin_write().map_err(db_error)?;
     tx.set_quick_repair(true);
-    tx.open_table(SHOW_EPISODES).map_err(db_error)?;
+    // One row per show: small whatever the catalogue holds.
+    tx.delete_table(SHOW_UNPLAYED).map_err(db_error)?;
+    tx.open_table(SHOW_INDEX).map_err(db_error)?;
     tx.open_table(SHOW_UNPLAYED).map_err(db_error)?;
     {
         let mut counters = tx.open_table(COUNTERS).map_err(db_error)?;
         counters.insert(SHOW_INDEXED, 0).map_err(db_error)?;
+        if schema == SCHEMA_WITHOUT_READ_FLAGS {
+            counters.insert(LEGACY_SHOW_INDEX, 1).map_err(db_error)?;
+        }
         counters.insert(SCHEMA_KEY, SCHEMA).map_err(db_error)?;
     }
     tx.commit().map_err(db_error)
 }
 
+/// Remove up to [`DRAIN`] entries of schema 5's index; delete it, and its
+/// marker, once empty.
+fn drain(tx: &WriteTransaction) -> Result<(), Error> {
+    let mut removed = 0;
+    {
+        let mut legacy = tx.open_table(LEGACY_SHOW_EPISODES).map_err(db_error)?;
+        while removed < DRAIN && legacy.pop_first().map_err(db_error)?.is_some() {
+            removed += 1;
+        }
+    }
+    if removed < DRAIN {
+        tx.delete_table(LEGACY_SHOW_EPISODES).map_err(db_error)?;
+        tx.open_table(COUNTERS)
+            .map_err(db_error)?
+            .remove(LEGACY_SHOW_INDEX)
+            .map_err(db_error)?;
+    }
+    Ok(())
+}
+
 impl Catalogue {
     /// One bounded step of the show index backfill: at most [`STEP`]
-    /// episodes and [`MAX_SCAN_BYTES`], one commit. True once every episode
-    /// is indexed; that call reads nothing. Refused inside a batch, which
+    /// episodes and [`MAX_SCAN_BYTES`], or [`DRAIN`] schema 5 entries while
+    /// any are left; one commit. True once every episode is indexed; that
+    /// call reads nothing. Refused inside a batch, which
     /// could still drop the step after it reported completion.
     pub fn index_shows(&mut self, scratch: &mut [u8]) -> Result<bool, Error> {
         if self.shows_indexed {
@@ -174,9 +217,17 @@ impl Catalogue {
 
     fn index_step(&mut self, scratch: &mut [u8]) -> Result<bool, Error> {
         let tx = self.write()?;
-        let from = number(&tx.open_table(COUNTERS).map_err(db_error)?, SHOW_INDEXED)?
-            .ok_or(Error::Corrupt)?;
-        let mut keys = heapless::Vec::<ShowKey, STEP>::new();
+        let (from, legacy) = {
+            let counters = tx.open_table(COUNTERS).map_err(db_error)?;
+            let from = number(&counters, SHOW_INDEXED)?.ok_or(Error::Corrupt)?;
+            (from, number(&counters, LEGACY_SHOW_INDEX)?.is_some())
+        };
+        if legacy {
+            drain(tx)?;
+            self.done()?;
+            return Ok(false);
+        }
+        let mut entries = heapless::Vec::<(ShowKey, u8), STEP>::new();
         // Unplayed episodes found per show: one count update each.
         let mut unplayed = heapless::Vec::<(u64, u64), STEP>::new();
         let (mut examined, mut bytes, mut last, mut more) = (0, 0, None, false);
@@ -204,7 +255,10 @@ impl Catalogue {
                     continue;
                 };
                 // Cannot fail: at most `STEP` entries are examined.
-                let _ = keys.push(show_key(subscription, EpisodeId(id), metadata.published));
+                let _ = entries.push((
+                    show_key(subscription, EpisodeId(id), metadata.published),
+                    u8::from(!state.read),
+                ));
                 if !state.read {
                     match unplayed
                         .iter_mut()
@@ -228,9 +282,9 @@ impl Catalogue {
             .insert(SHOW_INDEXED, next)
             .map_err(db_error)?;
         {
-            let mut index = tx.open_table(SHOW_EPISODES).map_err(db_error)?;
-            for key in keys {
-                index.insert(key, ()).map_err(db_error)?;
+            let mut index = tx.open_table(SHOW_INDEX).map_err(db_error)?;
+            for (key, unplayed) in entries {
+                index.insert(key, unplayed).map_err(db_error)?;
             }
         }
         {
@@ -302,12 +356,14 @@ impl Catalogue {
 
     /// The episodes of `subscription` older than `before` (from the newest
     /// when `None`), newest first: publication date, then import order;
-    /// undated ones last. One bounded page, like [`Self::scan`], that
-    /// examines at most [`MAX_VISITED`] index entries. `InvalidState` until
-    /// the show index is complete.
+    /// undated ones last; only those of `period` when given (ADR-0042). One
+    /// bounded page, like [`Self::scan`], that examines at most
+    /// [`MAX_VISITED`] index entries. `InvalidState` until the show index is
+    /// complete; an invalid period lists nothing.
     pub fn show_episodes(
         &mut self,
         subscription: SubscriptionId,
+        period: Option<Month>,
         before: Option<ShowCursor>,
         scratch: &mut [u8],
         emit: impl for<'record> FnMut(Episode<'record>),
@@ -317,24 +373,39 @@ impl Catalogue {
         }
         self.check(scratch)?;
         self.begin()?;
-        let result = self.show_episodes_inner(subscription, before, scratch, emit);
+        let result = self.show_episodes_inner(subscription, period, before, scratch, emit);
         self.finish(result)
     }
 
     fn show_episodes_inner(
         &self,
         subscription: SubscriptionId,
+        period: Option<Month>,
         before: Option<ShowCursor>,
         scratch: &mut [u8],
         mut emit: impl for<'record> FnMut(Episode<'record>),
     ) -> Result<ShowScan, Error> {
+        let (first, last) = match period.map(periods::dates) {
+            None => (
+                (subscription.0, 0, i64::MIN, 0),
+                (subscription.0, u8::MAX, i64::MAX, u64::MAX),
+            ),
+            Some(Some((dated, start, end))) => (
+                (subscription.0, dated, start, 0),
+                (subscription.0, dated, end, u64::MAX),
+            ),
+            Some(None) => return Ok(ShowScan::default()),
+        };
         let tx = self.db.begin_read().map_err(db_error)?;
-        let index = tx.open_table(SHOW_EPISODES).map_err(db_error)?;
+        let index = tx.open_table(SHOW_INDEX).map_err(db_error)?;
         let episodes = tx.open_table(EPISODES).map_err(db_error)?;
-        let lower = Bound::Included((subscription.0, 0, i64::MIN, 0));
-        let upper = match before {
-            Some((published, id)) => Bound::Excluded(show_key(subscription, id, published)),
-            None => Bound::Included((subscription.0, u8::MAX, i64::MAX, u64::MAX)),
+        let lower = Bound::Included(first);
+        let upper = match before.map(|(published, id)| show_key(subscription, id, published)) {
+            // A cursor below the range (another period's): nothing left.
+            Some(below) if below <= first => return Ok(ShowScan::default()),
+            Some(below) if below <= last => Bound::Excluded(below),
+            // None, or a cursor above the range: from the period's newest.
+            _ => Bound::Included(last),
         };
         let mut scan = ShowScan::default();
         let (mut visited, mut records, mut bytes, mut last) = (0, 0, 0, None);
@@ -372,7 +443,7 @@ impl Catalogue {
     /// Turn this back into a schema 4 catalogue: no show index.
     pub(crate) fn drop_show_index(&self) {
         let tx = self.db.begin_write().unwrap();
-        tx.delete_table(SHOW_EPISODES).unwrap();
+        tx.delete_table(SHOW_INDEX).unwrap();
         tx.delete_table(SHOW_UNPLAYED).unwrap();
         {
             let mut counters = tx.open_table(COUNTERS).unwrap();
@@ -381,6 +452,25 @@ impl Catalogue {
                 .insert(SCHEMA_KEY, crate::tables::SCHEMA_WITHOUT_SHOW_INDEX)
                 .unwrap();
         }
+        tx.commit().unwrap();
+    }
+
+    /// Turn this back into a schema 5 catalogue: show index without read
+    /// flags.
+    pub(crate) fn drop_read_flags(&self) {
+        let tx = self.db.begin_write().unwrap();
+        {
+            let index = tx.open_table(SHOW_INDEX).unwrap();
+            let mut legacy = tx.open_table(LEGACY_SHOW_EPISODES).unwrap();
+            for entry in index.iter().unwrap() {
+                legacy.insert(entry.unwrap().0.value(), ()).unwrap();
+            }
+        }
+        tx.delete_table(SHOW_INDEX).unwrap();
+        tx.open_table(COUNTERS)
+            .unwrap()
+            .insert(SCHEMA_KEY, SCHEMA_WITHOUT_READ_FLAGS)
+            .unwrap();
         tx.commit().unwrap();
     }
 }

@@ -507,8 +507,72 @@ fn backend_select_show_lists_only_its_episodes() {
     assert_that!(b.selected_show()).is_none();
     assert_that!(b.episodes_of_selected().is_empty()).is_true();
     b.select_show(2);
+    // Two months: none listed until one is selected.
+    assert_that!(b.episodes_of_selected().is_empty()).is_true();
+    b.select_month(Some(9));
     let ids: Vec<u32> = b.episodes_of_selected().iter().map(|e| e.id).collect();
-    assert_that!(ids).is_equal_to(vec![201, 202, 203, 204]);
+    assert_that!(ids).is_equal_to(vec![203, 204]);
+}
+
+// Regression guard (t-286): a show of a single year and month lists its
+// episodes at once, with both levels selected.
+#[test]
+fn backend_single_month_show_skips_years_and_months() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.select_show(4);
+    assert_that!((b.selected_year(), b.selected_month())).is_equal_to((Some(2026), Some(12)));
+    let ids: Vec<u32> = b.episodes_of_selected().iter().map(|e| e.id).collect();
+    assert_that!(ids).is_equal_to(vec![401, 402, 403, 404]);
+}
+
+fn period(year: u16, month: u8, episodes: u32, unplayed: u32) -> PeriodCount {
+    PeriodCount {
+        year,
+        month,
+        episodes,
+        unplayed,
+    }
+}
+
+// Regression (t-286): a show lists its years, then a year's months, then a
+// month's episodes; a single year or month is selected for the UI.
+#[test]
+fn backend_periods_drill_down_and_select_single_entries() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.mark_played(102);
+    b.select_show(1);
+    assert_that!(b.years()).is_equal_to(vec![
+        period(2026, 0, 3, 2),
+        period(2025, 0, 1, 1),
+        period(0, 0, 1, 1),
+    ]);
+    assert_that!(b.selected_year()).is_none();
+    assert_that!(b.months().is_empty()).is_true();
+    assert_that!(b.episodes_of_selected().is_empty()).is_true();
+    b.select_year(Some(2026));
+    assert_that!(b.months()).is_equal_to(vec![period(2026, 12, 1, 1), period(2026, 11, 2, 1)]);
+    assert_that!(b.selected_month()).is_none();
+    b.select_month(Some(11));
+    let ids: Vec<u32> = b.episodes_of_selected().iter().map(|e| e.id).collect();
+    assert_that!(ids).is_equal_to(vec![102, 103]);
+    // The undated episodes: year 0, month 0, selected as the only month.
+    b.select_year(Some(0));
+    assert_that!(b.selected_month()).is_equal_to(Some(0));
+    let ids: Vec<u32> = b.episodes_of_selected().iter().map(|e| e.id).collect();
+    assert_that!(ids).is_equal_to(vec![105]);
+    // A single year is selected, not its two months.
+    b.select_show(2);
+    assert_that!(b.selected_year()).is_equal_to(Some(2026));
+    assert_that!(b.selected_month()).is_none();
+    // A period not listed selects nothing; another show clears the month.
+    b.select_year(Some(1999));
+    assert_that!(b.selected_year()).is_none();
+    b.select_year(Some(2026));
+    b.select_month(Some(9));
+    b.select_show(3);
+    assert_that!((b.selected_year(), b.selected_month())).is_equal_to((Some(2026), Some(12)));
+    b.select_year(None);
+    assert_that!(b.selected_year()).is_equal_to(Some(2026));
 }
 
 #[test]

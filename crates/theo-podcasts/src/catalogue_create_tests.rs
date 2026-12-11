@@ -93,7 +93,7 @@ fn assert_empty(image: &Image, cat: &mut Catalogue, context: &str) {
         let counters = tx.open_table(crate::tables::COUNTERS).unwrap();
         let schema = number(&counters, crate::tables::SCHEMA_KEY).unwrap();
         assert_eq!(schema, Some(crate::tables::SCHEMA), "{context}");
-        assert_eq!(crate::tables::SCHEMA, 5);
+        assert_eq!(crate::tables::SCHEMA, 6);
     }
     assert!(!image.backend().is_fresh(), "{context}");
 }

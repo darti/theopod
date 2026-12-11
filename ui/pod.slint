@@ -9,6 +9,15 @@
 // only, at most 50 rows, in an order the backend defines (the simulator:
 // catalogue order). Properties change at most 4 times a second.
 //
+// Periods (t-286, ADR-0042): the selected show's episodes are drilled down
+// by year, then month (UTC). `years` lists the selected show's years with
+// episodes, newest first, at most 32; `months` the selected year's months,
+// newest first. Year 0 (month 0) holds the episodes without a date, listed
+// last. `selected-year` / `selected-month` are -1 until chosen; a level with
+// a single entry is selected by the backend, so the UI skips it. Choosing a
+// show clears the year, choosing a year clears the month; -1 clears it.
+// `episodes` lists the selected month only (empty until both are chosen).
+//
 // Units and ranges:
 // - `seek-by` is a signed delta in seconds.
 // - `position-s` and `duration-s` are in seconds; `duration-s` 0 means unknown.
@@ -58,6 +67,9 @@ export enum AlarmRing { idle, ringing, snoozed }
 
 export struct Show { id: int, title: string, unplayed: int }
 
+// A year (`month` 0) or a month of the selected show, with its counts.
+export struct Period { year: int, month: int, episodes: int, unplayed: int }
+
 export struct Episode {
     id: int,
     show-id: int,
@@ -83,6 +95,10 @@ export global Pod {
     in property <bool> storage-ready;
     in property <[Show]> shows;
     in property <int> selected-show: -1;
+    in property <[Period]> years;
+    in property <[Period]> months;
+    in property <int> selected-year: -1;
+    in property <int> selected-month: -1;
     in property <[Episode]> episodes;
     in property <PlaybackState> playback;
     in property <int> now-playing: -1;
@@ -94,6 +110,8 @@ export global Pod {
     in property <int> battery-percent;
     in property <bool> charging;
     callback select-show(int);
+    callback select-year(int);
+    callback select-month(int);
     callback play(int);
     callback pause();
     callback resume();

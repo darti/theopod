@@ -6,13 +6,17 @@ use std::rc::Rc;
 use slint::{Model, ModelRc, VecModel};
 use theo_sim::backend as fake;
 
-use crate::{DownloadState, Episode, NetworkState, PlaybackState, Pod, Show};
+use crate::{DownloadState, Episode, NetworkState, Period, PlaybackState, Pod, Show};
 
 /// A request raised by the UI through a `Pod` callback.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
     /// `select-show(id)`.
     SelectShow(i32),
+    /// `select-year(year)`; -1 clears it.
+    SelectYear(i32),
+    /// `select-month(month)`; -1 clears it.
+    SelectMonth(i32),
     /// `play(id)`.
     Play(i32),
     /// `pause()`.
@@ -37,6 +41,8 @@ pub fn apply(backend: &mut fake::Backend, intent: Intent) {
                 backend.select_show(id);
             }
         }
+        Intent::SelectYear(year) => backend.select_year(u16::try_from(year).ok()),
+        Intent::SelectMonth(month) => backend.select_month(u8::try_from(month).ok()),
         Intent::Play(id) => {
             if let Ok(id) = u32::try_from(id) {
                 backend.play(id);
@@ -68,6 +74,23 @@ pub fn show_row(backend: &fake::Backend, show: &fake::Show) -> Show {
         title: show.title.as_str().into(),
         unplayed: int(u32::try_from(backend.unplayed(show.id)).unwrap_or(u32::MAX)),
     }
+}
+
+/// Builds the row of one year or month.
+#[must_use]
+pub fn period_row(period: &fake::PeriodCount) -> Period {
+    Period {
+        year: i32::from(period.year),
+        month: i32::from(period.month),
+        episodes: int(period.episodes),
+        unplayed: int(period.unplayed),
+    }
+}
+
+/// A period's row id for `sync`: unique within one list. The firmware's
+/// `src/pod.rs` keys rows the same way.
+fn period_key(period: &Period) -> i32 {
+    period.year * 100 + period.month
 }
 
 /// Builds the row of one episode.
@@ -122,9 +145,11 @@ pub fn summary(backend: &fake::Backend, speed: u32) -> String {
     )
 }
 
-/// The two models bound to the `Pod` global, installed once.
+/// The models bound to the `Pod` global, installed once.
 pub struct PodModels {
     shows: Rc<VecModel<Show>>,
+    years: Rc<VecModel<Period>>,
+    months: Rc<VecModel<Period>>,
     episodes: Rc<VecModel<Episode>>,
 }
 
@@ -133,6 +158,8 @@ impl std::fmt::Debug for PodModels {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PodModels")
             .field("shows", &self.shows.row_count())
+            .field("years", &self.years.row_count())
+            .field("months", &self.months.row_count())
             .field("episodes", &self.episodes.row_count())
             .finish()
     }
@@ -144,9 +171,13 @@ impl PodModels {
     pub fn install(pod: &Pod<'_>) -> Self {
         let models = Self {
             shows: Rc::new(VecModel::default()),
+            years: Rc::new(VecModel::default()),
+            months: Rc::new(VecModel::default()),
             episodes: Rc::new(VecModel::default()),
         };
         pod.set_shows(ModelRc::from(models.shows.clone()));
+        pod.set_years(ModelRc::from(models.years.clone()));
+        pod.set_months(ModelRc::from(models.months.clone()));
         pod.set_episodes(ModelRc::from(models.episodes.clone()));
         models
     }
@@ -182,6 +213,8 @@ pub(crate) fn sync<T: Clone + PartialEq + 'static>(
 pub fn push(backend: &fake::Backend, models: &PodModels, pod: &Pod<'_>) {
     pod.set_storage_ready(backend.storage_ready());
     pod.set_selected_show(backend.selected_show().map_or(-1, int));
+    pod.set_selected_year(backend.selected_year().map_or(-1, i32::from));
+    pod.set_selected_month(backend.selected_month().map_or(-1, i32::from));
     pod.set_playback(match backend.playback() {
         fake::Playback::Stopped => PlaybackState::Stopped,
         fake::Playback::Playing => PlaybackState::Playing,
@@ -207,6 +240,10 @@ pub fn push(backend: &fake::Backend, models: &PodModels, pod: &Pod<'_>) {
         .map(|show| show_row(backend, show))
         .collect();
     sync(&models.shows, shows, |row| row.id);
+    let years = backend.years().iter().map(period_row).collect();
+    sync(&models.years, years, period_key);
+    let months = backend.months().iter().map(period_row).collect();
+    sync(&models.months, months, period_key);
     let episodes = backend
         .episodes_of_selected()
         .into_iter()
@@ -232,6 +269,8 @@ fn handler(
 pub fn connect(backend: &Rc<RefCell<fake::Backend>>, pod: &Pod<'_>) {
     let with_id = |intent: fn(i32) -> Intent| handler(backend, intent);
     pod.on_select_show(with_id(Intent::SelectShow));
+    pod.on_select_year(with_id(Intent::SelectYear));
+    pod.on_select_month(with_id(Intent::SelectMonth));
     pod.on_play(with_id(Intent::Play));
     pod.on_seek_by(with_id(Intent::SeekBy));
     pod.on_mark_played(with_id(Intent::MarkPlayed));

@@ -51,6 +51,7 @@ fn index_shows_steps_until_done_and_an_early_listing_is_not_fatal() {
             .handle(
                 Command::ShowEpisodes {
                     show: SubscriptionId(1),
+                    period: None,
                     before: None,
                 },
                 &mut scratch,

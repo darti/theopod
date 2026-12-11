@@ -11,7 +11,9 @@ use slint::{
 };
 use speculoos::prelude::*;
 
-use super::{AlarmRing, DownloadState, Episode, MainWindow, PlaybackState, Pod, Show, WakeEpisode};
+use super::{
+    AlarmRing, DownloadState, Episode, MainWindow, Period, PlaybackState, Pod, Show, WakeEpisode,
+};
 
 const SHOW: i32 = 1;
 
@@ -19,6 +21,58 @@ const SHOW: i32 = 1;
 const PORTRAIT: PhysicalSize = PhysicalSize::new(368, 448);
 /// Landscape, the device turned a quarter.
 const LANDSCAPE: PhysicalSize = PhysicalSize::new(448, 368);
+
+/// Every show's years and months (the same months each year), and the
+/// selection asked, resolved like the backend: a single entry selects it.
+#[derive(Default)]
+struct Periods {
+    years: Vec<i32>,
+    months: Vec<i32>,
+    year: i32,
+    month: i32,
+}
+
+impl Periods {
+    fn resolve(asked: i32, listed: &[i32]) -> i32 {
+        match listed {
+            _ if asked >= 0 => {
+                if listed.contains(&asked) {
+                    asked
+                } else {
+                    -1
+                }
+            }
+            [only] => *only,
+            _ => -1,
+        }
+    }
+
+    /// Pushes the lists and the resolved selection to `pod`.
+    fn push(&self, pod: &Pod<'_>) {
+        let row = |year, month| Period {
+            year,
+            month,
+            episodes: 1,
+            unplayed: 1,
+        };
+        let year = Self::resolve(self.year, &self.years);
+        let month = if year < 0 {
+            -1
+        } else {
+            Self::resolve(self.month, &self.months)
+        };
+        let years = self.years.iter().map(|&y| row(y, 0)).collect::<Vec<_>>();
+        let months = if year < 0 {
+            Vec::new()
+        } else {
+            self.months.iter().map(|&m| row(year, m)).collect()
+        };
+        pod.set_years(ModelRc::from(Rc::new(VecModel::from(years))));
+        pod.set_months(ModelRc::from(Rc::new(VecModel::from(months))));
+        pod.set_selected_year(year);
+        pod.set_selected_month(month);
+    }
+}
 
 /// The UI with one show, its episodes and the Pod calls it made.
 struct Ui {
@@ -72,8 +126,25 @@ impl Ui {
     }
 
     /// Like `new`, with the shows `show_ids` (the first one holds the
-    /// episodes) and the window `size`.
+    /// episodes) and the window `size`; every show has a single month.
     fn with(episodes: Vec<Episode>, wake: &[i32], show_ids: &[i32], size: PhysicalSize) -> Self {
+        Self::dated(episodes, wake, show_ids, size, &[2026], &[12])
+    }
+
+    /// Like `new`, every show's episodes spread over `years` and the same
+    /// `months` each year (t-286).
+    fn periods(episodes: Vec<Episode>, years: &[i32], months: &[i32]) -> Self {
+        Self::dated(episodes, &[], &[SHOW], PORTRAIT, years, months)
+    }
+
+    fn dated(
+        episodes: Vec<Episode>,
+        wake: &[i32],
+        show_ids: &[i32],
+        size: PhysicalSize,
+        years: &[i32],
+        months: &[i32],
+    ) -> Self {
         // The software renderer: `sim.slint` embeds its fonts for it, and the
         // mock renderer cannot read them. `set_platform` holds per thread, and
         // the test harness runs each test on its own thread.
@@ -98,8 +169,45 @@ impl Ui {
         pod.set_wake_playlist(ModelRc::from(wake.clone()));
         let calls = Rc::new(RefCell::new(Vec::new()));
 
+        let periods = Rc::new(RefCell::new(Periods {
+            years: years.to_vec(),
+            months: months.to_vec(),
+            ..Periods::default()
+        }));
         let log = calls.clone();
-        pod.on_select_show(move |id| log.borrow_mut().push(format!("select-show {id}")));
+        let weak = window.as_weak();
+        let p = periods.clone();
+        pod.on_select_show(move |id| {
+            log.borrow_mut().push(format!("select-show {id}"));
+            if let Some(window) = weak.upgrade() {
+                let pod = window.global::<Pod>();
+                pod.set_selected_show(id);
+                let mut p = p.borrow_mut();
+                (p.year, p.month) = (-1, -1);
+                p.push(&pod);
+            }
+        });
+        let log = calls.clone();
+        let weak = window.as_weak();
+        let p = periods.clone();
+        pod.on_select_year(move |year| {
+            log.borrow_mut().push(format!("select-year {year}"));
+            if let Some(window) = weak.upgrade() {
+                let mut p = p.borrow_mut();
+                (p.year, p.month) = (year, -1);
+                p.push(&window.global::<Pod>());
+            }
+        });
+        let log = calls.clone();
+        let weak = window.as_weak();
+        pod.on_select_month(move |month| {
+            log.borrow_mut().push(format!("select-month {month}"));
+            if let Some(window) = weak.upgrade() {
+                let mut p = periods.borrow_mut();
+                p.month = month;
+                p.push(&window.global::<Pod>());
+            }
+        });
         let log = calls.clone();
         let weak = window.as_weak();
         pod.on_play(move |id| {
@@ -501,4 +609,73 @@ fn volume_reach_is_bounded(size: PhysicalSize) {
     ui.tap(44.0, height - VOLUME_BOTTOM - VOLUME_SIZE - 2.0);
 
     assert_that!(ui.calls()).is_empty();
+}
+
+// Regression (t-286): 3,418 episodes in one list were hard to scroll; a
+// show opens on its years, then a year's months, then a month's episodes,
+// and PWR walks back one level at a time.
+#[test]
+fn ui_show_drills_down_by_year_and_month_and_back() {
+    let ui = Ui::periods(
+        vec![episode(101, DownloadState::Downloaded)],
+        &[2026, 2025],
+        &[12, 11],
+    );
+    ui.boot(); // Library: the show's years.
+    ui.boot(); // 2026: its months.
+    ui.boot(); // Décembre: its episodes.
+    ui.boot(); // Expand.
+    ui.pwr(); // Collapse.
+    ui.pwr(); // Back to the months.
+    ui.pwr(); // Back to the years.
+    ui.pwr(); // Back to the Library.
+    ui.boot();
+
+    assert_that!(ui.calls()).is_equal_to(vec![
+        "select-show 1".to_owned(),
+        "select-year 2026".to_owned(),
+        "select-month 12".to_owned(),
+        "select-month -1".to_owned(),
+        "select-year -1".to_owned(),
+        "select-show 1".to_owned(),
+    ]);
+}
+
+// Regression (t-286): a level with a single entry is skipped both ways.
+#[test]
+fn ui_show_of_one_year_skips_the_years_both_ways() {
+    let ui = Ui::periods(
+        vec![episode(101, DownloadState::Downloaded)],
+        &[2026],
+        &[12, 11],
+    );
+    ui.boot(); // Library: the single year is selected, its months show.
+    ui.boot(); // Décembre.
+    ui.pwr(); // Back to the months.
+    ui.pwr(); // Back to the Library: the years are skipped.
+    ui.boot();
+
+    assert_that!(ui.calls()).is_equal_to(vec![
+        "select-show 1".to_owned(),
+        "select-month 12".to_owned(),
+        "select-month -1".to_owned(),
+        "select-show 1".to_owned(),
+    ]);
+}
+
+#[test]
+fn ui_years_open_the_tapped_year() {
+    let ui = Ui::periods(
+        vec![episode(101, DownloadState::Downloaded)],
+        &[2026, 2025],
+        &[12, 11],
+    );
+    ui.boot();
+    // The second row's middle: status bar, header, pad, first row and gap.
+    ui.tap(184.0, 36.0 + 56.0 + 8.0 + 88.0 + 40.0);
+
+    assert_that!(ui.calls()).is_equal_to(vec![
+        "select-show 1".to_owned(),
+        "select-year 2025".to_owned(),
+    ]);
 }

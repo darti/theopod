@@ -288,7 +288,7 @@ impl Catalogue {
         tx.open_table(PRUNABLE).map_err(db_error)?;
         tx.open_table(SUBSCRIPTION_EPISODES).map_err(db_error)?;
         tx.open_table(SUBSCRIPTION_SIZES).map_err(db_error)?;
-        tx.open_table(SHOW_EPISODES).map_err(db_error)?;
+        tx.open_table(SHOW_INDEX).map_err(db_error)?;
         tx.open_table(SHOW_UNPLAYED).map_err(db_error)?;
         {
             let mut counters = tx.open_table(COUNTERS).map_err(db_error)?;
@@ -305,15 +305,15 @@ impl Catalogue {
         tx.commit().map_err(db_error)
     }
 
-    /// Schema check. Never formats; the only migration adds the empty show
-    /// index to a schema 4 catalogue (ADR-0041).
+    /// Schema check. Never formats; the only migration gives a schema 4 or 5
+    /// catalogue an empty show index for the backfill (ADR-0041, ADR-0042).
     fn validate(&mut self) -> Result<(), Error> {
         let schema = {
             let tx = self.db.begin_read().map_err(db_error)?;
             number(&tx.open_table(COUNTERS).map_err(db_error)?, SCHEMA_KEY)?
         };
-        if schema == Some(SCHEMA_WITHOUT_SHOW_INDEX) {
-            shows::migrate(self)?;
+        if let Some(old @ (SCHEMA_WITHOUT_SHOW_INDEX | SCHEMA_WITHOUT_READ_FLAGS)) = schema {
+            shows::migrate(self, old)?;
         }
         let tx = self.db.begin_read().map_err(db_error)?;
         let counters = tx.open_table(COUNTERS).map_err(db_error)?;
@@ -962,12 +962,17 @@ fn identity(subscription: SubscriptionId, metadata: EpisodeMetadata<'_>) -> (u64
 #[path = "catalogue_codec.rs"]
 mod codec;
 use codec::{decode, encode};
+#[path = "catalogue_periods.rs"]
+mod periods;
 #[path = "catalogue_prune.rs"]
 mod prune;
 #[path = "catalogue_shows.rs"]
 mod shows;
 #[path = "catalogue_sweep.rs"]
 mod sweep;
+#[cfg(test)]
+pub(crate) use periods::first_day;
+pub use periods::{Month, PERIOD_KEYS, PERIOD_ROWS, UNDATED};
 pub use prune::MAX_EPISODES;
 pub use shows::ShowCursor;
 #[cfg(test)]

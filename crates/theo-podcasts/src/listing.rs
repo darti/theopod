@@ -1,12 +1,15 @@
-//! Compact show and episode rows for the device UI (t-268, t-289).
+//! Compact show, period and episode rows for the device UI (t-268, t-289,
+//! t-286).
 //!
-//! The UI lists shows through [`crate::runtime::Command::Shows`] and a
-//! show's episodes through [`crate::runtime::Command::ShowEpisodes`]: one
-//! bounded page per request, read from the show index (ADR-0041), each
-//! record copied into an owned row so no view into the owner's scratch
+//! The UI lists shows through [`crate::runtime::Command::Shows`], a show's
+//! years and months through [`crate::runtime::Command::Periods`] and one
+//! month's episodes through [`crate::runtime::Command::ShowEpisodes`]: one
+//! bounded page per request, read from the show index (ADR-0041, ADR-0042),
+//! each record copied into an owned row so no view into the owner's scratch
 //! buffer escapes.
 use crate::catalogue::{
-    AudioState, Catalogue, Episode, EpisodeId, Error, MAX_SCAN_RECORDS, ShowCursor, SubscriptionId,
+    AudioState, Catalogue, Episode, EpisodeId, Error, MAX_SCAN_RECORDS, Month, PERIOD_ROWS,
+    ShowCursor, SubscriptionId,
 };
 use crate::sync::SHOW_TITLE_BYTES;
 use alloc::vec::Vec as AllocVec;
@@ -58,15 +61,17 @@ impl EpisodeRow {
 }
 
 /// The page of `show`'s rows older than `before` (from the newest when
-/// `None`), from the show index (ADR-0041).
+/// `None`), only those of `period` when given, from the show index
+/// (ADR-0041, ADR-0042).
 pub fn episodes(
     catalogue: &mut Catalogue,
     show: SubscriptionId,
+    period: Option<Month>,
     before: Option<ShowCursor>,
     scratch: &mut [u8],
 ) -> Result<EpisodePage, Error> {
     let mut rows = Vec::new();
-    let scan = catalogue.show_episodes(show, before, scratch, |episode| {
+    let scan = catalogue.show_episodes(show, period, before, scratch, |episode| {
         // Cannot fail: a page holds at most `MAX_SCAN_RECORDS`.
         let _ = rows.push(EpisodeRow::new(&episode));
     })?;
@@ -114,12 +119,196 @@ pub fn shows(catalogue: &mut Catalogue, after: Option<SubscriptionId>) -> Result
     Ok(ShowPage { rows, has_more })
 }
 
-/// What the UI lists: the shows, and the selected show's episodes.
+/// Most years listed for one show: the newest dated ones, then the undated
+/// one, which always keeps its row.
+pub const MAX_YEARS: usize = 32;
+
+/// A year, or a month of it, with its episode counts. `month` is 0 in a
+/// year row; the undated episodes are year 0, month 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PeriodRow {
+    /// Year, 0 for the undated episodes.
+    pub year: u16,
+    /// Month 1..=12; 0 in a year row and for the undated episodes.
+    pub month: u8,
+    /// Episodes in the period.
+    pub episodes: u32,
+    /// Episodes not marked read.
+    pub unplayed: u32,
+}
+
+/// A show's years, and the months of the selected one (ADR-0042).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Periods {
+    /// Newest first, undated last; at most [`MAX_YEARS`].
+    pub years: Vec<PeriodRow, MAX_YEARS>,
+    /// The months of `year` with episodes, newest first.
+    pub months: Vec<PeriodRow, 12>,
+    /// The year asked for when listed, else the only year; `None` when the
+    /// UI must pick one.
+    pub year: Option<u16>,
+    /// The month of `year` asked for when listed, else its only month.
+    pub month: Option<u8>,
+    /// False when the pages stopped early: the counts may miss older
+    /// periods, and no single entry is selected on the UI's behalf.
+    pub complete: bool,
+    /// The year whose months [`Periods::add`] keeps; the newest when `None`.
+    asked: Option<u16>,
+}
+
+/// One page of a show's periods, newest first (ADR-0042): add each to a
+/// [`Periods`] with [`Periods::add`], then [`Periods::resolve`] it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PeriodPage {
+    /// Months, with the undated episodes as [`crate::catalogue::UNDATED`]
+    /// last; the last row may continue on the next page.
+    pub rows: Vec<PeriodRow, PERIOD_ROWS>,
+    /// Where the next page starts; `None` once listed.
+    pub resume: Option<ShowCursor>,
+}
+
+/// `show`'s periods older than `before` (from the newest when `None`), one
+/// page bounded to a request's budget (ADR-0042).
+pub fn period_page(
+    catalogue: &mut Catalogue,
+    show: SubscriptionId,
+    before: Option<ShowCursor>,
+) -> Result<PeriodPage, Error> {
+    let mut page = PeriodPage::default();
+    page.resume =
+        catalogue.show_periods(show, before, |Month { year, month }, episodes, unplayed| {
+            // Cannot fail: a page emits at most `PERIOD_ROWS` periods.
+            let _ = page.rows.push(PeriodRow {
+                year,
+                month,
+                episodes,
+                unplayed,
+            });
+        })?;
+    Ok(page)
+}
+
+/// `into` plus `row`'s counts, saturating.
+fn count(into: &mut PeriodRow, row: &PeriodRow) {
+    into.episodes = into.episodes.saturating_add(row.episodes);
+    into.unplayed = into.unplayed.saturating_add(row.unplayed);
+}
+
+impl Periods {
+    /// Empty, keeping the months of `year` (of the newest year when `None`).
+    #[must_use]
+    pub fn asking(year: Option<u16>) -> Self {
+        Self {
+            asked: year,
+            ..Self::default()
+        }
+    }
+
+    /// The month whose episodes the UI lists, once resolved.
+    #[must_use]
+    pub fn selected(&self) -> Option<Month> {
+        Some(Month::new(self.year?, self.month?))
+    }
+
+    /// Adds `page`, the next one, to the years and to the months of the
+    /// asked year.
+    pub fn add(&mut self, page: &PeriodPage) {
+        for row in &page.rows {
+            // Past `MAX_YEARS - 1` dated years the oldest are left out; the
+            // undated one, listed last, keeps the last slot.
+            let full = row.year != 0 && self.years.len() + 1 >= MAX_YEARS;
+            match self.years.last_mut() {
+                Some(last) if last.year == row.year => count(last, row),
+                _ if full => {}
+                _ => {
+                    let _ = self.years.push(PeriodRow { month: 0, ..*row });
+                }
+            }
+            let year = self.asked.or(self.years.first().map(|first| first.year));
+            if Some(row.year) != year {
+                continue;
+            }
+            match self.months.last_mut() {
+                // A month cut between two pages.
+                Some(last) if last.month == row.month => count(last, row),
+                // Cannot fail: a year has at most 12 months, or the undated one.
+                _ => {
+                    let _ = self.months.push(*row);
+                }
+            }
+        }
+    }
+
+    /// Once the pages are added (`complete` when all were), selects the
+    /// asked year and `month` when listed. A level with a single entry
+    /// selects it, so the UI can skip it, unless the listing is incomplete;
+    /// an asked period that is not listed selects nothing.
+    pub fn resolve(&mut self, month: Option<u8>, complete: bool) {
+        self.complete = complete;
+        let years = self.years.iter().map(|row| row.year);
+        self.year = pick(self.asked, years, complete);
+        self.month = None;
+        if self.year.is_some() {
+            let months = self.months.iter().map(|row| row.month);
+            self.month = pick(month, months, complete);
+        } else {
+            self.months.clear();
+        }
+    }
+}
+
+/// `show`'s years with their counts, then the months of `year`, every page
+/// at once; the board sends each page as its own request.
+#[cfg(test)]
+pub(crate) fn periods(
+    catalogue: &mut Catalogue,
+    show: SubscriptionId,
+    year: Option<u16>,
+    month: Option<u8>,
+) -> Result<Periods, Error> {
+    let mut all = Periods::asking(year);
+    let mut before = None;
+    loop {
+        let page = period_page(catalogue, show, before)?;
+        all.add(&page);
+        before = page.resume;
+        if before.is_none() {
+            break;
+        }
+    }
+    all.resolve(month, true);
+    Ok(all)
+}
+
+/// `asked` when listed; else the only listed value when `complete`.
+fn pick<T: PartialEq + Copy>(
+    asked: Option<T>,
+    mut listed: impl Iterator<Item = T>,
+    complete: bool,
+) -> Option<T> {
+    let first = listed.next()?;
+    let mut only = Some(first);
+    let mut found = asked == Some(first);
+    for value in listed {
+        only = None;
+        found |= asked == Some(value);
+    }
+    match asked {
+        Some(asked) if found => Some(asked),
+        Some(_) => None,
+        None => only.filter(|_| complete),
+    }
+}
+
+/// What the UI lists: the shows, the selected show's periods and the
+/// selected month's episodes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Library {
     /// In follow order, at most [`MAX_LISTED`].
     pub shows: AllocVec<ShowRow>,
-    /// The selected show's newest [`MAX_LISTED`], newest first.
+    /// The selected show's years and months.
+    pub periods: Periods,
+    /// The selected month's newest [`MAX_LISTED`], newest first.
     pub episodes: AllocVec<EpisodeRow>,
 }
 

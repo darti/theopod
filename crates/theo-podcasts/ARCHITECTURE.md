@@ -18,8 +18,7 @@ the executor.
 - `recovery`, `reclaim`: boot recovery by local identity; space-pressure
   reclamation. `playback`: saved playback positions. `subscriptions`:
   persisted follows, named by the title in their sync checkpoint.
-- `listing`: show and episode pages the UI mirrors (ADR-0040), read from the
-  per-show index (`IndexShows`, `Shows`, `ShowEpisodes`; ADR-0041).
+- `listing`: UI pages of shows, months and episodes (ADR-0040 to 0042).
 - `runtime`: `Runtime<M>` executes one `Command` at a time against the
   catalogue and media store and returns a `Reply`; it is the only entry
   point into the storage side (bounded, one catalogue commit per request).

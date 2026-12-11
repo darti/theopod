@@ -7,16 +7,16 @@
 use alloc::{rc::Rc, vec::Vec};
 use core::cell::RefCell;
 
-use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use theo_podcasts::{
     catalogue::{AudioState, EpisodeId, SubscriptionId},
-    listing::{EpisodeRow, ShowRow},
+    listing::{EpisodeRow, PeriodRow, Periods, ShowRow},
 };
 
 use crate::{
-    DownloadState, Episode, MainWindow, NetworkState, PlaybackState, Pod, Show,
+    DownloadState, Episode, MainWindow, NetworkState, Period, PlaybackState, Pod, Show,
     device::{
-        library::{self, Action},
+        library::{self, Action, Selection, Snapshot},
         network::{self, Link},
         player::{self, Request},
         set_volume, volume,
@@ -36,16 +36,49 @@ struct Paused {
     duration_s: u32,
 }
 
+/// A drill-down as the contract's ids (t-286); -1 none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Selected {
+    show: i32,
+    year: i32,
+    month: i32,
+}
+
+impl Selected {
+    const NONE: Self = Self {
+        show: -1,
+        year: -1,
+        month: -1,
+    };
+
+    /// The catalogue selection; a level without its parent is none.
+    fn selection(self) -> Selection {
+        let show = u64::try_from(self.show).ok().map(SubscriptionId);
+        let year = show.and(u16::try_from(self.year).ok());
+        let month = year.and(u8::try_from(self.month).ok());
+        Selection { show, year, month }
+    }
+}
+
+impl Default for Selected {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
 #[derive(Debug, Default)]
 struct State {
-    /// The show the Episodes screen lists; -1 none.
-    selected: i32,
+    /// What the UI asked to list, with the single year or month a listing
+    /// selected for it.
+    selected: Selected,
+    /// What the UI shows: `selected` as its listing resolved it.
+    shown: Selected,
     paused: Option<Paused>,
     /// The title of the episode last asked to play, by id.
     title: Option<(EpisodeId, SharedString)>,
     /// Snapshot generation and selection the models show; `None` before
     /// the first push.
-    listed: Option<(u32, i32)>,
+    listed: Option<(u32, Selected)>,
     /// What the player reported at the previous tick.
     playing: Option<EpisodeId>,
     /// Ids of the `episodes` model rows, in order.
@@ -59,33 +92,91 @@ pub struct Binding {
     _timer: Timer,
 }
 
+/// The models bound to the `Pod` list properties.
+struct Models {
+    shows: Rc<VecModel<Show>>,
+    years: Rc<VecModel<Period>>,
+    months: Rc<VecModel<Period>>,
+    episodes: Rc<VecModel<Episode>>,
+}
+
 /// Connects the callbacks and starts the pushes.
 pub fn bind(ui: &MainWindow) -> Binding {
     let pod = ui.global::<Pod>();
-    let shows = Rc::new(VecModel::<Show>::default());
-    let episodes = Rc::new(VecModel::<Episode>::default());
-    pod.set_shows(ModelRc::from(shows.clone()));
-    pod.set_episodes(ModelRc::from(episodes.clone()));
-    let state = Rc::new(RefCell::new(State {
-        selected: -1,
-        ..State::default()
-    }));
-    connect(&pod, &state);
-    let timer = Timer::default();
+    let models = Models {
+        shows: Rc::new(VecModel::default()),
+        years: Rc::new(VecModel::default()),
+        months: Rc::new(VecModel::default()),
+        episodes: Rc::new(VecModel::default()),
+    };
+    pod.set_shows(ModelRc::from(models.shows.clone()));
+    pod.set_years(ModelRc::from(models.years.clone()));
+    pod.set_months(ModelRc::from(models.months.clone()));
+    pod.set_episodes(ModelRc::from(models.episodes.clone()));
+    let models = Rc::new(models);
+    let state = Rc::new(RefCell::new(State::default()));
     let window = ui.as_weak();
+    connect(&pod, &state, &window, &models);
+    let timer = Timer::default();
     timer.start(TimerMode::Repeated, TICK, move || {
         if let Some(ui) = window.upgrade() {
-            push(&ui.global::<Pod>(), &state, &shows, &episodes);
+            push(&ui.global::<Pod>(), &state, &models);
         }
     });
     Binding { _timer: timer }
 }
 
-fn connect(pod: &Pod<'_>, state: &Rc<RefCell<State>>) {
-    let s = state.clone();
-    pod.on_select_show(move |id| {
-        s.borrow_mut().selected = id;
-        library::select(u64::try_from(id).ok().map(SubscriptionId));
+/// The selection changes: the lists and `selected-*` follow at once,
+/// keeping what the last listing has of the new selection.
+struct Selector {
+    state: Rc<RefCell<State>>,
+    window: Weak<MainWindow>,
+    models: Rc<Models>,
+}
+
+impl Selector {
+    /// Lists `change(selected)` from now on, shown as asked until listed.
+    fn select(&self, change: impl FnOnce(Selected) -> Selected) {
+        let mut state = self.state.borrow_mut();
+        let selected = change(state.selected);
+        state.selected = selected;
+        state.shown = selected;
+        library::select(selected.selection());
+        if let Some(ui) = self.window.upgrade() {
+            list(&ui.global::<Pod>(), &mut state, &self.models);
+        }
+    }
+}
+
+fn connect(
+    pod: &Pod<'_>,
+    state: &Rc<RefCell<State>>,
+    window: &Weak<MainWindow>,
+    models: &Rc<Models>,
+) {
+    let selector = Rc::new(Selector {
+        state: state.clone(),
+        window: window.clone(),
+        models: models.clone(),
+    });
+    let s = selector.clone();
+    pod.on_select_show(move |show| {
+        s.select(|_| Selected {
+            show,
+            ..Selected::NONE
+        });
+    });
+    let s = selector.clone();
+    pod.on_select_year(move |year| {
+        s.select(|selected| Selected {
+            year,
+            month: -1,
+            ..selected
+        });
+    });
+    let s = selector;
+    pod.on_select_month(move |month| {
+        s.select(|selected| Selected { month, ..selected });
     });
     let s = state.clone();
     pod.on_play(move |id| {
@@ -142,12 +233,7 @@ fn listed_title(id: EpisodeId) -> Option<SharedString> {
     Some(row.title.as_str().into())
 }
 
-fn push(
-    pod: &Pod<'_>,
-    state: &Rc<RefCell<State>>,
-    shows: &VecModel<Show>,
-    episodes: &VecModel<Episode>,
-) {
+fn push(pod: &Pod<'_>, state: &Rc<RefCell<State>>, models: &Models) {
     let mut state = state.borrow_mut();
     let status = player::status();
     if state.playing.is_some() && status.episode.is_none() {
@@ -203,34 +289,15 @@ fn push(
     // MVP: #t-272 no battery source yet: report full and not charging.
     pod.set_battery_percent(100);
     pod.set_charging(false);
-    pod.set_selected_show(state.selected);
 
-    let listed = (library::generation(), state.selected);
-    if state.listed != Some(listed) {
-        state.listed = Some(listed);
-        pod.set_storage_ready(library::storage_ready());
-        // Converted outside any lock: `read` only clones the pointer.
-        if let Some(snapshot) = library::read() {
-            let rows = snapshot.library.shows.iter().map(show_row).collect();
-            sync(shows, rows, |row| row.id);
-            let selected = u64::try_from(state.selected).ok().map(SubscriptionId);
-            // A listing of another show is stale: show nothing until ours.
-            let rows: Vec<Episode> = if snapshot.selected == selected {
-                snapshot.library.episodes.iter().map(episode_row).collect()
-            } else {
-                Vec::new()
-            };
-            state.rows = rows.iter().map(|row| row.id).collect();
-            state.live = None;
-            sync(episodes, rows, |row| row.id);
-        }
-    }
+    list(pod, &mut state, models);
     // MVP: #t-275 only the playing episode has a position in seconds.
     let live = now.and_then(|id| {
         let at = state.rows.iter().position(|row| *row == int(id.0))?;
         Some((at, int(position_s.into())))
     });
     if live != state.live {
+        let episodes = &*models.episodes;
         if let Some((at, _)) = state.live {
             set_position(episodes, at, 0);
         }
@@ -239,6 +306,85 @@ fn push(
         }
         state.live = live;
     }
+}
+
+/// Lists the latest snapshot when it or the selection changed, then sets
+/// the `selected-*` properties.
+fn list(pod: &Pod<'_>, state: &mut State, models: &Models) {
+    let listed = (library::generation(), state.selected);
+    if state.listed != Some(listed) {
+        state.listed = Some(listed);
+        pod.set_storage_ready(library::storage_ready());
+        // Converted outside any lock: `read` only clones the pointer.
+        if let Some(snapshot) = library::read() {
+            fill(state, models, &snapshot);
+        }
+    }
+    pod.set_selected_show(state.shown.show);
+    pod.set_selected_year(state.shown.year);
+    pod.set_selected_month(state.shown.month);
+}
+
+/// Fills the models from `snapshot`. A listing of another selection keeps
+/// only what it shares with this one, so going back shows the parent level
+/// at once.
+fn fill(state: &mut State, models: &Models, snapshot: &Snapshot) {
+    let library = &snapshot.library;
+    let rows = library.shows.iter().map(show_row).collect();
+    sync(&models.shows, rows, |row| row.id);
+    let periods = &library.periods;
+    let asked = state.selected.selection();
+    let listed = snapshot.selected;
+    let same_show = asked.show.is_some() && listed.show == asked.show;
+    let (keep_years, keep_months, keep_episodes) = if listed == asked {
+        resolved(state, periods);
+        (true, true, true)
+    } else {
+        let year = asked.year.is_some() && periods.year == asked.year;
+        let month = asked.month.is_some() && periods.month == asked.month;
+        (same_show, same_show && year, same_show && year && month)
+    };
+    let years = periods.years.iter().map(period_row);
+    let months = periods.months.iter().map(period_row);
+    let rows = library.episodes.iter().map(episode_row);
+    sync(&models.years, kept(keep_years, years), period_key);
+    sync(&models.months, kept(keep_months, months), period_key);
+    let rows: Vec<Episode> = kept(keep_episodes, rows);
+    state.rows = rows.iter().map(|row| row.id).collect();
+    state.live = None;
+    sync(&models.episodes, rows, |row| row.id);
+}
+
+/// Shows the listing of `state.selected` as resolved, and keeps the single
+/// year or month it selected, so a later listing still has it (ADR-0042).
+fn resolved(state: &mut State, periods: &Periods) {
+    state.shown = Selected {
+        year: periods.year.map_or(-1, i32::from),
+        month: periods.month.map_or(-1, i32::from),
+        ..state.selected
+    };
+    let promoted = Selected {
+        year: if state.selected.year < 0 {
+            state.shown.year
+        } else {
+            state.selected.year
+        },
+        month: if state.selected.month < 0 {
+            state.shown.month
+        } else {
+            state.selected.month
+        },
+        ..state.selected
+    };
+    if promoted != state.selected {
+        state.selected = promoted;
+        library::select(promoted.selection());
+    }
+}
+
+/// `rows` collected when `keep`, else none.
+fn kept<T>(keep: bool, rows: impl Iterator<Item = T>) -> Vec<T> {
+    if keep { rows.collect() } else { Vec::new() }
 }
 
 fn set_position(episodes: &VecModel<Episode>, at: usize, position_s: i32) {
@@ -261,6 +407,21 @@ fn show_row(show: &ShowRow) -> Show {
         title: show.title.as_str().into(),
         unplayed: int(show.unplayed.into()),
     }
+}
+
+fn period_row(period: &PeriodRow) -> Period {
+    Period {
+        year: period.year.into(),
+        month: period.month.into(),
+        episodes: int(period.episodes.into()),
+        unplayed: int(period.unplayed.into()),
+    }
+}
+
+/// A period's row id for `sync`: unique within one list. The same key as
+/// the simulator's `bind.rs`, which cannot share this crate's code.
+fn period_key(period: &Period) -> i32 {
+    period.year * 100 + period.month
 }
 
 fn episode_row(episode: &EpisodeRow) -> Episode {

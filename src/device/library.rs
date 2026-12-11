@@ -3,7 +3,7 @@
 //! The UI cannot await storage: its callbacks queue an [`Action`] or set the
 //! selection, and this task rebuilds a [`Library`] snapshot through bounded
 //! storage commands. The UI reads the snapshot when [`generation`] moves.
-use alloc::sync::Arc;
+use alloc::{boxed::Box, sync::Arc};
 use core::{
     cell::RefCell,
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
@@ -17,7 +17,7 @@ use embassy_sync::{
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use theo_podcasts::{
     catalogue::{EpisodeId, SubscriptionId},
-    listing::{Library, MAX_LISTED},
+    listing::{Library, MAX_LISTED, Periods},
     runtime::{Command, Reply},
 };
 
@@ -32,11 +32,23 @@ pub enum Action {
     Refresh,
 }
 
+/// What the UI drilled down to (t-286): a show, then a year and a month
+/// of it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Selection {
+    /// The show to list; none lists only the shows.
+    pub show: Option<SubscriptionId>,
+    /// Year 0 holds the undated episodes; ignored without a show.
+    pub year: Option<u16>,
+    /// 1..=12, 0 in the undated year; ignored without a year.
+    pub month: Option<u8>,
+}
+
 /// The mirrored catalogue.
 #[derive(Debug, Default)]
 pub struct Snapshot {
-    /// The show whose episodes `library` lists.
-    pub selected: Option<SubscriptionId>,
+    /// What `library` was listed for.
+    pub selected: Selection,
     pub library: Library,
 }
 
@@ -50,6 +62,8 @@ static GENERATION: AtomicU32 = AtomicU32::new(0);
 /// The show to list; 0 none (ids start at 1). Last writer wins, never
 /// dropped like a queued action; an id past `u32::MAX` reads as none.
 static SELECTED: AtomicU32 = AtomicU32::new(0);
+/// The year and month to list, packed by [`pack_period`]; 0 none.
+static SELECTED_PERIOD: AtomicU32 = AtomicU32::new(0);
 /// False once listing failed twice in a row; true again on success.
 static STORAGE_READY: AtomicBool = AtomicBool::new(true);
 /// True once the show index is complete; it stays so until reboot, so later
@@ -69,26 +83,48 @@ const GAP: Duration = Duration::from_millis(5);
 /// Most episode pages one listing reads; stale index entries can leave a
 /// page short or empty (ADR-0041).
 const MAX_EPISODE_PAGES: u32 = 16;
+/// Most period pages one listing reads: 5,000 episodes in one show take 3
+/// (ADR-0042).
+const MAX_PERIOD_PAGES: u32 = 8;
 
 /// Queues `action`; false when the queue is full (the UI drops it).
 pub fn send(action: Action) -> bool {
     ACTIONS.try_send(action).is_ok()
 }
 
-/// Lists `show`'s episodes from now on; the next poll picks it up even when
-/// the wake-up is dropped.
-pub fn select(show: Option<SubscriptionId>) {
-    SELECTED.store(encode(show), Ordering::Release);
+/// Lists `selection` from now on; the next poll picks it up even when the
+/// wake-up is dropped.
+pub fn select(selection: Selection) {
+    // Period first: a listing between the stores pairs the old show with
+    // the new period, which the UI discards as not its selection.
+    SELECTED_PERIOD.store(
+        pack_period(selection.year, selection.month),
+        Ordering::Release,
+    );
+    let show = selection.show.and_then(|id| u32::try_from(id.0).ok());
+    SELECTED.store(show.unwrap_or(0), Ordering::Release);
     let _ = send(Action::Refresh);
 }
 
-fn encode(show: Option<SubscriptionId>) -> u32 {
-    show.and_then(|id| u32::try_from(id.0).ok()).unwrap_or(0)
+/// Bit 31: a year in bits 8..24; bit 30: a month in bits 0..8.
+fn pack_period(year: Option<u16>, month: Option<u8>) -> u32 {
+    let Some(year) = year else {
+        return 0;
+    };
+    let month = month.map_or(0, |m| (1 << 30) | u32::from(m));
+    (1 << 31) | (u32::from(year) << 8) | month
 }
 
-fn selected() -> Option<SubscriptionId> {
+fn selected() -> Selection {
     let id = SELECTED.load(Ordering::Acquire);
-    (id != 0).then_some(SubscriptionId(u64::from(id)))
+    let period = SELECTED_PERIOD.load(Ordering::Acquire);
+    let year = (period & 1 << 31 != 0).then_some((period >> 8) as u16);
+    let month = (period & 1 << 30 != 0).then_some(period as u8);
+    Selection {
+        show: (id != 0).then_some(SubscriptionId(u64::from(id))),
+        year,
+        month,
+    }
 }
 
 /// Changes each time [`read`] or [`storage_ready`] would see something new.
@@ -171,10 +207,11 @@ async fn run() {
             Ok(library) => {
                 failures = 0;
                 listed_for = Some(selected);
-                let old = SNAPSHOT.lock(|cell| {
-                    cell.borrow_mut()
-                        .replace(Arc::new(Snapshot { selected, library }))
-                });
+                let snapshot = Snapshot {
+                    selected,
+                    library: *library,
+                };
+                let old = SNAPSHOT.lock(|cell| cell.borrow_mut().replace(Arc::new(snapshot)));
                 drop(old);
                 STORAGE_READY.store(true, Ordering::Release);
                 GENERATION.fetch_add(1, Ordering::Release);
@@ -202,9 +239,11 @@ async fn act(action: Action) {
     }
 }
 
-/// Lists the shows, then the selected show's newest episodes, from the
-/// show index (ADR-0041); `None` after one step filling that index.
-async fn list(selected: Option<SubscriptionId>) -> Result<Option<Library>, ()> {
+/// Lists the shows, then the selected show's periods and the selected
+/// month's newest episodes, from the show index (ADR-0041, ADR-0042);
+/// `None` after one step filling that index. Boxed so this task's static
+/// future stays small.
+async fn list(selected: Selection) -> Result<Option<Box<Library>>, ()> {
     if !INDEXED.load(Ordering::Acquire) {
         match storage::command(Command::IndexShows).await? {
             Reply::Pending => return Ok(None),
@@ -212,7 +251,7 @@ async fn list(selected: Option<SubscriptionId>) -> Result<Option<Library>, ()> {
             _ => return Err(()),
         }
     }
-    let mut library = Library::default();
+    let mut library = Box::new(Library::default());
     let mut after = None;
     while library.shows.len() < MAX_LISTED {
         let Reply::Shows(page) = storage::command(Command::Shows(after)).await? else {
@@ -230,13 +269,43 @@ async fn list(selected: Option<SubscriptionId>) -> Result<Option<Library>, ()> {
         Timer::after(GAP).await;
     }
     library.shows.truncate(MAX_LISTED);
-    let Some(show) = selected else {
+    let Some(show) = selected.show else {
+        return Ok(Some(library));
+    };
+    library.periods = Periods::asking(selected.year);
+    let periods = &mut library.periods;
+    let mut before = None;
+    for _ in 0..MAX_PERIOD_PAGES {
+        let Reply::Periods(page) = storage::command(Command::Periods { show, before }).await?
+        else {
+            return Err(());
+        };
+        periods.add(&page);
+        before = page.resume;
+        if before.is_none() {
+            break;
+        }
+        Timer::after(GAP).await;
+    }
+    let complete = before.is_none();
+    if !complete {
+        log::warn!(
+            "library: show {} periods past {MAX_PERIOD_PAGES} pages",
+            show.0
+        );
+    }
+    periods.resolve(selected.month, complete);
+    let Some(month) = periods.selected() else {
         return Ok(Some(library));
     };
     let mut before = None;
     for _ in 0..MAX_EPISODE_PAGES {
-        let Reply::ShowEpisodes(page) =
-            storage::command(Command::ShowEpisodes { show, before }).await?
+        let Reply::ShowEpisodes(page) = storage::command(Command::ShowEpisodes {
+            show,
+            period: Some(month),
+            before,
+        })
+        .await?
         else {
             return Err(());
         };

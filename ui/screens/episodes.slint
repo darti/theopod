@@ -1,4 +1,5 @@
-// Épisodes (t-243): the episodes of one show; one row expands at a time.
+// Épisodes (t-243): the episodes of one show's month (t-286); one row
+// expands at a time.
 //
 // Focus: a row (default the first unplayed, downloaded episode, else the
 // first row; scrolling moves it to the first fully visible row), and on the
@@ -17,6 +18,8 @@ export component Episodes inherits Rectangle {
     // The show opened from the Library. `Pod.selected-show` and
     // `Pod.episodes` follow it at the next backend update.
     in-out property <int> show-id: -1;
+    // The header: the month shown ("Mars 2024").
+    in property <string> period;
     callback back();
     // Lire ran `Pod.play(id)`: open Lecture.
     callback playing(int);
@@ -38,7 +41,6 @@ export component Episodes inherits Rectangle {
     property <EpisodeAction> shown-action: root.current < 0 ? EpisodeAction.play
         : root.enables(Pod.episodes[root.current], root.action) ? root.action
         : root.first-action(Pod.episodes[root.current]);
-    property <int> show: Lookup.show-index(root.show-id);
     property <length> pad: Theme.s2;
     property <length> pitch: Theme.episode-row-height + Theme.s2;
     property <length> extra: Theme.episode-row-open-height - Theme.episode-row-height;
@@ -133,7 +135,7 @@ export component Episodes inherits Rectangle {
 
     VerticalLayout {
         Header {
-            title: root.show >= 0 ? Pod.shows[root.show].title : "";
+            title: root.period;
             back => { root.back(); }
         }
 

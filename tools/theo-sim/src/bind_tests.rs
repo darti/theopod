@@ -16,6 +16,7 @@ fn fake_episode() -> fake::Episode {
         position_s: 42,
         played: true,
         download: fake::Download::Downloading(35),
+        published: (2026, 3),
     }
 }
 
@@ -74,6 +75,16 @@ fn rows_saturate_large_ids() {
 #[test]
 fn apply_maps_each_intent_to_its_backend_method() {
     let mut b = backend();
+    apply(&mut b, Intent::SelectShow(1));
+    assert_that!(b.selected_show()).is_equal_to(Some(1));
+    apply(&mut b, Intent::SelectYear(2026));
+    assert_that!(b.selected_year()).is_equal_to(Some(2026));
+    apply(&mut b, Intent::SelectMonth(11));
+    assert_that!(b.selected_month()).is_equal_to(Some(11));
+    apply(&mut b, Intent::SelectMonth(-1));
+    assert_that!(b.selected_month()).is_none();
+    apply(&mut b, Intent::SelectYear(-1));
+    assert_that!(b.selected_year()).is_none();
     apply(&mut b, Intent::SelectShow(2));
     assert_that!(b.selected_show()).is_equal_to(Some(2));
     apply(&mut b, Intent::Play(101));

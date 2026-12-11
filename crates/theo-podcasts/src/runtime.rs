@@ -2,7 +2,7 @@
 use crate::{
     catalogue::{self, *},
     download::*,
-    listing::{EpisodePage, ShowPage},
+    listing::{EpisodePage, PeriodPage, ShowPage},
     media::*,
     network_policy::{ContentRange, range_validator},
     reclaim::Reclaim,
@@ -94,10 +94,18 @@ pub enum Command {
     /// The shows followed after this one (from the first when `None`), with
     /// their unplayed counts, one page: `Shows` (t-289).
     Shows(Option<SubscriptionId>),
+    /// The show's periods older than `before` (from the newest when
+    /// `None`) with their counts, one page: `Periods` (t-286, ADR-0042).
+    Periods {
+        show: SubscriptionId,
+        before: Option<ShowCursor>,
+    },
     /// The show's episode rows older than `before` (from the newest when
-    /// `None`), newest first, one page: `Episodes` (t-289).
+    /// `None`), only those of `period` when given, newest first, one page:
+    /// `ShowEpisodes` (t-289, t-286).
     ShowEpisodes {
         show: SubscriptionId,
+        period: Option<Month>,
         before: Option<ShowCursor>,
     },
 }
@@ -147,6 +155,8 @@ pub enum Reply {
     Audio(AudioChunk),
     /// `Shows`: one page of shows.
     Shows(ShowPage),
+    /// `Periods`: one page of a show's periods.
+    Periods(PeriodPage),
     /// `ShowEpisodes`: one page of rows.
     ShowEpisodes(EpisodePage),
 }
@@ -615,11 +625,30 @@ impl<M: MediaStore> Runtime<M> {
                 })
                 .await
             }
-            Command::ShowEpisodes { show, before } => {
+            Command::Periods { show, before } => {
+                apart(async move {
+                    Ok(Reply::Periods(
+                        crate::listing::period_page(&mut self.catalogue, *show, *before)
+                            .map_err(cat_error)?,
+                    ))
+                })
+                .await
+            }
+            Command::ShowEpisodes {
+                show,
+                period,
+                before,
+            } => {
                 apart(async move {
                     Ok(Reply::ShowEpisodes(
-                        crate::listing::episodes(&mut self.catalogue, *show, *before, scratch)
-                            .map_err(cat_error)?,
+                        crate::listing::episodes(
+                            &mut self.catalogue,
+                            *show,
+                            *period,
+                            *before,
+                            scratch,
+                        )
+                        .map_err(cat_error)?,
                     ))
                 })
                 .await

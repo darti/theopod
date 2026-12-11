@@ -1,11 +1,14 @@
 //! redb tables of the podcast catalogue (ADR-0022). Values keep the byte
-//! layouts of schema 2 (schemas 4 and 5 add tables only); keys are typed, so
-//! ranges keep their order.
+//! layouts of schema 2 (schemas 4 to 6 add tables only, schema 6 replacing
+//! schema 5's show index); keys are typed, so ranges keep their order.
 use redb::TableDefinition;
 
-pub(crate) const SCHEMA: u64 = 5;
+pub(crate) const SCHEMA: u64 = 6;
 /// The schema migrated on open by adding the show index (ADR-0041).
 pub(crate) const SCHEMA_WITHOUT_SHOW_INDEX: u64 = 4;
+/// The schema migrated on open by rebuilding the show index with each
+/// episode's read flag (ADR-0042).
+pub(crate) const SCHEMA_WITHOUT_READ_FLAGS: u64 = 5;
 
 /// Episode id → episode record.
 pub(crate) const EPISODES: TableDefinition<u64, &[u8]> = TableDefinition::new("episodes");
@@ -46,9 +49,15 @@ pub(crate) const SUBSCRIPTION_SIZES: TableDefinition<(u64, u64), ()> =
 /// stores an AAC frame index). An absent entry is position 0. Not opened by
 /// `validate`: a write transaction creates it, so no schema bump (t-199).
 pub(crate) const PLAYBACK: TableDefinition<u64, u64> = TableDefinition::new("playback");
-/// Show index (ADR-0041): (subscription, dated 1 / undated 0, publication
-/// date, episode id) → (), so a show's newest episodes are its last keys.
-pub(crate) const SHOW_EPISODES: TableDefinition<(u64, u8, i64, u64), ()> =
+/// Show index (ADR-0041, ADR-0042): (subscription, dated 1 / undated 0,
+/// publication date, episode id) → 1 when not marked read, else 0. A show's
+/// newest episodes are its last keys; its months and their unplayed counts
+/// are counted from its keys.
+pub(crate) const SHOW_INDEX: TableDefinition<(u64, u8, i64, u64), u8> =
+    TableDefinition::new("show_index");
+/// Schema 5's show index, without read flags: emptied by the backfill in
+/// bounded steps, then deleted (ADR-0042).
+pub(crate) const LEGACY_SHOW_EPISODES: TableDefinition<(u64, u8, i64, u64), ()> =
     TableDefinition::new("show_episodes");
 /// Subscription id → its episodes not marked read (ADR-0041).
 pub(crate) const SHOW_UNPLAYED: TableDefinition<u64, u64> = TableDefinition::new("show_unplayed");
@@ -61,3 +70,5 @@ pub(crate) const UNITS_USED: &str = "units_used";
 pub(crate) const SCHEMA_KEY: &str = "schema";
 /// Episodes with a lower id are in the show index; `u64::MAX` once all are.
 pub(crate) const SHOW_INDEXED: &str = "show_indexed";
+/// Present while [`LEGACY_SHOW_EPISODES`] is left to drain.
+pub(crate) const LEGACY_SHOW_INDEX: &str = "legacy_show_index";

@@ -398,6 +398,11 @@ impl Backend {
         self.volume = self.volume.saturating_sub(VOLUME_STEP);
     }
 
+    /// Sets the volume, clamped to 0..=100.
+    pub fn set_volume(&mut self, percent: i32) {
+        self.volume = u8::try_from(percent.clamp(0, 100)).unwrap_or(100);
+    }
+
     /// Marks an episode played and rewinds it; unknown ids are ignored.
     pub fn mark_played(&mut self, episode: u32) {
         let Some(e) = self.episodes.iter_mut().find(|e| e.id == episode) else {

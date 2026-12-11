@@ -29,6 +29,8 @@ pub enum Intent {
     VolumeUp,
     /// `volume-down()`.
     VolumeDown,
+    /// `volume-set(percent)`.
+    VolumeSet(i32),
     /// `mark-played(id)`.
     MarkPlayed(i32),
 }
@@ -53,6 +55,7 @@ pub fn apply(backend: &mut fake::Backend, intent: Intent) {
         Intent::SeekBy(seconds) => backend.seek_by(seconds),
         Intent::VolumeUp => backend.volume_up(),
         Intent::VolumeDown => backend.volume_down(),
+        Intent::VolumeSet(percent) => backend.set_volume(percent),
         Intent::MarkPlayed(id) => {
             if let Ok(id) = u32::try_from(id) {
                 backend.mark_played(id);
@@ -274,6 +277,7 @@ pub fn connect(backend: &Rc<RefCell<fake::Backend>>, pod: &Pod<'_>) {
     pod.on_play(with_id(Intent::Play));
     pod.on_seek_by(with_id(Intent::SeekBy));
     pod.on_mark_played(with_id(Intent::MarkPlayed));
+    pod.on_volume_set(with_id(Intent::VolumeSet));
     let bare = |intent: Intent| {
         let call = handler(backend, move |_| intent);
         move || call(0)

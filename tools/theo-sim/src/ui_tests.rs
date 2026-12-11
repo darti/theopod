@@ -231,6 +231,8 @@ impl Ui {
         let log = calls.clone();
         pod.on_volume_down(move || log.borrow_mut().push("volume-down".to_owned()));
         let log = calls.clone();
+        pod.on_volume_set(move |percent| log.borrow_mut().push(format!("volume-set {percent}")));
+        let log = calls.clone();
         pod.on_mark_played(move |id| {
             log.borrow_mut().push(format!("mark-played {id}"));
             if let Some(row) = (0..episodes.row_count())
@@ -308,6 +310,27 @@ impl Ui {
         });
         window.dispatch_event(WindowEvent::PointerReleased {
             position,
+            button: PointerEventButton::Left,
+        });
+    }
+
+    /// A press at `from`, a move through `to`, a release there.
+    fn drag(&self, from: (f32, f32), to: &[(f32, f32)]) {
+        let window = self.window.window();
+        let at = |(x, y): (f32, f32)| LogicalPosition::new(x, y);
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: at(from),
+            button: PointerEventButton::Left,
+        });
+        let mut last = from;
+        for &point in to {
+            window.dispatch_event(WindowEvent::PointerMoved {
+                position: at(point),
+            });
+            last = point;
+        }
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: at(last),
             button: PointerEventButton::Left,
         });
     }
@@ -609,6 +632,81 @@ fn volume_reach_is_bounded(size: PhysicalSize) {
     ui.tap(44.0, height - VOLUME_BOTTOM - VOLUME_SIZE - 2.0);
 
     assert_that!(ui.calls()).is_empty();
+}
+
+// Regression (t-287): the volume changed only by the − and + buttons; a
+// touch on the bar now sets it, and a drag follows the finger.
+#[test]
+fn ui_volume_bar_tap_sets_the_volume_in_portrait() {
+    volume_bar_tap_sets_it(PORTRAIT);
+}
+
+#[test]
+fn ui_volume_bar_tap_sets_the_volume_in_landscape() {
+    volume_bar_tap_sets_it(LANDSCAPE);
+}
+
+fn volume_bar_tap_sets_it(size: PhysicalSize) {
+    let ui = lecture(size);
+    let (width, height) = (size.width as f32, size.height as f32);
+    ui.tap(width / 2.0, height - VOLUME_BOTTOM - VOLUME_SIZE / 2.0);
+
+    // The bar sits near the middle of the row, a few pixels off centre.
+    let sets = volume_sets(&ui.calls());
+    assert_that!(sets.len()).is_equal_to(1);
+    assert_that!((45..=55).contains(&sets[0])).is_true();
+}
+
+/// The values of the `volume-set` calls, failing on any other call.
+fn volume_sets(calls: &[String]) -> Vec<i32> {
+    calls
+        .iter()
+        .map(|c| {
+            c.strip_prefix("volume-set ")
+                .and_then(|p| p.parse().ok())
+                .unwrap_or_else(|| panic!("not a volume-set call: {c}"))
+        })
+        .collect()
+}
+
+// Regression (t-287): a drag follows the finger, off the bar too, and
+// clamps at the ends.
+#[test]
+fn ui_volume_bar_drag_follows_the_finger_and_clamps_in_portrait() {
+    volume_bar_drag_clamps(PORTRAIT);
+}
+
+#[test]
+fn ui_volume_bar_drag_follows_the_finger_and_clamps_in_landscape() {
+    volume_bar_drag_clamps(LANDSCAPE);
+}
+
+fn volume_bar_drag_clamps(size: PhysicalSize) {
+    let ui = lecture(size);
+    let (width, height) = (size.width as f32, size.height as f32);
+    let y = height - VOLUME_BOTTOM - VOLUME_SIZE / 2.0;
+    ui.drag((width / 2.0, y), &[(width - 1.0, y), (1.0, y - 40.0)]);
+
+    let sets = volume_sets(&ui.calls());
+    assert_that!(sets.len()).is_equal_to(3);
+    assert_that!((45..=55).contains(&sets[0])).is_true();
+    assert_that!(sets[1..].to_vec()).is_equal_to(vec![100, 0]);
+}
+
+// Regression (t-287): a press sends each value once; the next press sends
+// again, even the same value.
+#[test]
+fn ui_volume_bar_sends_each_value_once_per_press() {
+    let ui = lecture(PORTRAIT);
+    let (width, height) = (PORTRAIT.width as f32, PORTRAIT.height as f32);
+    let y = height - VOLUME_BOTTOM - VOLUME_SIZE / 2.0;
+    let x = width / 2.0;
+    ui.drag((x, y), &[(x, y), (x + 0.4, y - 10.0), (x, y)]);
+    ui.tap(x, y);
+
+    let sets = volume_sets(&ui.calls());
+    assert_that!(sets.len()).is_equal_to(2);
+    assert_that!(sets[1]).is_equal_to(sets[0]);
 }
 
 // Regression (t-286): 3,418 episodes in one list were hard to scroll; a

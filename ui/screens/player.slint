@@ -48,6 +48,46 @@ component SeekBar inherits Rectangle {
     }
 }
 
+// The volume bar (t-287): a touch sets the volume where it lands (a jump,
+// as on any slider), a drag follows the finger even off the bar; a press
+// calls `volume-set` once per new value. A plain TouchArea: a slider takes
+// moves, not clicks. Touching it leaves the BOOT cursor where it was.
+component VolumeBar inherits Rectangle {
+    height: Theme.touch-back;
+    property <length> knob: 24px;
+    property <int> sent: -1;
+
+    function follow() {
+        // The knob's centre travels knob/2 ..= width - knob/2.
+        let at = (touch.mouse-x - root.knob / 2) / (root.width - root.knob);
+        let percent = Math.round(clamp(at, 0, 1) * 100);
+        if (percent != root.sent) {
+            root.sent = percent;
+            Pod.volume-set(percent);
+        }
+    }
+
+    ProgressBar {
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        thickness: 8px;
+        knob: root.knob;
+        fill: Theme.ecume;
+        value: Pod.volume / 100;
+    }
+    touch := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.sent = -1;
+                root.follow();
+            }
+        }
+        moved => {
+            root.follow();
+        }
+    }
+}
+
 export component Player inherits Rectangle {
     in property <bool> wide;
     in-out property <PlayerControl> cursor: PlayerControl.play;
@@ -196,14 +236,8 @@ export component Player inherits Rectangle {
                     alignment: center;
                     Icon { source: Icons.volume; }
                 }
-                VerticalLayout {
-                    alignment: center;
+                VolumeBar {
                     horizontal-stretch: 1;
-                    ProgressBar {
-                        thickness: 8px;
-                        fill: Theme.ecume;
-                        value: Pod.volume / 100;
-                    }
                 }
                 TextMeta {
                     text: Pod.volume;

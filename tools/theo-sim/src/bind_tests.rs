@@ -100,6 +100,8 @@ fn apply_maps_each_intent_to_its_backend_method() {
     assert_that!(b.volume()).is_less_than(volume);
     apply(&mut b, Intent::VolumeUp);
     assert_that!(b.volume()).is_equal_to(volume);
+    apply(&mut b, Intent::VolumeSet(42));
+    assert_that!(b.volume()).is_equal_to(42);
     apply(&mut b, Intent::MarkPlayed(101));
     assert_that!(b.episode(101).map(|e| e.played)).is_equal_to(Some(true));
 }

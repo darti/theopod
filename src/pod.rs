@@ -217,6 +217,15 @@ fn connect(
     });
     pod.on_volume_up(|| set_volume(volume().saturating_add(VOLUME_STEP).min(100)));
     pod.on_volume_down(|| set_volume(volume().saturating_sub(VOLUME_STEP)));
+    let w = window.clone();
+    pod.on_volume_set(move |percent| {
+        let percent = u8::try_from(percent.clamp(0, 100)).unwrap_or(100);
+        set_volume(percent);
+        // Now, not at the next tick: the knob follows the finger (t-287).
+        if let Some(ui) = w.upgrade() {
+            ui.global::<Pod>().set_volume(i32::from(percent));
+        }
+    });
     pod.on_mark_played(|id| {
         if let Ok(id) = u64::try_from(id)
             && !library::send(Action::MarkRead(EpisodeId(id)))

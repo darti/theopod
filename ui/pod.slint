@@ -21,7 +21,8 @@
 // Units and ranges:
 // - `seek-by` is a signed delta in seconds.
 // - `position-s` and `duration-s` are in seconds; `duration-s` 0 means unknown.
-// - `volume` and `battery-percent` are 0..=100.
+// - `volume` and `battery-percent` are 0..=100; `volume-set` clamps to it
+//   (t-287).
 // - `Show.unplayed` counts the episodes not marked played.
 // - `download-percent` is 0..=99 while downloading, 0 for queued/failed, 100
 //   for downloaded.
@@ -118,6 +119,7 @@ export global Pod {
     callback seek-by(int);
     callback volume-up();
     callback volume-down();
+    callback volume-set(int);
     callback mark-played(int);
 
     in property <bool> alarm-enabled;

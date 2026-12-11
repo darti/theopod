@@ -459,6 +459,17 @@ fn backend_volume_down_from_hundred_is_ninety_five() {
 }
 
 #[test]
+fn backend_set_volume_clamps_to_zero_and_hundred() {
+    let mut b = Backend::new(Scenario::Normal);
+    let mut seen = Vec::new();
+    for percent in [42, -5, 150, 0, 100] {
+        b.set_volume(percent);
+        seen.push(b.volume());
+    }
+    assert_that!(seen).is_equal_to(vec![42, 0, 100, 0, 100]);
+}
+
+#[test]
 fn backend_volume_down_sequence_reaches_zero() {
     let mut b = Backend::new(Scenario::Normal);
     let mut seen = Vec::new();

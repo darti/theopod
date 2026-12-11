@@ -32,8 +32,30 @@ const VOLUME_STEP: u8 = 10;
 #[derive(Debug, Clone)]
 struct Paused {
     id: EpisodeId,
+    /// Shown position: where it stopped, moved by seeks while paused.
     position_s: u32,
     duration_s: u32,
+    /// Seconds those seeks moved it, applied on resume (t-277).
+    shift_s: i32,
+}
+
+impl Paused {
+    /// Moves the shown position by `seconds` within the episode; ignored
+    /// while its length is unknown (paused before its first frame).
+    fn seek_by(&mut self, seconds: i32) {
+        if self.duration_s == 0 {
+            return;
+        }
+        let end = i64::from(self.duration_s);
+        let from = i64::from(self.position_s);
+        let target = (from + i64::from(seconds)).clamp(0, end);
+        let moved = (target - from).clamp(i64::from(i32::MIN), i64::from(i32::MAX));
+        // Both clamps keep these in range, so the fallbacks never apply.
+        self.shift_s = self
+            .shift_s
+            .saturating_add(i32::try_from(moved).unwrap_or_default());
+        self.position_s = u32::try_from(target).unwrap_or(self.duration_s);
+    }
 }
 
 /// A drill-down as the contract's ids (t-286); -1 none.
@@ -198,6 +220,7 @@ fn connect(
                 id,
                 position_s: status.position_s,
                 duration_s: status.duration_s,
+                shift_s: 0,
             });
             player::request(Request::Stop);
         }
@@ -205,13 +228,20 @@ fn connect(
     let s = state.clone();
     pod.on_resume(move || {
         if let Some(paused) = s.borrow_mut().paused.take() {
-            player::request(Request::Play(Some(paused.id)));
+            player::request(Request::Resume {
+                id: paused.id,
+                shift_s: paused.shift_s,
+                position_s: paused.position_s,
+                duration_s: paused.duration_s,
+            });
         }
     });
     let s = state.clone();
     pod.on_seek_by(move |seconds| {
-        // MVP: #t-277 ignored while paused: the player seeks a playing episode.
-        if s.borrow().paused.is_none() && player::status().episode.is_some() {
+        // Paused: the player is stopped, so the resume carries the seeks.
+        if let Some(paused) = s.borrow_mut().paused.as_mut() {
+            paused.seek_by(seconds);
+        } else if player::status().episode.is_some() {
             player::seek_by(seconds);
         }
     });

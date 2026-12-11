@@ -37,12 +37,16 @@ feed URL and validators only.
   unconditional once so the title arrives; the rewrite is v2. The change
   is one-way: older firmware rejects v2 records and resyncs from scratch.
 - Seeking restarts the episode at the new position (the player has no
-  in-place seek), and is ignored while paused.
+  in-place seek). While paused, seeks move the shown position and the
+  resume (`Request::Resume`) carries their sum; the player applies it once
+  the first frame gives the rate, and a stop keeps an unapplied sum for
+  the next resume (t-277).
 
 ## Consequences
 
 - Each listing read the whole catalogue in bounded steps, minutes on the
   board; ADR-0041 replaces that scan with a per-show index.
-- Paused state lives in the UI binding: the player only plays or stops.
+- Paused state lives in the UI binding: the player only plays, resumes
+  with a shift, or stops.
 - Battery, charging and alarm members keep placeholder values until their
   sources exist (t-272, t-273).

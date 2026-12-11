@@ -43,6 +43,15 @@ const PAGE: usize = 4096;
 pub enum Request {
     /// Play this episode, or the first downloaded one.
     Play(Option<EpisodeId>),
+    /// Play this paused episode `shift_s` seconds from where it stopped
+    /// (seeks while paused, t-277), showing `position_s` of `duration_s`
+    /// until its first frame decodes.
+    Resume {
+        id: EpisodeId,
+        shift_s: i32,
+        position_s: u32,
+        duration_s: u32,
+    },
     /// Stop and save the position.
     Stop,
 }
@@ -63,6 +72,11 @@ static SEEK: AtomicI32 = AtomicI32::new(0);
 pub fn seek_by(seconds: i32) {
     SEEK.fetch_add(seconds, Ordering::AcqRel);
 }
+
+/// Seconds a resume still has to jump, applied once the rate is known.
+/// A stop keeps them for the next resume, so a pause right after a resume
+/// loses no seek; a play drops them.
+static SHIFT_S: AtomicI32 = AtomicI32::new(0);
 
 /// The episode playing or being opened; 0 when none (ids start at 1).
 /// No 64-bit atomics on Xtensa: an id past `u32::MAX` reads as none.
@@ -215,10 +229,28 @@ async fn serve(mut producer: Producer) {
             Some(request) => request,
             None => REQUEST.wait().await,
         };
-        let Request::Play(id) = request else {
-            log::info!("player: nothing playing");
-            publish(None, 0, 0);
-            continue;
+        let (id, shown) = match request {
+            Request::Play(id) => {
+                SHIFT_S.store(0, Ordering::Release);
+                (id, (0, 0))
+            }
+            Request::Resume {
+                id,
+                shift_s,
+                position_s,
+                duration_s,
+            } => {
+                // The closure always returns `Some`, so this never fails.
+                let _ = SHIFT_S.fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+                    Some(left.saturating_add(shift_s))
+                });
+                (Some(id), (position_s, duration_s))
+            }
+            Request::Stop => {
+                log::info!("player: nothing playing");
+                publish(None, 0, 0);
+                continue;
+            }
         };
         let Ok(mut buffers) = Box::<Buffers, _>::try_new_uninit_in(&ExternalMemory) else {
             log::error!("player: no PSRAM for buffers");
@@ -231,16 +263,19 @@ async fn serve(mut producer: Producer) {
             buffers.as_mut_ptr().write_bytes(0, 1);
             buffers.assume_init()
         };
-        next = play(id, &mut producer, &mut buffers).await;
+        next = play(id, shown, &mut producer, &mut buffers).await;
         if next.is_none() {
             publish(None, 0, 0);
         }
     }
 }
 
-/// Plays one episode; returns a request that arrived meanwhile, to serve next.
+/// Plays one episode from its saved position shifted by [`SHIFT_S`],
+/// showing `shown` (position, duration) until it decodes; returns a request
+/// that arrived meanwhile, to serve next.
 async fn play(
     id: Option<EpisodeId>,
+    (position_s, duration_s): (u32, u32),
     producer: &mut Producer,
     buffers: &mut Buffers,
 ) -> Option<Request> {
@@ -257,7 +292,7 @@ async fn play(
     };
     // Keep the status of a seek's restart: same episode, same place.
     if u64::from(EPISODE.load(Ordering::Acquire)) != id.0 {
-        publish(Some(id), 0, 0);
+        publish(Some(id), position_s, duration_s);
     }
     let mut sd = Sd {
         id,
@@ -367,12 +402,14 @@ async fn decode(
     let duration = |per_frame, rate| seconds(u64::from(track.samples), per_frame, rate);
     loop {
         if let Some(request) = REQUEST.try_take() {
-            next = matches!(request, Request::Play(_)).then_some(request);
+            next = (request != Request::Stop).then_some(request);
             break;
         }
         // `per_frame` is set with `rate`, never 0 once it is.
         if rate != 0 {
-            let delta = SEEK.swap(0, Ordering::AcqRel);
+            let delta = SEEK
+                .swap(0, Ordering::AcqRel)
+                .saturating_add(SHIFT_S.swap(0, Ordering::AcqRel));
             if delta != 0 {
                 let heard = index.saturating_sub(queued(producer).div_ceil(per_frame) as u64);
                 let shift = i64::from(delta) * i64::from(rate) / per_frame as i64;
@@ -473,8 +510,12 @@ async fn decode(
                 output.frames
             );
         }
-        let heard = index.saturating_sub(queued(producer).div_ceil(per_frame) as u64);
-        POSITION_S.store(seconds(heard, per_frame, rate), Ordering::Relaxed);
+        // A shift still to apply restarts next turn: keep the shown position
+        // (the resume's) rather than flash the unshifted one.
+        if SHIFT_S.load(Ordering::Acquire) == 0 {
+            let heard = index.saturating_sub(queued(producer).div_ceil(per_frame) as u64);
+            POSITION_S.store(seconds(heard, per_frame, rate), Ordering::Relaxed);
+        }
         if !started && queued(producer) as u64 * 1000 >= u64::from(rate) * LEAD.as_millis() {
             started = audio_out::start(rate).await;
             if !started {

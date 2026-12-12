@@ -25,7 +25,7 @@ use embassy_sync::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex},
     signal::Signal,
 };
-use embassy_time::{Duration, Timer, with_timeout};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_hal::{
     dma::DmaTxStreamBuf,
     dma_tx_stream_buffer,
@@ -35,7 +35,7 @@ use esp_hal::{
     peripherals::{DMA_CH2, FROM_CPU_INTR2, GPIO8, GPIO9, GPIO16, GPIO45, GPIO46, I2S0},
     time::Rate,
 };
-use theo_audio::Consumer;
+use theo_audio::{Consumer, attempts};
 
 use super::{
     I2cBus, I2cDevice,
@@ -54,6 +54,9 @@ const _: () =
     assert!(DMA_BYTES / DMA_CHUNK >= 4 && DMA_CHUNK.is_multiple_of(4) && DMA_CHUNK < 4096);
 /// Bound on one codec command (about 25 I2C transfers, 13 ms timeout each).
 const CODEC_TIMEOUT: Duration = Duration::from_millis(500);
+/// Tries at bringing the codec up: one stall on the shared bus must not
+/// end playback (t-325).
+const CODEC_ON_ATTEMPTS: u8 = 2;
 /// Bound on the feeder's start and silent drain.
 const FEED_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -178,8 +181,9 @@ pub fn stats() -> Stats {
 
 /// Starts I2S at `rate` Hz then brings the codec and amplifier up.
 ///
-/// Call with the PCM ring already holding a lead. On failure the output is
-/// stopped again and `false` returned.
+/// Call with the PCM ring already holding a lead. The codec gets
+/// [`CODEC_ON_ATTEMPTS`] tries; on failure the output is stopped again and
+/// `false` returned.
 pub async fn start(rate: u32) -> bool {
     UNDERRUNS.store(0, Ordering::Relaxed);
     UNDERRUN_BYTES.store(0, Ordering::Relaxed);
@@ -193,8 +197,8 @@ pub async fn start(rate: u32) -> bool {
         stop().await;
         return false;
     }
-    if !codec(Codec::On).await {
-        log::error!("audio: codec did not come up");
+    if !attempts(CODEC_ON_ATTEMPTS, |_| codec(Codec::On)).await {
+        log::error!("audio: codec did not come up in {CODEC_ON_ATTEMPTS} attempts");
         stop().await;
         return false;
     }
@@ -261,6 +265,7 @@ async fn control(hw: ControlHw) {
                 continue;
             }
         };
+        let began = Instant::now();
         let result = with_timeout(CODEC_TIMEOUT, async {
             match command {
                 Codec::On => {
@@ -282,7 +287,10 @@ async fn control(hw: ControlHw) {
         on = ok && matches!(command, Codec::On);
         if !ok {
             amp.set_low();
-            log::warn!("audio: codec {command:?} failed: {result:?}");
+            log::warn!(
+                "audio: codec {command:?} failed after {} ms: {result:?}",
+                began.elapsed().as_millis()
+            );
         }
         CODEC_DONE.signal(ok);
     }

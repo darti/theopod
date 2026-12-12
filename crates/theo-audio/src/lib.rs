@@ -7,14 +7,18 @@
 //! - [`Frames`], [`Frame`]: walks its access units through the sample tables.
 //! - [`Source`], [`Error`]: random-access bytes and what can go wrong.
 //! - [`PcmRing`], [`Producer`], [`Consumer`]: lock-free PCM queue for I2S.
+//! - [`attempts`]: retries a fallible async step a bounded number of times.
 
 #![cfg_attr(not(test), no_std)]
 
+pub mod attempts;
 pub mod frames;
 pub mod mp4;
 pub mod ring;
 pub mod sniff;
 
+#[cfg(test)]
+mod attempts_tests;
 #[cfg(test)]
 mod frames_tests;
 #[cfg(test)]
@@ -26,6 +30,7 @@ mod sniff_tests;
 #[cfg(test)]
 mod test_support;
 
+pub use attempts::attempts;
 pub use frames::{Frame, Frames, MAX_FRAME_SIZE};
 pub use mp4::{Track, open};
 pub use ring::{Consumer, PcmRing, Producer};

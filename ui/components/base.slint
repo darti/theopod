@@ -43,10 +43,12 @@ export component FocusRing inherits Rectangle {
 }
 
 // Touch area that acts on release (never on press), and with `repeat`
-// also every 400 ms while held inside (seek, volume). A hold that repeated
-// does not fire once more on release.
+// also every 400 ms while held inside (seek, volume); with `accelerate`
+// instead 4 times a second, then 12 after 1.5 s (time picker, t-334). A
+// hold that repeated does not fire once more on release.
 export component PressArea inherits TouchArea {
     in property <bool> repeat: false;
+    in property <bool> accelerate: false;
     // Down and still inside: sliding off drops the look, and the release
     // outside does not click.
     out property <bool> inside: self.pressed
@@ -55,10 +57,13 @@ export component PressArea inherits TouchArea {
     callback activated();
 
     property <bool> repeated;
+    // Repeats of the current hold: 6 at 250 ms make the 1.5 s.
+    property <int> ticks;
 
     pointer-event(event) => {
         if (event.kind == PointerEventKind.down) {
             self.repeated = false;
+            self.ticks = 0;
         }
     }
     clicked => {
@@ -68,10 +73,11 @@ export component PressArea inherits TouchArea {
     }
 
     Timer {
-        interval: 400ms;
-        running: root.repeat && root.inside && root.enabled;
+        interval: !root.accelerate ? 400ms : root.ticks >= 6 ? 83ms : 250ms;
+        running: (root.repeat || root.accelerate) && root.inside && root.enabled;
         triggered => {
             root.repeated = true;
+            root.ticks += 1;
             root.activated();
         }
     }

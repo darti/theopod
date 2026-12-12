@@ -1,6 +1,7 @@
 // Device window (t-243): status bar, then the Library, a show (its Années,
-// Mois or Épisodes, t-286) or Lecture screen, in portrait (368x448) or
-// landscape (448x368), the layout chosen by `width > height`.
+// Mois or Épisodes, t-286), Lecture, or Réveil and its day editor (t-333),
+// in portrait (368x448) or landscape (448x368), the layout chosen by
+// `width > height`.
 //
 // Keys (docs/design/README.md, "Focus et boutons"): the firmware forwards
 // BOOT as Return; short PWR arrives as Escape, from the simulator's PWR
@@ -22,9 +23,11 @@ import { Episodes } from "screens/episodes.slint";
 import { Periods, PeriodName } from "screens/periods.slint";
 import { Player, PlayerControl } from "screens/player.slint";
 import { Notices } from "screens/notice.slint";
+import { AlarmOverview } from "screens/alarm.slint";
+import { AlarmDayEditor } from "screens/alarm-day.slint";
 
 // `episodes` is an opened show, at the level `Pod` selected (`level`).
-enum Screen { library, episodes, player }
+enum Screen { library, episodes, player, alarm, alarm-day }
 enum Level { years, months, episodes }
 
 export component MainWindow inherits Window {
@@ -50,7 +53,9 @@ export component MainWindow inherits Window {
     // itself stays powered: the contract has no screen-off callback.
     // MVP: t-262
     property <bool> screen-off: false;
-    // A ringing alarm lights the screen (its controls must show).
+    // A ringing alarm lights the screen (its controls must show). It does
+    // not leave the screen shown yet: the ringing screen comes with t-337.
+    // MVP: t-337
     property <AlarmRing> ring: Pod.alarm-ring;
     changed ring => {
         if (root.ring == AlarmRing.ringing) {
@@ -131,6 +136,10 @@ export component MainWindow inherits Window {
             } else {
                 episodes.activate();
             }
+        } else if (root.screen == Screen.alarm) {
+            alarm.activate();
+        } else if (root.screen == Screen.alarm-day) {
+            alarm-day.activate();
         } else {
             player.activate();
         }
@@ -148,6 +157,10 @@ export component MainWindow inherits Window {
             } else if (!episodes.collapse()) {
                 root.back-from-episodes();
             }
+        } else if (root.screen == Screen.alarm) {
+            root.screen = Screen.library;
+        } else if (root.screen == Screen.alarm-day) {
+            root.screen = Screen.alarm;
         } else {
             root.screen = root.player-from;
         }
@@ -237,6 +250,10 @@ export component MainWindow inherits Window {
                 }
                 open-player => { root.open-player(Screen.library); }
                 toggle-playback => { Transport.toggle(); }
+                open-alarm => {
+                    alarm.reset();
+                    root.screen = Screen.alarm;
+                }
             }
             years := Periods {
                 // Explicit bounds: a screen's layout constraints must not reach
@@ -311,6 +328,40 @@ export component MainWindow inherits Window {
                 visible: root.screen == Screen.player;
                 wide: root.wide;
                 back => { root.screen = root.player-from; }
+            }
+            alarm := AlarmOverview {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.alarm;
+                wide: root.wide;
+                back => { root.screen = Screen.library; }
+                open-day(week, day) => {
+                    alarm-day.open(week, day);
+                    root.screen = Screen.alarm-day;
+                }
+            }
+            alarm-day := AlarmDayEditor {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.alarm-day;
+                wide: root.wide;
+                back => { root.screen = Screen.alarm; }
             }
         }
     }

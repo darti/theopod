@@ -19,6 +19,9 @@ use super::{
 #[path = "ui_states_tests.rs"]
 mod states;
 
+#[path = "ui_alarm_tests.rs"]
+mod alarm;
+
 const SHOW: i32 = 1;
 
 /// Portrait, the default device orientation.
@@ -253,6 +256,18 @@ impl Ui {
                 e.played = true;
                 episodes.set_row_data(row, e);
             }
+        });
+        let log = calls.clone();
+        pod.on_alarm_toggle(move || log.borrow_mut().push("alarm-toggle".to_owned()));
+        let log = calls.clone();
+        pod.on_alarm_toggle_day(move |week, day| {
+            log.borrow_mut()
+                .push(format!("alarm-toggle-day {week:?} {day}"));
+        });
+        let log = calls.clone();
+        pod.on_alarm_set_day_time(move |week, day, minute| {
+            log.borrow_mut()
+                .push(format!("alarm-set-day-time {week:?} {day} {minute}"));
         });
         let log = calls.clone();
         let rows = wake.clone();

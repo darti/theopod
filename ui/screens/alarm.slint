@@ -1,0 +1,352 @@
+// Réveil overview (t-333, docs/design/README.md §5a, mockup 07): the master
+// switch, the next alarm, the week tabs and the 7 day tiles, then the
+// Périodicité and Playlist Réveil rows. Portrait scrolls; landscape puts
+// the 7 tiles on one line and the next alarm in the header.
+//
+// Focus: a day tile, by default the next day that rings (Monday without
+// one). Tapping a tile, or BOOT, opens that day for the displayed week.
+//
+// The contract has no today and no clock: no tile is marked as today.
+// MVP: t-261
+
+import { Theme } from "../theme.slint";
+import { TextTitle, TextBody, TextSmall, TextLabel, TextCaption, TextMeta } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Pod, AlarmDay, AlarmWeek, AlarmPeriodicity } from "../pod.slint";
+import { Icon, Row, Toggle, FocusRing, PressArea } from "../components.slint";
+import { Format, Header } from "common.slint";
+
+export global DayName {
+    // "LUN" for a tile (0 = Monday).
+    public pure function tile(day: int) -> string {
+        return ["LUN", "MAR", "MER", "JEU", "VEN", "SAM", "DIM"][day];
+    }
+    // "mardi" for the next alarm.
+    public pure function lower(day: int) -> string {
+        return ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"][day];
+    }
+    // "Mardi" for the day editor's title.
+    public pure function title(day: int) -> string {
+        return ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"][day];
+    }
+}
+
+// The 7 days of a week (`Pod.alarm-week-a` or `-b`).
+export global AlarmWeeks {
+    public pure function days(week: AlarmWeek) -> [AlarmDay] {
+        return week == AlarmWeek.a ? Pod.alarm-week-a : Pod.alarm-week-b;
+    }
+}
+
+// A day: "MAR" over "7h05", or "off" with a contour outline. Galet while
+// the master switch is off (the programme is kept).
+component DayTile inherits Rectangle {
+    in property <int> day;
+    in property <AlarmDay> alarm;
+    in property <bool> master;
+    in property <bool> focused;
+    callback clicked();
+
+    property <bool> lit: root.alarm.enabled && root.master;
+
+    border-radius: Theme.radius-button;
+    background: touch.inside ? Theme.galet
+        : root.alarm.enabled ? Theme.abysse : Theme.nuit;
+    border-width: root.alarm.enabled ? 0px : 2px;
+    border-color: Theme.contour;
+
+    VerticalLayout {
+        alignment: center;
+        TextCaption {
+            text: DayName.tile(root.day);
+            color: touch.inside ? Theme.nuit : Theme.galet;
+            horizontal-alignment: center;
+        }
+        TextMeta {
+            text: root.alarm.enabled ? Format.time(root.alarm.minute) : "off";
+            color: touch.inside ? Theme.nuit : root.lit ? Theme.ecume : Theme.galet;
+            horizontal-alignment: center;
+        }
+    }
+
+    FocusRing {
+        on: root.focused;
+        radius: root.border-radius;
+    }
+
+    touch := PressArea {
+        activated => { root.clicked(); }
+    }
+}
+
+// A week tab: "Semaine A", and "en cours" on the week that applies now.
+component WeekTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    in property <bool> selected;
+    // Landscape: wide enough for "en cours" beside the name.
+    in property <bool> wide;
+    callback clicked();
+
+    border-radius: self.height / 2;
+    background: root.selected || touch.inside ? Theme.ecume : transparent;
+
+    property <color> ink: root.selected || touch.inside ? Theme.nuit : Theme.ecume;
+
+    // Side by side in landscape, else "en cours" under the name.
+    if root.wide: HorizontalLayout {
+        alignment: center;
+        spacing: Theme.s2;
+        TextBody {
+            text: root.text;
+            color: root.ink;
+            vertical-alignment: center;
+        }
+        if root.current: TextCaption {
+            text: "en cours";
+            color: root.ink;
+            vertical-alignment: center;
+        }
+    }
+    if !root.wide: VerticalLayout {
+        alignment: center;
+        TextSmall {
+            text: root.text;
+            color: root.ink;
+            horizontal-alignment: center;
+        }
+        if root.current: TextCaption {
+            text: "en cours";
+            color: root.ink;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := PressArea {
+        activated => { root.clicked(); }
+    }
+}
+
+// A row to a sub-screen: icon, title and subtitle, chevron.
+component LinkRow inherits Row {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> subtitle;
+
+    raised: true;
+    height: Theme.touch-action;
+
+    HorizontalLayout {
+        padding-left: Theme.s3;
+        padding-right: Theme.s2;
+        spacing: Theme.s2;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; color: Theme.corail; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            TextBody { text: root.title; }
+            TextSmall { text: root.subtitle; color: Theme.galet; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.chevron-right; color: Theme.galet; }
+        }
+    }
+}
+
+component PeriodicityRow inherits LinkRow {
+    in property <bool> wide;
+    icon: Icons.repeat;
+    title: "Périodicité";
+    subtitle: Pod.alarm-periodicity == AlarmPeriodicity.every-week ? "chaque semaine"
+        : root.wide ? "1 sem. sur 2" : "une semaine sur deux";
+}
+
+// The next episode ("prochain : n°2") comes with its screen. MVP: t-336
+component PlaylistRow inherits LinkRow {
+    in property <bool> wide;
+    icon: Icons.playlist;
+    title: root.wide ? "Playlist" : "Playlist Réveil";
+    subtitle: Pod.wake-playlist.length <= 1 ? Pod.wake-playlist.length + " épisode" : Pod.wake-playlist.length + " épisodes";
+}
+
+export component AlarmOverview inherits Rectangle {
+    in property <bool> wide;
+    // The tile BOOT opens.
+    property <int> cursor: 0;
+    // The week the tiles show.
+    property <AlarmWeek> week: AlarmWeek.a;
+    callback back();
+    callback open-day(AlarmWeek, int);
+
+    property <bool> biweekly: Pod.alarm-periodicity == AlarmPeriodicity.every-other-week;
+    // Every week rings week A's days.
+    property <AlarmWeek> shown: root.biweekly ? root.week : AlarmWeek.a;
+    property <[AlarmDay]> days: AlarmWeeks.days(root.shown);
+    property <bool> has-next: Pod.alarm-enabled && Pod.alarm-next-day >= 0;
+    property <length> tile-width: root.wide ? 56px : 78px;
+    property <length> tile-height: root.wide ? 80px : 72px;
+    property <int> columns: root.wide ? 7 : 4;
+    property <length> tile-gap: root.wide
+        ? max(Theme.s1, (root.width - 2 * Theme.screen-margin - 7 * 56px) / 6) : Theme.s2;
+
+    // On opening from the Library: the week that applies now, the focus on
+    // the next day that rings. Every other week, that day may ring in the
+    // other week: the contract does not say which. MVP: t-338
+    public function reset() {
+        root.week = Pod.alarm-current-week;
+        root.cursor = max(0, Pod.alarm-next-day);
+        list.content-y = 0;
+    }
+
+    // BOOT short: opens the focused day.
+    public function activate() {
+        root.open-day(root.shown, root.cursor);
+    }
+
+    function open(day: int) {
+        root.cursor = day;
+        root.activate();
+    }
+
+    VerticalLayout {
+        Header {
+            title: "Réveil";
+            back => { root.back(); }
+            Rectangle { horizontal-stretch: 1; }
+            if root.wide: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: Theme.touch-min;
+                    width: chip.preferred-width;
+                    border-radius: self.height / 2;
+                    background: Theme.abysse;
+                    chip := HorizontalLayout {
+                        padding-left: Theme.s3;
+                        padding-right: Theme.s4;
+                        spacing: Theme.s2;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                source: Icons.alarm;
+                                color: root.has-next ? Theme.corail : Theme.galet;
+                            }
+                        }
+                        TextLabel {
+                            text: root.has-next
+                                ? Format.alarm(Pod.alarm-next-day, Pod.alarm-next-minute) : "off";
+                            color: root.has-next ? Theme.corail : Theme.galet;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+            master := Toggle {
+                on: Pod.alarm-enabled;
+                toggled => { Pod.alarm-toggle(); }
+            }
+        }
+
+        list := Flickable {
+            vertical-stretch: 1;
+            content-height: content.preferred-height;
+            interactive: !root.wide;
+
+            content := VerticalLayout {
+                width: list.width;
+                padding-left: Theme.screen-margin;
+                padding-right: Theme.screen-margin;
+                padding-top: Theme.s2;
+                padding-bottom: Theme.s3;
+                spacing: Theme.s3;
+
+                // Landscape shows it in the header.
+                if !root.wide: Rectangle {
+                    height: 72px;
+                    border-radius: Theme.radius-card;
+                    background: Theme.abysse;
+                    HorizontalLayout {
+                        padding-left: Theme.s4;
+                        padding-right: Theme.s4;
+                        spacing: Theme.s3;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                source: Icons.alarm-32;
+                                color: root.has-next ? Theme.corail : Theme.galet;
+                            }
+                        }
+                        if root.has-next: VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            TextSmall { text: "Prochain réveil"; color: Theme.galet; }
+                            TextTitle {
+                                text: DayName.lower(Pod.alarm-next-day) + " " + Format.time(Pod.alarm-next-minute);
+                                color: Theme.corail;
+                            }
+                        }
+                        if !root.has-next: TextTitle {
+                            horizontal-stretch: 1;
+                            text: Pod.alarm-enabled ? "Aucun réveil prévu" : "Réveil coupé";
+                            color: Theme.galet;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                if root.biweekly: Rectangle {
+                    height: Theme.touch-back;
+                    border-radius: self.height / 2;
+                    background: Theme.abysse;
+                    HorizontalLayout {
+                        padding: Theme.s1;
+                        tab-a := WeekTab {
+                            text: "Semaine A";
+                            wide: root.wide;
+                            current: Pod.alarm-current-week == AlarmWeek.a;
+                            selected: root.week == AlarmWeek.a;
+                            clicked => { root.week = AlarmWeek.a; }
+                        }
+                        tab-b := WeekTab {
+                            text: "Semaine B";
+                            wide: root.wide;
+                            current: Pod.alarm-current-week == AlarmWeek.b;
+                            selected: root.week == AlarmWeek.b;
+                            clicked => { root.week = AlarmWeek.b; }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: Math.ceil(7 / root.columns) * (root.tile-height + Theme.s2) - Theme.s2;
+                    for alarm[day] in root.days: tile := DayTile {
+                        x: Math.mod(day, root.columns) * (root.tile-width + root.tile-gap);
+                        y: Math.floor(day / root.columns) * (root.tile-height + Theme.s2);
+                        width: root.tile-width;
+                        height: root.tile-height;
+                        day: day;
+                        alarm: alarm;
+                        master: Pod.alarm-enabled;
+                        focused: root.cursor == day;
+                        clicked => { root.open(day); }
+                    }
+                }
+
+                // Inert until their screens (t-335, t-336). MVP: t-335
+                if root.wide: HorizontalLayout {
+                    spacing: Theme.s2;
+                    PeriodicityRow { wide: true; }
+                    PlaylistRow { wide: true; }
+                }
+                if !root.wide: VerticalLayout {
+                    spacing: Theme.s2;
+                    PeriodicityRow { }
+                    PlaylistRow { }
+                }
+            }
+        }
+    }
+}

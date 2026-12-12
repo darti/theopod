@@ -42,9 +42,16 @@ export global Format {
     }
     // "mar 7h05" for the next alarm (day 0 = Monday).
     public pure function alarm(day: int, minute: int) -> string {
+        return ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"][day] + " " + Format.time(minute);
+    }
+    // "7h05" for a minute of the day.
+    public pure function time(minute: int) -> string {
         let m = Math.mod(minute, 60);
-        return ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"][day] + " "
-            + Math.floor(minute / 60) + "h" + (m < 10 ? "0" : "") + m;
+        return Math.floor(minute / 60) + "h" + Format.two-digits(m);
+    }
+    // "05" (0..=99).
+    public pure function two-digits(n: int) -> string {
+        return (n < 10 ? "0" : "") + n;
     }
 }
 

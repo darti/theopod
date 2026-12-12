@@ -20,8 +20,12 @@ export component Button inherits Rectangle {
     in property <bool> on-surface: false;
     // 8 px side padding instead of 16 (narrow transport buttons).
     in property <bool> compact: false;
+    // A label too long for one line wraps onto two instead of eliding.
+    in property <bool> wrap: false;
     // Repeat every 400 ms while held (seek).
     in property <bool> repeat: false;
+    // Repeat 4 times a second while held, 12 after 1.5 s (time picker).
+    in property <bool> accelerate: false;
     // Extra outline in the normal state (corail: "already in the playlist").
     in property <color> outline: transparent;
     out property <bool> pressed: touch.inside && root.enabled;
@@ -59,6 +63,7 @@ export component Button inherits Rectangle {
             color: root.fg;
             vertical-alignment: center;
             horizontal-alignment: center;
+            wrap: root.wrap ? word-wrap : no-wrap;
         }
         if root.has-icon && root.icon-after: VerticalLayout {
             alignment: center;
@@ -78,6 +83,7 @@ export component Button inherits Rectangle {
     touch := PressArea {
         enabled: root.enabled;
         repeat: root.repeat;
+        accelerate: root.accelerate;
         activated => { root.clicked(); }
     }
 }

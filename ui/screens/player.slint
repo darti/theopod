@@ -30,9 +30,12 @@ component Cover inherits Rectangle {
     }
 }
 
-// 8 px bar, 24 px knob, 48 px touch zone: a touch seeks there.
+// 8 px bar, 24 px knob, 56 px high: a touch seeks there. The touch zone
+// also covers the times below it (t-312), which take no touch.
 component SeekBar inherits Rectangle {
-    height: Theme.touch-min;
+    // How far the touch zone reaches down over the times.
+    in property <length> reach: 0px;
+    height: Theme.touch-back;
     property <bool> known: Pod.duration-s > 0;
     ProgressBar {
         y: (parent.height - self.height) / 2;
@@ -42,6 +45,10 @@ component SeekBar inherits Rectangle {
         value: root.known ? Pod.position-s / Pod.duration-s : 0;
     }
     touch := PressArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height + root.reach;
         enabled: root.known && Transport.loaded;
         activated => {
             let target = Math.round(clamp(touch.mouse-x / root.width, 0, 1) * Pod.duration-s);
@@ -55,7 +62,7 @@ component SeekBar inherits Rectangle {
 // calls `volume-set` once per new value. A plain TouchArea: a slider takes
 // moves, not clicks. Touching it leaves the BOOT cursor where it was.
 component VolumeBar inherits Rectangle {
-    height: Theme.touch-back;
+    height: Theme.touch-action;
     property <length> knob: 24px;
     property <int> sent: -1;
 
@@ -97,10 +104,11 @@ export component Player inherits Rectangle {
 
     property <bool> playing: Pod.playback == PlaybackState.playing;
     property <bool> known: Pod.duration-s > 0;
-    // With a banner (56 px) the cover shrinks to 88 px, 64 in landscape (the
-    // spec); the layout's spacing gives up the rest.
+    // With a banner (56 px) the cover shrinks to 64 px and, in landscape, the
+    // transport to 64 (t-312: the 72/88 px controls left no room for it).
     property <bool> notice: root.visible && Notices.kind != NoticeKind.none;
-    property <length> cover: !root.notice ? Theme.cover-size : root.wide ? 64px : 88px;
+    property <length> cover: root.notice ? 64px : Theme.cover-size;
+    property <length> transport: root.notice && root.wide ? Theme.touch-action : Theme.touch-large;
 
     // BOOT short.
     public function activate() {
@@ -125,6 +133,17 @@ export component Player inherits Rectangle {
         }
     }
 
+    // Landscape: the top row (chevron, cover, title) reduces (t-312). Its
+    // height follows that row's padding-top and cover: change them together.
+    reduce := PressArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: Theme.s1 + root.cover;
+        enabled: root.wide;
+        activated => { root.back(); }
+    }
+
     VerticalLayout {
         // Portrait: header, then the cover and title.
         if !root.wide: Header {
@@ -147,7 +166,8 @@ export component Player inherits Rectangle {
                 height: root.cover;
             }
         }
-        // Landscape: chevron, cover and title on one row.
+        // Landscape: chevron, cover and title on one row, which reduces
+        // as a whole, like the portrait header (t-312).
         if root.wide: HorizontalLayout {
             padding-left: Theme.s1;
             padding-right: Theme.screen-margin;
@@ -157,6 +177,7 @@ export component Player inherits Rectangle {
                 alignment: start;
                 BackButton {
                     icon: Icons.chevron-down;
+                    lit: reduce.inside;
                     clicked => { root.back(); }
                 }
             }
@@ -177,7 +198,7 @@ export component Player inherits Rectangle {
             alignment: space-between;
 
             VerticalLayout {
-                SeekBar { }
+                SeekBar { reach: Theme.s6; }
                 HorizontalLayout {
                     TextMeta { text: root.known ? Format.clock(Pod.position-s) : "--:--"; }
                     TextMeta {
@@ -189,11 +210,12 @@ export component Player inherits Rectangle {
 
             HorizontalLayout {
                 alignment: center;
-                spacing: Theme.s6;
+                spacing: Theme.s4;
                 VerticalLayout {
                     alignment: center;
                     Button {
-                        width: 76px;
+                        width: 96px;
+                        height: root.transport;
                         text: "15";
                         has-icon: true;
                         icon: Icons.rewind;
@@ -205,7 +227,7 @@ export component Player inherits Rectangle {
                     }
                 }
                 RoundButton {
-                    size: root.wide ? 72px : 80px;
+                    size: root.wide ? root.transport : 88px;
                     icon: root.playing ? Icons.pause-32 : Icons.play-32;
                     enabled: Transport.loaded;
                     focused: root.cursor == PlayerControl.play;
@@ -214,7 +236,8 @@ export component Player inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     Button {
-                        width: 76px;
+                        width: 96px;
+                        height: root.transport;
                         text: "30";
                         has-icon: true;
                         icon-after: true;
@@ -231,7 +254,7 @@ export component Player inherits Rectangle {
             HorizontalLayout {
                 spacing: Theme.s2;
                 RoundButton {
-                    size: Theme.touch-back;
+                    size: Theme.touch-action;
                     kind: ButtonKind.secondary;
                     icon: Icons.minus;
                     repeat: true;
@@ -254,7 +277,7 @@ export component Player inherits Rectangle {
                     vertical-alignment: center;
                 }
                 RoundButton {
-                    size: Theme.touch-back;
+                    size: Theme.touch-action;
                     kind: ButtonKind.secondary;
                     icon: Icons.plus;
                     repeat: true;

@@ -236,6 +236,8 @@ impl Ui {
             }
         });
         let log = calls.clone();
+        pod.on_seek_by(move |delta| log.borrow_mut().push(format!("seek-by {delta}")));
+        let log = calls.clone();
         pod.on_volume_up(move || log.borrow_mut().push("volume-up".to_owned()));
         let log = calls.clone();
         pod.on_volume_down(move || log.borrow_mut().push("volume-down".to_owned()));
@@ -591,7 +593,7 @@ fn lecture(size: PhysicalSize) -> Ui {
 /// The volume buttons end this far above the bottom edge.
 const VOLUME_BOTTOM: f32 = 12.0;
 /// The volume buttons' size.
-const VOLUME_SIZE: f32 = 56.0;
+const VOLUME_SIZE: f32 = 64.0;
 
 // Regression (t-288): taps between the volume buttons and the bottom edge
 // missed them, and the user read the missed taps as seconds of lag.
@@ -635,7 +637,7 @@ fn ui_volume_reach_stops_above_the_buttons_and_past_its_margin_in_landscape() {
 fn volume_reach_is_bounded(size: PhysicalSize) {
     let ui = lecture(size);
     let height = size.height as f32;
-    // − spans x 16..72, its reach 16 px more: 2 px past it, then 2 px
+    // − spans x 16..80, its reach 16 px more: 2 px past it, then 2 px
     // above the button, where the transport row may sit.
     ui.tap(16.0 + VOLUME_SIZE + 16.0 + 2.0, height - 1.0);
     ui.tap(44.0, height - VOLUME_BOTTOM - VOLUME_SIZE - 2.0);
@@ -785,4 +787,76 @@ fn ui_years_open_the_tapped_year() {
         "select-show 1".to_owned(),
         "select-year 2025".to_owned(),
     ]);
+}
+
+// Regression (t-312): the 56 px back disc alone was too small a target;
+// the whole header goes back.
+#[test]
+fn ui_header_title_tap_goes_back() {
+    let ui = Ui::new(vec![episode(101, DownloadState::Downloaded)], &[]);
+    ui.boot(); // Library: open the show, straight to its single month.
+    ui.tap(250.0, 64.0); // The header's title, right of the back disc.
+    ui.boot(); // The Library again: open the show.
+
+    assert_that!(ui.calls())
+        .is_equal_to(vec!["select-show 1".to_owned(), "select-show 1".to_owned()]);
+}
+
+// Regression (t-312): the seek bar's 48 px zone was too thin; a tap on
+// the times below it seeks too.
+#[test]
+fn ui_seek_tap_on_the_times_seeks_in_portrait() {
+    seek_tap(PORTRAIT, 256.0, "seek-by 179");
+}
+
+// Regression (t-312): the same in landscape.
+#[test]
+fn ui_seek_tap_on_the_times_seeks_in_landscape() {
+    seek_tap(LANDSCAPE, 204.0, "seek-by 144");
+}
+
+// Regression (t-312): the seek zone overflows onto the times only, never
+// onto the transport: the −15 button's top edge still goes back 15 s.
+#[test]
+fn ui_seek_reach_stops_above_the_transport_in_portrait() {
+    seek_tap(PORTRAIT, 285.0, "seek-by -15");
+}
+
+// Regression (t-312): the same bound in landscape (2 px of gap there).
+#[test]
+fn ui_seek_reach_stops_above_the_transport_in_landscape() {
+    seek_tap(LANDSCAPE, 219.0, "seek-by -15");
+}
+
+/// Taps Lecture (1000 s long) at y, in the −15 button's column.
+fn seek_tap(size: PhysicalSize, y: f32, expected: &str) {
+    let ui = lecture(size);
+    ui.window.global::<Pod>().set_duration_s(1000);
+    ui.tap(76.0, y);
+
+    assert_that!(ui.calls()).is_equal_to(vec![expected.to_owned()]);
+}
+
+// Regression (t-312): the mini-player's 56 px button missed taps at the
+// band's edges; it now takes them down to the screen edge.
+#[test]
+fn ui_mini_player_button_takes_taps_at_the_band_corner() {
+    let ui = Ui::new(vec![episode(101, DownloadState::Downloaded)], &[]);
+    let pod = ui.window.global::<Pod>();
+    pod.set_now_playing(101);
+    pod.set_playback(PlaybackState::Playing);
+    ui.tap(1.0, 447.0);
+
+    assert_that!(ui.calls()).is_equal_to(vec!["pause".to_owned()]);
+}
+
+// Regression (t-312): in landscape the reduce chevron had no header around
+// it; its whole row (cover and title) now reduces.
+#[test]
+fn ui_landscape_lecture_cover_tap_reduces() {
+    let ui = lecture(LANDSCAPE);
+    ui.tap(120.0, 90.0); // The cover.
+    ui.boot(); // The Library: open the show.
+
+    assert_that!(ui.calls()).is_equal_to(vec!["select-show 1".to_owned()]);
 }

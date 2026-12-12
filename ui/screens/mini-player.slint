@@ -1,5 +1,5 @@
 // Mini-player on the Library (t-243), shown while `playback != stopped`:
-// a 72 px band at the bottom in portrait, a 156 px rail on the right in
+// an 80 px band at the bottom in portrait, a 156 px rail on the right in
 // landscape. Touching it opens Lecture; its round button pauses or resumes.
 
 import { Theme } from "../theme.slint";
@@ -44,8 +44,10 @@ export component MiniPlayer inherits Rectangle {
         VerticalLayout {
             alignment: center;
             RoundButton {
-                size: Theme.touch-back;
-                icon: root.playing ? Icons.pause : Icons.play;
+                size: Theme.touch-action;
+                icon: root.playing ? Icons.pause-32 : Icons.play-32;
+                // Down to the screen edge and over the band's margins (t-312).
+                reach: Theme.s3;
                 focused: root.focused;
                 clicked => { root.toggled(); }
             }

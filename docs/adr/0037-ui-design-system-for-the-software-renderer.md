@@ -1,6 +1,6 @@
 # ADR-0037: UI design system for the software renderer
 
-- Status: Accepted
+- Status: Accepted; amended by ADR-0043 (touch target sizes)
 - Date: 2026-12-06
 - Related: t-241, t-242, ADR-0034 (simulator, `Pod` contract),
   ADR-0006 (rotation)

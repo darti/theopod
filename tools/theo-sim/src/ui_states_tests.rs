@@ -366,7 +366,7 @@ fn lecture_with_a_banner_fits(size: PhysicalSize) {
     ui.pod().set_network(NetworkState::Offline);
 
     assert_that!(ui.banner()).is_equal_to(Some(OFFLINE.to_string()));
-    assert_that!(ui.cover()).is_equal_to(if size == PORTRAIT { 88.0 } else { 64.0 });
+    assert_that!(ui.cover()).is_equal_to(64.0);
     assert_that!(ui.closable()).is_equal_to(0);
     // The volume row is the lowest control in both orientations.
     let height = f32::from(u16::try_from(size.height).expect("small window"));

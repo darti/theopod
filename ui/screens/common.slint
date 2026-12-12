@@ -51,11 +51,13 @@ export global Format {
 // 56 px back target (←, or the "reduce" chevron of Lecture).
 export component BackButton inherits Rectangle {
     in property <image> icon: Icons.back;
+    // Pressed through a larger zone around it (its header, t-312).
+    in property <bool> lit: false;
     callback clicked();
     width: Theme.touch-back;
     height: Theme.touch-back;
     border-radius: self.height / 2;
-    background: touch.inside ? Theme.abysse : transparent;
+    background: touch.inside || root.lit ? Theme.abysse : transparent;
     Icon {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
@@ -66,7 +68,9 @@ export component BackButton inherits Rectangle {
     }
 }
 
-// 56 px screen header: optional back target, then a title.
+// 56 px screen header: optional back target, then a title. With a back
+// target, the whole header goes back: the 56 px disc alone was too small a
+// target (t-312).
 export component Header inherits Rectangle {
     in property <string> title;
     // 30 px "Bibliothèque" (the root screen), else 26 px.
@@ -77,6 +81,15 @@ export component Header inherits Rectangle {
 
     height: Theme.header-height;
 
+    back-zone := PressArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        enabled: root.has-back;
+        activated => { root.back(); }
+    }
+
     HorizontalLayout {
         padding-left: root.has-back ? Theme.s1 : Theme.screen-margin;
         padding-right: Theme.screen-margin;
@@ -85,6 +98,7 @@ export component Header inherits Rectangle {
             alignment: center;
             BackButton {
                 icon: root.back-icon;
+                lit: back-zone.inside;
                 clicked => { root.back(); }
             }
         }

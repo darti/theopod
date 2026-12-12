@@ -1,4 +1,4 @@
-// One episode of the Épisodes list (t-243): 112 px, or 216 px expanded with
+// One episode of the Épisodes list (t-243): 112 px, or 224 px expanded with
 // the Lire / Écouté / Réveil buttons.
 
 import { Theme } from "../theme.slint";
@@ -154,6 +154,7 @@ export component EpisodeRow inherits Row {
             spacing: Theme.s2;
             Button {
                 horizontal-stretch: 1;
+                height: Theme.touch-large;
                 kind: ButtonKind.primary;
                 text: "Lire";
                 has-icon: root.wide;
@@ -165,6 +166,7 @@ export component EpisodeRow inherits Row {
             }
             Button {
                 horizontal-stretch: 1;
+                height: Theme.touch-large;
                 text: root.ep.played ? "Déjà écouté" : "Écouté";
                 has-icon: root.wide;
                 icon: Icons.check;
@@ -177,6 +179,7 @@ export component EpisodeRow inherits Row {
             }
             Button {
                 horizontal-stretch: 1;
+                height: Theme.touch-large;
                 text: "Réveil";
                 has-icon: root.wide;
                 icon: Icons.alarm;

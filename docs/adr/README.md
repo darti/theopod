@@ -38,9 +38,10 @@
 | [0034](0034-simulate-the-ui-on-the-host.md) | Simulate the UI on the host | Accepted |
 | [0035](0035-poll-the-pmic-and-wake-on-the-rtc-timer.md) | Poll the PMIC and wake on the RTC timer | Accepted; board checks pending; amends ADR-0008 |
 | [0036](0036-compute-the-alarm-in-a-pure-crate.md) | Compute the alarm in a pure crate | Accepted |
-| [0037](0037-ui-design-system-for-the-software-renderer.md) | UI design system for the software renderer | Accepted |
+| [0037](0037-ui-design-system-for-the-software-renderer.md) | UI design system for the software renderer | Accepted; amended by ADR-0043 |
 | [0038](0038-name-the-fault-that-takes-podcasts-offline.md) | Name the fault that takes podcasts offline | Accepted; board check pending |
 | [0039](0039-navigate-the-ui-with-boot-and-pwr.md) | Navigate the UI with BOOT and PWR | Accepted; amends ADR-0008 |
 | [0040](0040-mirror-the-catalogue-for-the-ui.md) | Mirror the catalogue for the UI | Accepted; board check pending |
 | [0041](0041-index-each-shows-episodes.md) | Index each show's episodes | Accepted; board check pending; amended by ADR-0042 |
 | [0042](0042-group-a-shows-episodes-by-year-and-month.md) | Group a show's episodes by year and month | Accepted; board check pending (t-301); amends ADR-0039 |
+| [0043](0043-enlarge-the-touch-targets.md) | Enlarge the touch targets | Accepted; amends ADR-0037 |

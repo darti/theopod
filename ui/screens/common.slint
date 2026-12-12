@@ -68,9 +68,9 @@ export component BackButton inherits Rectangle {
     }
 }
 
-// 56 px screen header: optional back target, then a title. With a back
-// target, the whole header goes back: the 56 px disc alone was too small a
-// target (t-312).
+// 56 px screen header: optional back target, then a title (none if empty:
+// Lecture puts its banner there, t-319). With a back target, the whole
+// header goes back: the 56 px disc alone was too small a target (t-312).
 export component Header inherits Rectangle {
     in property <string> title;
     // 30 px "Bibliothèque" (the root screen), else 26 px.
@@ -106,7 +106,7 @@ export component Header inherits Rectangle {
             text: root.title;
             vertical-alignment: center;
         }
-        if !root.root-screen: TextTitle {
+        if !root.root-screen && root.title != "": TextTitle {
             text: root.title;
             vertical-alignment: center;
         }

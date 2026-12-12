@@ -34,9 +34,11 @@ Lecture in landscape leaves little height to grow the drawings themselves.
 
 ## Consequences
 
-- With a banner (t-244), Lecture's cover drops to 64 px in both
-  orientations (it was 88 in portrait) and, in landscape, the transport to
-  64 px; landscape then fits with no spare pixel.
+- A banner (t-244) has no room for a row of its own in Lecture: it takes
+  the place of the header's title in portrait, of the title's second line
+  in landscape (t-319); Lecture keeps its sizes. (First shipped as a
+  banner row with a 64 px cover and transport; t-319 replaced it.) A tap
+  on the banner does nothing; only its close target acts.
 - Portrait Lecture is tight: a few px between the transport and volume
   rows; a new row there needs room taken elsewhere.
 - Taps on a header title now go back; a future tappable header element

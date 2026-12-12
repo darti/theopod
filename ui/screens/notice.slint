@@ -35,16 +35,23 @@ export global Notices {
 }
 
 // The banner with its margins; a screen instantiates it only while it is
-// visible and `Notices.kind` is not `none`.
+// visible and `Notices.kind` is not `none`. `inline`, it fills its slot
+// with no margin: Lecture sets it in place of a title, so the banner takes
+// no row of its own (t-319). That slot reduces Lecture: an inline banner
+// takes the taps on it (only its close target acts).
 export component Notice inherits Rectangle {
+    in property <bool> inline: false;
     property <NoticeKind> kind: Notices.kind;
+    property <length> margin: root.inline ? 0px : Theme.list-margin;
 
-    height: Theme.banner-height + Theme.s2;
+    height: Theme.banner-height + (root.inline ? 0px : Theme.s2);
+
+    if root.inline: TouchArea { }
 
     Banner {
-        x: Theme.list-margin;
-        y: 0;
-        width: parent.width - 2 * Theme.list-margin;
+        x: root.margin;
+        y: root.inline ? (parent.height - self.height) / 2 : 0px;
+        width: parent.width - 2 * root.margin;
         text: Notices.text;
         icon: root.kind == NoticeKind.battery ? Icons.alert
             : root.kind == NoticeKind.charging ? Icons.bolt

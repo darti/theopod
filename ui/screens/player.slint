@@ -17,9 +17,8 @@ export enum PlayerControl { rewind, play, forward, volume-down, volume-up }
 // Cover tile. No cover in the contract (reported): the placeholder.
 // MVP: t-265
 component Cover inherits Rectangle {
-    in property <length> size: Theme.cover-size;
-    width: root.size;
-    height: root.size;
+    width: Theme.cover-size;
+    height: Theme.cover-size;
     border-radius: Theme.radius-card;
     background: Theme.abysse;
     Icon {
@@ -104,11 +103,9 @@ export component Player inherits Rectangle {
 
     property <bool> playing: Pod.playback == PlaybackState.playing;
     property <bool> known: Pod.duration-s > 0;
-    // With a banner (56 px) the cover shrinks to 64 px and, in landscape, the
-    // transport to 64 (t-312: the 72/88 px controls left no room for it).
+    // A banner takes the place of text, never a row (t-319): the header's
+    // "Lecture" in portrait, the title's second line in landscape.
     property <bool> notice: root.visible && Notices.kind != NoticeKind.none;
-    property <length> cover: root.notice ? 64px : Theme.cover-size;
-    property <length> transport: root.notice && root.wide ? Theme.touch-action : Theme.touch-large;
 
     // BOOT short.
     public function activate() {
@@ -139,7 +136,7 @@ export component Player inherits Rectangle {
         x: 0;
         y: 0;
         width: root.width;
-        height: Theme.s1 + root.cover;
+        height: Theme.s1 + Theme.cover-size;
         enabled: root.wide;
         activated => { root.back(); }
     }
@@ -147,23 +144,26 @@ export component Player inherits Rectangle {
     VerticalLayout {
         // Portrait: header, then the cover and title.
         if !root.wide: Header {
-            title: "Lecture";
+            title: root.notice ? "" : "Lecture";
             back-icon: Icons.chevron-down;
             back => { root.back(); }
+            if root.notice: Notice {
+                inline: true;
+                horizontal-stretch: 1;
+            }
         }
-        if !root.wide && root.notice: Notice { }
         if !root.wide: HorizontalLayout {
             padding-left: Theme.screen-margin;
             padding-right: Theme.screen-margin;
             spacing: Theme.s4;
-            Cover { size: root.cover; }
+            Cover { }
             // The spec asks 22/600 and a scrolling marquee past 3 lines;
             // 26/600 is the nearest style: 2 lines fit the cover height,
             // then it elides (ADR-0037, ADR-0039).
             TextTitle {
                 text: Pod.now-playing-title;
                 wrap: word-wrap;
-                height: root.cover;
+                height: Theme.cover-size;
             }
         }
         // Landscape: chevron, cover and title on one row, which reduces
@@ -181,14 +181,17 @@ export component Player inherits Rectangle {
                     clicked => { root.back(); }
                 }
             }
-            Cover { size: root.cover; }
-            TextTitle {
-                text: Pod.now-playing-title;
-                wrap: word-wrap;
-                height: root.cover;
+            Cover { }
+            VerticalLayout {
+                spacing: Theme.s2;
+                TextTitle {
+                    text: Pod.now-playing-title;
+                    wrap: word-wrap;
+                    height: Theme.cover-size - (root.notice ? Theme.banner-height + Theme.s2 : 0px);
+                }
+                if root.notice: Notice { inline: true; }
             }
         }
-        if root.wide && root.notice: Notice { }
 
         VerticalLayout {
             padding-left: Theme.screen-margin;
@@ -215,7 +218,7 @@ export component Player inherits Rectangle {
                     alignment: center;
                     Button {
                         width: 96px;
-                        height: root.transport;
+                        height: Theme.touch-large;
                         text: "15";
                         has-icon: true;
                         icon: Icons.rewind;
@@ -227,7 +230,7 @@ export component Player inherits Rectangle {
                     }
                 }
                 RoundButton {
-                    size: root.wide ? root.transport : 88px;
+                    size: root.wide ? Theme.touch-large : 88px;
                     icon: root.playing ? Icons.pause-32 : Icons.play-32;
                     enabled: Transport.loaded;
                     focused: root.cursor == PlayerControl.play;
@@ -237,7 +240,7 @@ export component Player inherits Rectangle {
                     alignment: center;
                     Button {
                         width: 96px;
-                        height: root.transport;
+                        height: Theme.touch-large;
                         text: "30";
                         has-icon: true;
                         icon-after: true;

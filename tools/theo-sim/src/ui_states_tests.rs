@@ -351,6 +351,56 @@ fn ui_charging_at_boot_shows_no_banner() {
     assert_that!(ui.banner()).is_none();
 }
 
+// Regression (t-319): Lecture's banner now sits in the zone that reduces;
+// closing it must not reduce.
+#[test]
+fn ui_lecture_banner_closes_without_reducing_in_portrait() {
+    lecture_banner_closes_without_reducing(PORTRAIT);
+}
+
+#[test]
+fn ui_lecture_banner_closes_without_reducing_in_landscape() {
+    lecture_banner_closes_without_reducing(LANDSCAPE);
+}
+
+fn lecture_banner_closes_without_reducing(size: PhysicalSize) {
+    let ui = lecture(size);
+    ui.pod().set_battery_percent(8);
+    ui.settle();
+    ui.close_banner();
+    ui.boot(); // Still Lecture: BOOT pauses.
+
+    assert_that!(ui.banner()).is_none();
+    assert_that!(ui.calls()).is_equal_to(vec!["pause".to_owned()]);
+}
+
+// Regression (t-319): a tap on the banner itself fell through to the zone
+// that reduces Lecture.
+#[test]
+fn ui_lecture_banner_tap_does_not_reduce_in_portrait() {
+    lecture_banner_tap_does_not_reduce(PORTRAIT);
+}
+
+#[test]
+fn ui_lecture_banner_tap_does_not_reduce_in_landscape() {
+    lecture_banner_tap_does_not_reduce(LANDSCAPE);
+}
+
+fn lecture_banner_tap_does_not_reduce(size: PhysicalSize) {
+    let ui = lecture(size);
+    ui.pod().set_network(NetworkState::Offline);
+    let banner = ElementHandle::find_by_element_type_name(&ui.window, "Banner")
+        .next()
+        .expect("a banner");
+    let at = banner.absolute_position();
+    ui.tap(at.x + 40.0, at.y + banner.size().height / 2.0);
+    ui.boot(); // Still Lecture: BOOT pauses.
+
+    assert_that!(ui.calls()).is_equal_to(vec!["pause".to_owned()]);
+}
+
+// Regression (t-319): the banner row pushed the 72/88 px controls off the
+// screen; with the banner in a title's place, nothing below moves.
 #[test]
 fn ui_lecture_with_a_banner_fits_in_portrait() {
     lecture_with_a_banner_fits(PORTRAIT);
@@ -364,14 +414,18 @@ fn ui_lecture_with_a_banner_fits_in_landscape() {
 fn lecture_with_a_banner_fits(size: PhysicalSize) {
     let ui = lecture(size);
     ui.pod().set_volume(60);
+    let seek = ui.bottom_of("SeekBar");
+    let volume = ui.bottom_of("VolumeBar");
     ui.pod().set_network(NetworkState::Offline);
 
     assert_that!(ui.banner()).is_equal_to(Some(OFFLINE.to_string()));
-    assert_that!(ui.cover()).is_equal_to(64.0);
+    assert_that!(ui.cover()).is_equal_to(96.0);
     assert_that!(ui.closable()).is_equal_to(0);
     // The volume row is the lowest control in both orientations.
     let height = f32::from(u16::try_from(size.height).expect("small window"));
     assert_that!(ui.bottom_of("VolumeBar")).is_less_than_or_equal_to(height);
+    assert_that!(ui.bottom_of("SeekBar")).is_equal_to(seek);
+    assert_that!(ui.bottom_of("VolumeBar")).is_equal_to(volume);
 
     ui.pod().set_network(NetworkState::Online);
     assert_that!(ui.cover()).is_equal_to(96.0);

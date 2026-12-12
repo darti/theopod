@@ -415,7 +415,7 @@ fn lecture_with_a_banner_fits(size: PhysicalSize) {
     let ui = lecture(size);
     ui.pod().set_volume(60);
     let seek = ui.bottom_of("SeekBar");
-    let volume = ui.bottom_of("VolumeBar");
+    let volume = ui.bottom_of("VolumeRow");
     ui.pod().set_network(NetworkState::Offline);
 
     assert_that!(ui.banner()).is_equal_to(Some(OFFLINE.to_string()));
@@ -423,9 +423,9 @@ fn lecture_with_a_banner_fits(size: PhysicalSize) {
     assert_that!(ui.closable()).is_equal_to(0);
     // The volume row is the lowest control in both orientations.
     let height = f32::from(u16::try_from(size.height).expect("small window"));
-    assert_that!(ui.bottom_of("VolumeBar")).is_less_than_or_equal_to(height);
+    assert_that!(ui.bottom_of("VolumeRow")).is_less_than_or_equal_to(height);
     assert_that!(ui.bottom_of("SeekBar")).is_equal_to(seek);
-    assert_that!(ui.bottom_of("VolumeBar")).is_equal_to(volume);
+    assert_that!(ui.bottom_of("VolumeRow")).is_equal_to(volume);
 
     ui.pod().set_network(NetworkState::Online);
     assert_that!(ui.cover()).is_equal_to(96.0);

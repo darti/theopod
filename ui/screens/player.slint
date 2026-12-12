@@ -63,18 +63,27 @@ component SeekBar inherits Rectangle {
     }
 }
 
-// The volume bar (t-287): a touch sets the volume where it lands (a jump,
-// as on any slider), a drag follows the finger even off the bar; a press
-// calls `volume-set` once per new value. A plain TouchArea: a slider takes
-// moves, not clicks. Touching it leaves the BOOT cursor where it was.
-component VolumeBar inherits Rectangle {
+// The volume row: icon, bar and value (t-287, t-329). A touch anywhere in
+// the row sets the volume where it lands on the bar (a jump, as on any
+// slider; the icon gives 0, the value 100), a drag follows the finger even
+// off the row; a press calls `volume-set` once per new value. A plain
+// TouchArea: a slider takes moves, not clicks. Touching it leaves the BOOT
+// cursor where it was. The touch zone stops where the buttons' `reach`
+// begins and reaches down as they do.
+component VolumeRow inherits Rectangle {
+    // How far the neighbours' touch zones reach into this row, on each side.
+    in property <length> inset: 0px;
+    // How far the touch zone reaches down, towards the screen edge.
+    in property <length> reach: 0px;
     height: Theme.touch-action;
     property <length> knob: 24px;
     property <int> sent: -1;
 
     function follow() {
-        // The knob's centre travels knob/2 ..= width - knob/2.
-        let at = (touch.mouse-x - root.knob / 2) / (root.width - root.knob);
+        // The knob's centre travels knob/2 ..= width - knob/2 of the bar.
+        // `touch` and `bar` both sit in the row's coordinates.
+        let x = touch.x + touch.mouse-x - bar.x;
+        let at = (x - root.knob / 2) / (bar.width - root.knob);
         let percent = Math.round(clamp(at, 0, 1) * 100);
         if (percent != root.sent) {
             root.sent = percent;
@@ -82,15 +91,36 @@ component VolumeBar inherits Rectangle {
         }
     }
 
-    ProgressBar {
-        y: (parent.height - self.height) / 2;
-        width: parent.width;
-        thickness: 8px;
-        knob: root.knob;
-        fill: Theme.ecume;
-        value: Pod.volume / 100;
+    HorizontalLayout {
+        spacing: Theme.s2;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.volume; }
+        }
+        bar := Rectangle {
+            horizontal-stretch: 1;
+            ProgressBar {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                thickness: 8px;
+                knob: root.knob;
+                fill: Theme.ecume;
+                value: Pod.volume / 100;
+            }
+        }
+        TextMeta {
+            text: Pod.volume;
+            min-width: 28px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
     }
     touch := TouchArea {
+        // Explicit: a child without `y` is centred, which would reach up.
+        x: root.inset;
+        y: 0;
+        width: root.width - 2 * root.inset;
+        height: root.height + root.reach;
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) {
                 root.sent = -1;
@@ -273,18 +303,12 @@ export component Player inherits Rectangle {
                     focused: root.cursor == PlayerControl.volume-down;
                     clicked => { root.run(PlayerControl.volume-down); }
                 }
-                VerticalLayout {
-                    alignment: center;
-                    Icon { source: Icons.volume; }
-                }
-                VolumeBar {
+                VolumeRow {
                     horizontal-stretch: 1;
-                }
-                TextMeta {
-                    text: Pod.volume;
-                    min-width: 28px;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
+                    // The buttons reach screen-margin sideways, past this
+                    // layout's s2 spacing: the zones meet without overlap.
+                    inset: Theme.screen-margin - Theme.s2;
+                    reach: Theme.screen-margin;
                 }
                 RoundButton {
                     size: Theme.touch-action;

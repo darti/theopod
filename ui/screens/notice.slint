@@ -44,7 +44,7 @@ export component Notice inherits Rectangle {
     property <NoticeKind> kind: Notices.kind;
     property <length> margin: root.inline ? 0px : Theme.list-margin;
 
-    height: Theme.banner-height + (root.inline ? 0px : Theme.s2);
+    height: root.inline ? Theme.banner-height : Theme.banner-row;
 
     if root.inline: TouchArea { }
 

@@ -190,11 +190,11 @@ export component Player inherits Rectangle {
             }
             Cover { source: Pod.now-playing-cover; }
             VerticalLayout {
-                spacing: Theme.s2;
+                spacing: Theme.banner-row - Theme.banner-height;
                 TextTitle {
                     text: Pod.now-playing-title;
                     wrap: word-wrap;
-                    height: Theme.cover-size - (root.notice ? Theme.banner-height + Theme.s2 : 0px);
+                    height: Theme.cover-size - (root.notice ? Theme.banner-row : 0px);
                 }
                 if root.notice: Notice { inline: true; }
             }

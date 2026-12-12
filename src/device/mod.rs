@@ -22,6 +22,8 @@
 //!   row; `Board::init` counts them and stops at the cap.
 //! - `dump_frame` (feature `frame-dump`): prints the framebuffer to the
 //!   serial log.
+//! - `stack_watch` (feature `stack-watch`): logs runtime stack high-water
+//!   marks of both cores.
 //!
 //! This is the only module that depends on esp-hal, the ESP runtime crates,
 //! pin assignments and panel geometry. Porting to another board means
@@ -52,6 +54,8 @@ mod psram_tx_buf;
 mod restart;
 mod sd;
 mod sleep;
+#[cfg(feature = "stack-watch")]
+pub(crate) mod stack_watch;
 pub(crate) mod storage;
 mod tls_aes;
 

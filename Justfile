@@ -31,6 +31,7 @@ lint: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features watchdog-loop -- -D warnings
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sleep-check -- -D warnings
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-check -- -D warnings
+    LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features stack-watch -- -D warnings
     THEO_PMIC_PROBE=set-rtc THEO_PMIC_PROBE_TIME=0 LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features pmic-probe -- -D warnings
     THEO_SD_PROVISION=format LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-provision -- -D warnings
     RUSTUP_TOOLCHAIN=stable cargo clippy -p theo-alarm -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}} --all-targets -- -D warnings
@@ -48,6 +49,12 @@ build: opencore-aacdec
 frame-check: (build-network "config/wifi.example.toml")
     PATH="{{gcc_path}}:${PATH}" xtensa-esp32s3-elf-objcopy -R .xt.prop -R .xt.lit target/xtensa-esp32s3-none-elf/release/theo-pod target/theo-pod.code && PATH="{{gcc_path}}:${PATH}" xtensa-esp32s3-elf-objdump -d --no-show-raw-insn -C target/theo-pod.code > target/theo-pod.dis
     main=$(PATH="{{gcc_path}}:${PATH}" xtensa-esp32s3-elf-size -A target/xtensa-esp32s3-none-elf/release/theo-pod | awk '$1 == ".stack" { print $2 }'); python3 -I tools/frame-check.py target/theo-pod.dis "__worker_task=43008" "player::__run_task=43008" "audio_out::__feed_task=2048" "TaskStorage<=$((main - 8192))"
+
+# Flash a credential-bearing image that logs each new stack high-water
+# mark of both cores, and record the log (t-328). Then sync, fetch covers
+# and download an episode to SD to reach the network task's deepest chain.
+stack-watch log="target/stack-watch.log" config="config/wifi.local.toml" port="": opencore-aacdec
+    THEO_WIFI_CONFIG={{quote(config)}} ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features local-network,stack-watch --monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee {{quote(log)}}
 
 # Compile a credential-bearing local image only with explicit opt-in. No hardware operation.
 build-network config="config/wifi.local.toml": opencore-aacdec

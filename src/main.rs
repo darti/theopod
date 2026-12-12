@@ -108,6 +108,9 @@ const DISPLAY_HEALTHY_AFTER: Duration = Duration::from_secs(60);
 
 #[device::entry]
 async fn main(spawner: Spawner) {
+    // First thing, so the board's bring-up is measured too (t-328).
+    #[cfg(feature = "stack-watch")]
+    let painted = device::stack_watch::StackRegion::core0().paint_below_here();
     let Board {
         mut display,
         button,
@@ -125,6 +128,13 @@ async fn main(spawner: Spawner) {
     device::spawn_audio(spawner);
     podcasts::spawn(spawner, wifi, usb);
     input::spawn(spawner, button, deep_sleep, touch, imu);
+    // Painting ran before the logger existed: report it now.
+    #[cfg(feature = "stack-watch")]
+    if painted {
+        spawner.spawn(device::stack_watch::watch_core0().expect("stack watch once"));
+    } else {
+        log::error!("stack watch: core0 main stack not painted, main runs elsewhere");
+    }
     #[cfg(feature = "audio-bench")]
     if let Some(hw) = device::audio_tone::take() {
         spawner.spawn(device::audio_tone::run(hw).expect("audio tone once"));

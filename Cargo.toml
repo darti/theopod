@@ -127,6 +127,9 @@ audio-bench = ["dep:nanomp3-core"]
 # serial; `THEO_PMIC_PROBE` picks watch, set-rtc or sleep (`just pmic-probe`,
 # t-238). Uses STORE0 like `sleep-check`, so the two exclude each other.
 pmic-probe = []
+# Paints the free stack of both cores at start and logs each new runtime
+# high-water mark (`just stack-watch`, t-328).
+stack-watch = []
 
 [build-dependencies]
 slint-build.workspace = true

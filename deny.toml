@@ -8,9 +8,6 @@ targets = ["xtensa-esp32s3-none-elf", "aarch64-apple-darwin", "x86_64-unknown-li
 # Known unmaintained crates, pulled in by the esp-hal ecosystem with no
 # replacement upstream; any other advisory still fails the audit.
 ignore = [
-    # User approved 2026-11-01 for current features only; reassess before 2026-12-01.
-    # Any reqwless TLS enablement invalidates this exception.
-    { id = "RUSTSEC-2026-0387", reason = "Dormant reqwless p256 TLS client; see docs/podcast-security-assessment.md" },
     { id = "RUSTSEC-2024-0436", reason = "paste: proc-macro via esp-hal and riscv, no replacement upstream" },
     { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml: build time only, via esp-config and serde_yaml" },
     # Slint dependencies (t-138): unmaintained, not vulnerable, no replacement
@@ -74,4 +71,6 @@ allow-git = [
     "https://github.com/embassy-rs/embedded-tls",
     "https://github.com/embassy-rs/embassy",
     "https://github.com/embassy-rs/unitrait",
+    # Unreleased 0.14.1: p256 only behind the disabled TLS feature (t-317).
+    "https://github.com/embassy-rs/reqwless",
 ]

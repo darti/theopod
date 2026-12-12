@@ -62,7 +62,7 @@ license.workspace = true
 nanomp3-core = { version = "0.2", default-features = false, optional = true }
 esp-radio = { version = "=1.0.0-beta.1", features = ["esp32s3", "wifi", "esp-alloc", "unstable"] }
 embassy-net = { version = "0.9", features = ["tcp", "dhcpv4", "dns", "medium-ethernet"] }
-reqwless = { version = "0.14", default-features = false, features = [] }
+reqwless = { git = "https://github.com/embassy-rs/reqwless", rev = "29fb47fb1f6e0e79699d3782b95168c07edd751c", default-features = false, features = [] }
 embedded-tls = { git = "https://github.com/embassy-rs/embedded-tls", rev = "cf5f25f13a31ffcd40904def44b942c1b6c9425b", default-features = false, features = ["webpki", "p256", "p384", "ed25519", "rsa"] }
 embassy-crypto-rustcrypto = { git = "https://github.com/embassy-rs/embassy", rev = "443643e3291cad2b46d536b708bc2fc8fe2b17ab", features = ["embassy-crypto-sha256", "embassy-crypto-sha384", "embassy-crypto-hmac-sha256", "embassy-crypto-hmac-sha384", "embassy-crypto-p256-ecdh", "embassy-crypto-p256-ecdsa", "embassy-crypto-p384-ecdsa", "embassy-crypto-ed25519"] }
 embedded-io-async.workspace = true

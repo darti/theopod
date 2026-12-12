@@ -36,6 +36,20 @@ export global AlarmWeeks {
     public pure function days(week: AlarmWeek) -> [AlarmDay] {
         return week == AlarmWeek.a ? Pod.alarm-week-a : Pod.alarm-week-b;
     }
+
+    public pure function biweekly() -> bool {
+        return Pod.alarm-periodicity == AlarmPeriodicity.every-other-week;
+    }
+
+    // The week `offset` weeks from this one: A every week, else alternating
+    // from the current week.
+    public pure function week-at(offset: int) -> AlarmWeek {
+        if (!AlarmWeeks.biweekly()) {
+            return AlarmWeek.a;
+        }
+        let other = Pod.alarm-current-week == AlarmWeek.a ? AlarmWeek.b : AlarmWeek.a;
+        return Math.mod(offset, 2) == 0 ? Pod.alarm-current-week : other;
+    }
 }
 
 // A day: "MAR" over "7h05", or "off" with a contour outline. Galet while
@@ -181,8 +195,9 @@ export component AlarmOverview inherits Rectangle {
     property <AlarmWeek> week: AlarmWeek.a;
     callback back();
     callback open-day(AlarmWeek, int);
+    callback open-period();
 
-    property <bool> biweekly: Pod.alarm-periodicity == AlarmPeriodicity.every-other-week;
+    property <bool> biweekly: AlarmWeeks.biweekly();
     // Every week rings week A's days.
     property <AlarmWeek> shown: root.biweekly ? root.week : AlarmWeek.a;
     property <[AlarmDay]> days: AlarmWeeks.days(root.shown);
@@ -335,15 +350,20 @@ export component AlarmOverview inherits Rectangle {
                     }
                 }
 
-                // Inert until their screens (t-335, t-336). MVP: t-335
+                // Playlist is inert until its screen. MVP: t-336
                 if root.wide: HorizontalLayout {
                     spacing: Theme.s2;
-                    PeriodicityRow { wide: true; }
+                    period-row-wide := PeriodicityRow {
+                        wide: true;
+                        clicked => { root.open-period(); }
+                    }
                     PlaylistRow { wide: true; }
                 }
                 if !root.wide: VerticalLayout {
                     spacing: Theme.s2;
-                    PeriodicityRow { }
+                    period-row := PeriodicityRow {
+                        clicked => { root.open-period(); }
+                    }
                     PlaylistRow { }
                 }
             }

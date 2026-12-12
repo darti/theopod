@@ -1,5 +1,6 @@
-//! Alarm screens of the firmware UI (t-333, t-334): the Réveil overview,
-//! opened from the Library's chip, and the day editor it opens.
+//! Alarm screens of the firmware UI (t-333, t-334, t-335): the Réveil
+//! overview, opened from the Library's chip, and the day editor and
+//! Périodicité it opens.
 //!
 //! Like the other UI tests, these check what the UI asks of `Pod`: the
 //! screen shown is read from the calls a tap or BOOT makes there.
@@ -10,7 +11,7 @@ use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
 use slint::platform::{PointerEventButton, WindowEvent};
 
 use super::*;
-use crate::{AlarmDay, AlarmPeriodicity, AlarmWeek};
+use crate::{AlarmDay, AlarmPeriodicity, AlarmWeek, AlarmWeeks};
 
 /// 7h05, the weekday alarm.
 const WEEKDAY: i32 = 7 * 60 + 5;
@@ -320,4 +321,240 @@ fn ui_alarm_landscape_picker_clears_the_ok_column() {
         .expect("no OK button");
 
     assert_that!(right).is_less_than_or_equal_to(ok.absolute_position().x);
+}
+
+// Périodicité (t-335).
+
+impl Ui {
+    /// The id `name` in the orientation of `size`: landscape ids end in `-wide`.
+    fn oriented(size: PhysicalSize, component: &str, name: &str) -> String {
+        let suffix = if size.width > size.height {
+            "-wide"
+        } else {
+            ""
+        };
+        format!("{component}::{name}{suffix}")
+    }
+
+    /// Opens Périodicité from the Library, through Réveil.
+    fn open_period(&self, size: PhysicalSize) {
+        self.open_alarm();
+        self.tap_id(&Self::oriented(size, "AlarmOverview", "period-row"), 0);
+    }
+
+    /// A tap on Périodicité's option `name`.
+    fn tap_option(&self, size: PhysicalSize, name: &str) {
+        self.tap_id(&Self::oriented(size, "AlarmPeriod", name), 0);
+    }
+
+    /// How many of Périodicité's options `name` are instantiated.
+    fn options(&self, size: PhysicalSize, name: &str) -> usize {
+        ElementHandle::find_by_element_id(&self.window, &Self::oriented(size, "AlarmPeriod", name))
+            .count()
+    }
+
+    /// Sets every other week in `Pod`, `current` being this week.
+    fn set_every_other_week(&self, current: AlarmWeek) {
+        let pod = self.window.global::<Pod>();
+        pod.set_alarm_periodicity(AlarmPeriodicity::EveryOtherWeek);
+        pod.set_alarm_current_week(current);
+    }
+
+    /// The preview's 4 weeks, from this one.
+    fn preview_weeks(&self) -> Vec<AlarmWeek> {
+        let weeks = self.window.global::<AlarmWeeks>();
+        (0..4).map(|offset| weeks.invoke_week_at(offset)).collect()
+    }
+}
+
+/// The logged `alarm-set-periodicity` call.
+fn set_call(periodicity: AlarmPeriodicity, current: AlarmWeek) -> String {
+    format!("alarm-set-periodicity {periodicity:?} {current:?}")
+}
+
+#[test]
+fn ui_alarm_period_taps_choose_in_portrait() {
+    taps_choose(PORTRAIT);
+}
+
+#[test]
+fn ui_alarm_period_taps_choose_in_landscape() {
+    taps_choose(LANDSCAPE);
+}
+
+/// Each option, tapped, sets its periodicity; this week stays as it is
+/// but for A and B.
+fn taps_choose(size: PhysicalSize) {
+    let ui = alarm_ui(size, 1);
+    ui.set_every_other_week(AlarmWeek::B);
+    ui.open_period(size);
+    for option in ["every-week", "every-other-week", "week-a", "week-b"] {
+        ui.tap_option(size, option);
+    }
+
+    assert_that!(ui.calls()).is_equal_to(vec![
+        set_call(AlarmPeriodicity::EveryWeek, AlarmWeek::B),
+        set_call(AlarmPeriodicity::EveryOtherWeek, AlarmWeek::B),
+        set_call(AlarmPeriodicity::EveryOtherWeek, AlarmWeek::A),
+        set_call(AlarmPeriodicity::EveryOtherWeek, AlarmWeek::B),
+    ]);
+}
+
+#[test]
+fn ui_alarm_period_boot_chooses_every_week_in_force() {
+    let ui = alarm_ui(PORTRAIT, 1);
+    ui.open_period(PORTRAIT);
+    ui.boot();
+
+    assert_that!(ui.calls()).is_equal_to(vec![set_call(AlarmPeriodicity::EveryWeek, AlarmWeek::A)]);
+}
+
+#[test]
+fn ui_alarm_period_boot_chooses_every_other_week_in_force() {
+    let ui = alarm_ui(PORTRAIT, 1);
+    ui.set_every_other_week(AlarmWeek::B);
+    ui.open_period(PORTRAIT);
+    ui.boot();
+
+    assert_that!(ui.calls()).is_equal_to(vec![set_call(
+        AlarmPeriodicity::EveryOtherWeek,
+        AlarmWeek::B,
+    )]);
+}
+
+#[test]
+fn ui_alarm_period_boot_follows_a_tap_in_portrait() {
+    boot_follows_a_tap(PORTRAIT);
+}
+
+#[test]
+fn ui_alarm_period_boot_follows_a_tap_in_landscape() {
+    boot_follows_a_tap(LANDSCAPE);
+}
+
+/// The tap on B moves the focus: BOOT then sends B again, not the default.
+fn boot_follows_a_tap(size: PhysicalSize) {
+    let ui = alarm_ui(size, 1);
+    ui.set_every_other_week(AlarmWeek::A);
+    ui.open_period(size);
+    ui.tap_option(size, "week-b");
+    ui.boot();
+
+    let b = set_call(AlarmPeriodicity::EveryOtherWeek, AlarmWeek::B);
+    assert_that!(ui.calls()).is_equal_to(vec![b.clone(), b]);
+}
+
+#[test]
+fn ui_alarm_period_reopening_resets_the_focus() {
+    let ui = alarm_ui(PORTRAIT, 1);
+    ui.set_every_other_week(AlarmWeek::A);
+    ui.open_period(PORTRAIT);
+    ui.tap_option(PORTRAIT, "week-b");
+    ui.pwr();
+    ui.pwr();
+    ui.open_period(PORTRAIT);
+    ui.boot();
+
+    assert_that!(ui.calls()).is_equal_to(vec![
+        set_call(AlarmPeriodicity::EveryOtherWeek, AlarmWeek::B),
+        set_call(AlarmPeriodicity::EveryOtherWeek, AlarmWeek::A),
+    ]);
+}
+
+#[test]
+fn ui_alarm_period_boot_on_a_hidden_week_chooses_every_week() {
+    let ui = alarm_ui(PORTRAIT, 1);
+    ui.set_every_other_week(AlarmWeek::A);
+    ui.open_period(PORTRAIT);
+    ui.tap_option(PORTRAIT, "week-b");
+    // Every week, set elsewhere: the week options disappear.
+    ui.window
+        .global::<Pod>()
+        .set_alarm_periodicity(AlarmPeriodicity::EveryWeek);
+    ui.boot();
+
+    assert_that!(ui.calls()).is_equal_to(vec![
+        set_call(AlarmPeriodicity::EveryOtherWeek, AlarmWeek::B),
+        set_call(AlarmPeriodicity::EveryWeek, AlarmWeek::A),
+    ]);
+}
+
+#[test]
+fn ui_alarm_period_week_choice_follows_the_periodicity_in_portrait() {
+    week_choice_follows_the_periodicity(PORTRAIT);
+}
+
+#[test]
+fn ui_alarm_period_week_choice_follows_the_periodicity_in_landscape() {
+    week_choice_follows_the_periodicity(LANDSCAPE);
+}
+
+/// A and B show every other week only.
+fn week_choice_follows_the_periodicity(size: PhysicalSize) {
+    let ui = alarm_ui(size, 1);
+    ui.open_period(size);
+    let every_week = (ui.options(size, "week-a"), ui.options(size, "week-b"));
+    ui.set_every_other_week(AlarmWeek::A);
+    let every_other_week = (ui.options(size, "week-a"), ui.options(size, "week-b"));
+
+    assert_that!(every_week).is_equal_to((0, 0));
+    assert_that!(every_other_week).is_equal_to((1, 1));
+}
+
+#[test]
+fn ui_alarm_period_preview_every_week_is_week_a() {
+    let ui = alarm_ui(PORTRAIT, 1);
+    ui.window
+        .global::<Pod>()
+        .set_alarm_current_week(AlarmWeek::B);
+
+    assert_that!(ui.preview_weeks()).is_equal_to(vec![AlarmWeek::A; 4]);
+}
+
+#[test]
+fn ui_alarm_period_preview_alternates_from_this_week() {
+    let ui = alarm_ui(PORTRAIT, 1);
+    ui.set_every_other_week(AlarmWeek::A);
+    let from_a = ui.preview_weeks();
+    ui.set_every_other_week(AlarmWeek::B);
+    let from_b = ui.preview_weeks();
+
+    use AlarmWeek::{A, B};
+    assert_that!(from_a).is_equal_to(vec![A, B, A, B]);
+    assert_that!(from_b).is_equal_to(vec![B, A, B, A]);
+}
+
+#[test]
+fn ui_alarm_period_pwr_goes_back_to_the_overview() {
+    let ui = alarm_ui(PORTRAIT, 1);
+    ui.open_period(PORTRAIT);
+    ui.pwr();
+    ui.tap_id("AlarmOverview::master", 0);
+
+    assert_that!(ui.calls()).is_equal_to(vec!["alarm-toggle".to_owned()]);
+}
+
+#[test]
+fn ui_alarm_period_preview_fits_in_portrait() {
+    preview_fits(PORTRAIT);
+}
+
+#[test]
+fn ui_alarm_period_preview_fits_in_landscape() {
+    preview_fits(LANDSCAPE);
+}
+
+/// With both choices shown, the 4th week ends above the 8 px bottom padding
+/// (scale factor 1: logical = physical pixels).
+fn preview_fits(size: PhysicalSize) {
+    let ui = alarm_ui(size, 1);
+    ui.set_every_other_week(AlarmWeek::A);
+    ui.open_period(size);
+    // One orientation's preview is instantiated.
+    let rows: Vec<_> = ElementHandle::find_by_element_type_name(&ui.window, "WeekRow").collect();
+    assert_that!(rows.len()).is_equal_to(4);
+    let last = &rows[3];
+    let bottom = last.absolute_position().y + last.size().height;
+
+    assert_that!(bottom).is_less_than_or_equal_to(size.height as f32 - 8.0);
 }

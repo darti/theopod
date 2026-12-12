@@ -270,6 +270,11 @@ impl Ui {
                 .push(format!("alarm-set-day-time {week:?} {day} {minute}"));
         });
         let log = calls.clone();
+        pod.on_alarm_set_periodicity(move |periodicity, current| {
+            log.borrow_mut()
+                .push(format!("alarm-set-periodicity {periodicity:?} {current:?}"));
+        });
+        let log = calls.clone();
         let rows = wake.clone();
         let wake_rows = wake.clone();
         pod.on_wake_add(move |id| {

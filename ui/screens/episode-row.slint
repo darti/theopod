@@ -86,6 +86,9 @@ export component EpisodeRow inherits Row {
     callback act(EpisodeAction);
 
     property <bool> ready: root.ep.download == DownloadState.downloaded;
+    // Never started: not played, not started, download not failed.
+    property <bool> fresh: !root.ep.played && root.ep.position-s == 0
+        && root.ep.download != DownloadState.failed;
     property <string> meta: Format.episode-meta(root.ep, Pod.network == NetworkState.offline);
 
     raised: root.open;
@@ -120,6 +123,16 @@ export component EpisodeRow inherits Row {
                 }
                 HorizontalLayout {
                     spacing: Theme.s1;
+                    // Corail dot: never started (ADR-0044).
+                    if root.fresh: VerticalLayout {
+                        alignment: center;
+                        fresh-dot := Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: Theme.corail;
+                        }
+                    }
                     TextMeta {
                         text: root.meta;
                         color: root.ep.download == DownloadState.failed ? Theme.corail : Theme.galet;

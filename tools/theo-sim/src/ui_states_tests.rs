@@ -1,5 +1,6 @@
 //! Special states of the firmware UI (t-244): the full screens (no SD card,
-//! no show) and the banners under the header (network, battery, charging).
+//! no show), the banners under the header (network, battery, charging) and
+//! the corail dot of a never-started episode (t-315).
 //!
 //! The software renderer compiles accessibility out, so no text is findable
 //! by label: the tests count the elements of a type instead. A banner is
@@ -374,4 +375,48 @@ fn lecture_with_a_banner_fits(size: PhysicalSize) {
 
     ui.pod().set_network(NetworkState::Online);
     assert_that!(ui.cover()).is_equal_to(96.0);
+}
+
+/// The corail dots of the visible episode rows (t-315, ADR-0044).
+fn fresh_dots(ui: &Ui) -> usize {
+    ElementHandle::find_by_element_id(&ui.window, "EpisodeRow::fresh-dot").count()
+}
+
+#[test]
+fn ui_fresh_dot_marks_only_never_started_episodes() {
+    let started = Episode {
+        position_s: 30,
+        ..episode(103, DownloadState::Downloaded)
+    };
+    let played = Episode {
+        played: true,
+        ..episode(104, DownloadState::Downloaded)
+    };
+    let ui = Ui::new(
+        vec![
+            episode(101, DownloadState::Downloaded),
+            episode(102, DownloadState::Queued),
+            started,
+            played,
+            episode(105, DownloadState::Failed),
+        ],
+        &[],
+    );
+    ui.boot(); // Library: open the show.
+
+    // 101 (downloaded) and 102 (queued); not started, played nor failed.
+    assert_that!(fresh_dots(&ui)).is_equal_to(2);
+}
+
+#[test]
+fn ui_fresh_dot_goes_once_the_episode_is_played() {
+    let ui = Ui::new(vec![episode(101, DownloadState::Queued)], &[]);
+    ui.boot(); // Library: open the show.
+    assert_that!(fresh_dots(&ui)).is_equal_to(1);
+
+    ui.boot(); // Expand the row.
+    ui.boot(); // Écouté (Lire is disabled: not downloaded).
+
+    assert_that!(ui.calls()).contains("mark-played 101".to_owned());
+    assert_that!(fresh_dots(&ui)).is_equal_to(0);
 }

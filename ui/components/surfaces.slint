@@ -50,10 +50,10 @@ export component Row inherits Rectangle {
 }
 
 
-// Count badge: lagon pill, at least 48x36.
+// Count badge: corail pill, at least 48x36 (ADR-0044).
 export component Badge inherits Rectangle {
     in property <int> count;
-    in property <color> fill: Theme.lagon;
+    in property <color> fill: Theme.corail;
     width: max(Theme.touch-min, label.preferred-width + 2 * Theme.s3);
     height: 36px;
     border-radius: self.height / 2;

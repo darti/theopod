@@ -1,6 +1,6 @@
 # ADR-0042: Group a show's episodes by year and month
 
-- Status: Accepted; amends ADR-0041 (show index), ADR-0034 (contract),
+- Status: Accepted; amended by ADR-0044 (badge colour); amends ADR-0041 (show index), ADR-0034 (contract),
   ADR-0039 (PWR skips single-entry levels)
 - Date: 2026-12-11
 - Related: t-286, ADR-0041 (show index), ADR-0040 (catalogue mirror),
@@ -18,7 +18,7 @@ buttons. Episodes carry a publication date (or none).
 - **Navigation.** A show opens on its years, a year on its months, a month
   on its episodes (UTC months; the undated episodes are year 0, month 0,
   "Sans date", listed last). Each year and month row shows its unplayed
-  count as a lagon badge, or a galet check at 0. A level with a single
+  count as a lagon badge (corail since ADR-0044), or a galet check at 0. A level with a single
   entry is skipped both ways: the backend selects it, and PWR goes back past
   it. Each level is its own screen of 80 px rows, like the Library.
 - **Contract** (`ui/pod.slint`). `years` and `months` (`Period { year,

@@ -15,6 +15,7 @@ import { Icons } from "../icons.slint";
 import { Pod, AlarmDay, AlarmWeek, AlarmPeriodicity } from "../pod.slint";
 import { Icon, Row, Toggle, FocusRing, PressArea } from "../components.slint";
 import { Format, Header } from "common.slint";
+import { Lookup } from "lookup.slint";
 
 export global DayName {
     // "LUN" for a tile (0 = Monday).
@@ -179,12 +180,12 @@ component PeriodicityRow inherits LinkRow {
         : root.wide ? "1 sem. sur 2" : "une semaine sur deux";
 }
 
-// The next episode ("prochain : n°2") comes with its screen. MVP: t-336
+// Its size and the next ring's episode (`Lookup.wake-summary`).
 component PlaylistRow inherits LinkRow {
     in property <bool> wide;
     icon: Icons.playlist;
     title: root.wide ? "Playlist" : "Playlist Réveil";
-    subtitle: Pod.wake-playlist.length <= 1 ? Pod.wake-playlist.length + " épisode" : Pod.wake-playlist.length + " épisodes";
+    subtitle: Lookup.wake-summary(root.wide);
 }
 
 export component AlarmOverview inherits Rectangle {
@@ -196,6 +197,7 @@ export component AlarmOverview inherits Rectangle {
     callback back();
     callback open-day(AlarmWeek, int);
     callback open-period();
+    callback open-playlist();
 
     property <bool> biweekly: AlarmWeeks.biweekly();
     // Every week rings week A's days.
@@ -350,21 +352,25 @@ export component AlarmOverview inherits Rectangle {
                     }
                 }
 
-                // Playlist is inert until its screen. MVP: t-336
                 if root.wide: HorizontalLayout {
                     spacing: Theme.s2;
                     period-row-wide := PeriodicityRow {
                         wide: true;
                         clicked => { root.open-period(); }
                     }
-                    PlaylistRow { wide: true; }
+                    playlist-row-wide := PlaylistRow {
+                        wide: true;
+                        clicked => { root.open-playlist(); }
+                    }
                 }
                 if !root.wide: VerticalLayout {
                     spacing: Theme.s2;
                     period-row := PeriodicityRow {
                         clicked => { root.open-period(); }
                     }
-                    PlaylistRow { }
+                    playlist-row := PlaylistRow {
+                        clicked => { root.open-playlist(); }
+                    }
                 }
             }
         }

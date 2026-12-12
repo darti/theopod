@@ -22,6 +22,9 @@ mod states;
 #[path = "ui_alarm_tests.rs"]
 mod alarm;
 
+#[path = "ui_wake_tests.rs"]
+mod wake;
+
 const SHOW: i32 = 1;
 
 /// Portrait, the default device orientation.
@@ -280,6 +283,10 @@ impl Ui {
         pod.on_wake_add(move |id| {
             log.borrow_mut().push(format!("wake-add {id}"));
             rows.push(wake_row(id));
+        });
+        let log = calls.clone();
+        pod.on_wake_move(move |id, index| {
+            log.borrow_mut().push(format!("wake-move {id} {index}"));
         });
         let log = calls.clone();
         pod.on_wake_remove(move |id| {

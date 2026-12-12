@@ -1,0 +1,223 @@
+// Playlist Réveil (t-336, docs/design/README.md §5d, mockup 10): the Wake
+// playlist in its order, the episode the next ring plays on abysse. Modifier
+// shows ↑ ↓ × on each row to reorder or remove (no drag and drop); episodes
+// are added from Épisodes (the Réveil button of an expanded row), which the
+// last button points to.
+//
+// Focus: Modifier, OK while editing. BOOT enters or leaves the edit mode;
+// PWR leaves it, else goes back. An empty playlist has nothing to edit:
+// Modifier is disabled and the edit mode ends with the last row.
+
+import { Theme } from "../theme.slint";
+import { TextBody, TextLabel, TextMeta, TextSmall } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Pod, WakeEpisode } from "../pod.slint";
+import { Icon, Button, ButtonKind, RoundButton } from "../components.slint";
+import { Header } from "common.slint";
+
+// The state under a title: the next ring's episode (corail, the alarm icon
+// for the mockup's ▶, which the embedded fonts lack), played, downloaded or
+// not yet. The contract gives no show title nor download
+// progress for a Wake episode. MVP: t-345
+component WakeState inherits HorizontalLayout {
+    in property <WakeEpisode> ep;
+
+    spacing: Theme.s1;
+    if root.ep.next || root.ep.played || !root.ep.downloaded: VerticalLayout {
+        alignment: center;
+        Icon {
+            source: root.ep.next ? Icons.alarm : root.ep.played ? Icons.check : Icons.download;
+            color: root.ep.next ? Theme.corail : Theme.galet;
+        }
+    }
+    TextMeta {
+        text: root.ep.next ? "prochain" : root.ep.played ? "Écouté"
+            : root.ep.downloaded ? "Prêt" : "Pas téléchargé";
+        color: root.ep.next ? Theme.corail : Theme.galet;
+        vertical-alignment: center;
+    }
+}
+
+// An entry: its number, title and state; while editing ↑ ↓, the title on two
+// lines, and ×. Not a button: Épisodes plays an episode.
+component WakeRow inherits Rectangle {
+    in property <WakeEpisode> ep;
+    in property <int> index;
+    in property <int> count;
+    in property <bool> editing;
+    callback up();
+    callback down();
+    callback remove();
+
+    border-radius: Theme.radius-button;
+    background: root.ep.next ? Theme.abysse : transparent;
+
+    HorizontalLayout {
+        padding-left: root.editing ? Theme.s2 : Theme.s3;
+        padding-right: Theme.s2;
+        spacing: Theme.s2;
+
+        if !root.editing: TextMeta {
+            width: 28px;
+            text: root.index + 1;
+            color: root.ep.next ? Theme.corail : Theme.galet;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if !root.editing: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            TextBody {
+                text: root.ep.title;
+                color: root.ep.played && !root.ep.next ? Theme.galet : Theme.ecume;
+            }
+            WakeState { ep: root.ep; }
+        }
+
+        if root.editing: VerticalLayout {
+            alignment: center;
+            up := RoundButton {
+                size: Theme.touch-min;
+                kind: ButtonKind.secondary;
+                icon: Icons.arrow-up;
+                enabled: root.index > 0;
+                clicked => { root.up(); }
+            }
+        }
+        if root.editing: VerticalLayout {
+            alignment: center;
+            down := RoundButton {
+                size: Theme.touch-min;
+                kind: ButtonKind.secondary;
+                icon: Icons.arrow-down;
+                enabled: root.index < root.count - 1;
+                clicked => { root.down(); }
+            }
+        }
+        if root.editing: TextLabel {
+            horizontal-stretch: 1;
+            text: root.ep.title;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        if root.editing: VerticalLayout {
+            alignment: center;
+            remove := RoundButton {
+                size: Theme.touch-min;
+                kind: ButtonKind.secondary;
+                icon: Icons.close;
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
+
+export component AlarmPlaylist inherits Rectangle {
+    callback back();
+    // "Ajouter depuis la bibliothèque": Épisodes add to the playlist.
+    callback add();
+
+    property <bool> editing;
+    // The contract's cap (WAKE_PLAYLIST_MAX): `wake-add` ignores more.
+    property <bool> full: Pod.wake-playlist.length >= 50;
+    // Nothing left to edit: the edit mode ends.
+    property <bool> empty: Pod.wake-playlist.length == 0;
+    changed empty => {
+        if (root.empty) {
+            root.editing = false;
+        }
+    }
+
+    // On opening: out of the edit mode, at the top.
+    public function reset() {
+        root.editing = false;
+        list.content-y = 0px;
+    }
+
+    // BOOT short: enters or leaves the edit mode.
+    public function activate() {
+        root.editing = !root.editing && !root.empty;
+    }
+
+    // PWR short: true when it left the edit mode (else the caller goes back).
+    public function leave() -> bool {
+        if (root.editing) {
+            root.editing = false;
+            return true;
+        }
+        false
+    }
+
+    VerticalLayout {
+        Header {
+            title: "Playlist Réveil";
+            back => { root.back(); }
+            VerticalLayout {
+                alignment: center;
+                edit := Button {
+                    height: Theme.touch-min;
+                    compact: true;
+                    text: root.editing ? "OK" : "Modifier";
+                    icon: Icons.check;
+                    has-icon: root.editing;
+                    kind: root.editing ? ButtonKind.primary : ButtonKind.secondary;
+                    enabled: !root.empty;
+                    focused: !root.empty;
+                    clicked => { root.activate(); }
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            list := Flickable {
+                width: parent.width;
+                height: parent.height;
+                // Leaving the edit mode or removing a row shortens the list: no
+                // blank past its end.
+                changed content-height => {
+                    self.content-y = max(min(0px, self.height - self.content-height), self.content-y);
+                }
+                VerticalLayout {
+                    padding: Theme.s2;
+                    padding-left: Theme.list-margin;
+                    padding-right: Theme.list-margin;
+                    spacing: Theme.s2;
+                    for ep[i] in Pod.wake-playlist: WakeRow {
+                        height: Theme.show-row-height;
+                        ep: ep;
+                        index: i;
+                        count: Pod.wake-playlist.length;
+                        editing: root.editing;
+                        up => { Pod.wake-move(ep.id, i - 1); }
+                        down => { Pod.wake-move(ep.id, i + 1); }
+                        remove => { Pod.wake-remove(ep.id); }
+                    }
+                    if !root.editing: add := Button {
+                        text: "Ajouter depuis la bibliothèque";
+                        icon: Icons.plus;
+                        has-icon: true;
+                        compact: true;
+                        enabled: !root.full;
+                        clicked => { root.add(); }
+                    }
+                    if !root.editing: TextSmall {
+                        text: "Le réveil joue le prochain épisode non écouté et téléchargé, à la suite du dernier joué.";
+                        color: Theme.galet;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            // Scroll indicator, only when the list overflows (as the Library).
+            if list.content-height > list.height: Rectangle {
+                x: parent.width - 6px;
+                width: 4px;
+                height: max(24px, parent.height * parent.height / list.content-height);
+                y: (parent.height - self.height) * (-list.content-y) / (list.content-height - list.height);
+                border-radius: 2px;
+                background: Theme.galet;
+            }
+        }
+    }
+}

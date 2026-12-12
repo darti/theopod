@@ -1,7 +1,7 @@
 // Device window (t-243): status bar, then the Library, a show (its Années,
-// Mois or Épisodes, t-286), Lecture, or Réveil with its day editor (t-333)
-// and Périodicité (t-335), in portrait (368x448) or landscape (448x368), the
-// layout chosen by `width > height`.
+// Mois or Épisodes, t-286), Lecture, or Réveil with its day editor (t-333),
+// Périodicité (t-335) and Playlist (t-336), in portrait (368x448) or
+// landscape (448x368), the layout chosen by `width > height`.
 //
 // Keys (docs/design/README.md, "Focus et boutons"): the firmware forwards
 // BOOT as Return; short PWR arrives as Escape, from the simulator's PWR
@@ -26,9 +26,10 @@ import { Notices } from "screens/notice.slint";
 import { AlarmOverview } from "screens/alarm.slint";
 import { AlarmDayEditor } from "screens/alarm-day.slint";
 import { AlarmPeriod } from "screens/alarm-period.slint";
+import { AlarmPlaylist } from "screens/alarm-playlist.slint";
 
 // `episodes` is an opened show, at the level `Pod` selected (`level`).
-enum Screen { library, episodes, player, alarm, alarm-day, alarm-period }
+enum Screen { library, episodes, player, alarm, alarm-day, alarm-period, alarm-playlist }
 enum Level { years, months, episodes }
 
 export component MainWindow inherits Window {
@@ -143,6 +144,8 @@ export component MainWindow inherits Window {
             alarm-day.activate();
         } else if (root.screen == Screen.alarm-period) {
             alarm-period.activate();
+        } else if (root.screen == Screen.alarm-playlist) {
+            alarm-playlist.activate();
         } else {
             player.activate();
         }
@@ -164,6 +167,10 @@ export component MainWindow inherits Window {
             root.screen = Screen.library;
         } else if (root.screen == Screen.alarm-day || root.screen == Screen.alarm-period) {
             root.screen = Screen.alarm;
+        } else if (root.screen == Screen.alarm-playlist) {
+            if (!alarm-playlist.leave()) {
+                root.screen = Screen.alarm;
+            }
         } else {
             root.screen = root.player-from;
         }
@@ -354,6 +361,10 @@ export component MainWindow inherits Window {
                     alarm-period.reset();
                     root.screen = Screen.alarm-period;
                 }
+                open-playlist => {
+                    alarm-playlist.reset();
+                    root.screen = Screen.alarm-playlist;
+                }
             }
             alarm-day := AlarmDayEditor {
                 // Explicit bounds: a screen's layout constraints must not reach
@@ -384,6 +395,22 @@ export component MainWindow inherits Window {
                 visible: root.screen == Screen.alarm-period;
                 wide: root.wide;
                 back => { root.screen = Screen.alarm; }
+            }
+            alarm-playlist := AlarmPlaylist {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.alarm-playlist;
+                back => { root.screen = Screen.alarm; }
+                // Episodes are added from Épisodes, reached from the Library.
+                add => { root.screen = Screen.library; }
             }
         }
     }

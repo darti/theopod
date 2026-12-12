@@ -52,6 +52,41 @@ export global Lookup {
             || self.next10(id, 30) || self.next10(id, 40);
     }
 
+    // Index of the episode the next ring plays, -1 when none (the tone).
+    // Five blocks of ten: the contract's 50-row cap (WAKE_PLAYLIST_MAX).
+    public pure function wake-next-index() -> int {
+        let a = self.next-index10(0);
+        let b = self.next-index10(10);
+        let c = self.next-index10(20);
+        let d = self.next-index10(30);
+        let e = self.next-index10(40);
+        return a >= 0 ? a : b >= 0 ? b : c >= 0 ? c : d >= 0 ? d : e;
+    }
+
+    // Réveil's Playlist row subtitle: its size and, when one plays, the
+    // next ring's episode ("prochain : n°2"; "prochain n°2" alone in the
+    // narrow landscape tile).
+    public pure function wake-summary(wide: bool) -> string {
+        let count = Pod.wake-playlist.length;
+        let next = self.wake-next-index();
+        let size = count + (count <= 1 ? " épisode" : " épisodes");
+        return next < 0 ? size
+            : wide ? "prochain n°" + (next + 1)
+            : size + " · prochain : n°" + (next + 1);
+    }
+
+    pure function is-next(i: int) -> bool {
+        return i < Pod.wake-playlist.length && Pod.wake-playlist[i].next;
+    }
+
+    pure function next-index10(s: int) -> int {
+        return self.is-next(s) ? s : self.is-next(s + 1) ? s + 1 : self.is-next(s + 2) ? s + 2
+            : self.is-next(s + 3) ? s + 3 : self.is-next(s + 4) ? s + 4
+            : self.is-next(s + 5) ? s + 5 : self.is-next(s + 6) ? s + 6
+            : self.is-next(s + 7) ? s + 7 : self.is-next(s + 8) ? s + 8
+            : self.is-next(s + 9) ? s + 9 : -1;
+    }
+
     pure function next-at(id: int, i: int) -> bool {
         return self.wake-at(id, i) && Pod.wake-playlist[i].next;
     }

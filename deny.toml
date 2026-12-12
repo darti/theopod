@@ -9,9 +9,8 @@ targets = ["xtensa-esp32s3-none-elf", "aarch64-apple-darwin", "x86_64-unknown-li
 # replacement upstream; any other advisory still fails the audit.
 ignore = [
     # User approved 2026-11-01 for current features only; reassess before 2026-12-01.
-    # Any client private key / reqwless TLS enablement invalidates these exceptions.
+    # Any reqwless TLS enablement invalidates this exception.
     { id = "RUSTSEC-2026-0387", reason = "Dormant reqwless p256 TLS client; see docs/podcast-security-assessment.md" },
-    { id = "RUSTSEC-2023-0071", reason = "RSA public signature verification only, no private key; see docs/podcast-security-assessment.md" },
     { id = "RUSTSEC-2024-0436", reason = "paste: proc-macro via esp-hal and riscv, no replacement upstream" },
     { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml: build time only, via esp-config and serde_yaml" },
     # Slint dependencies (t-138): unmaintained, not vulnerable, no replacement

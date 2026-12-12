@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-embedded-tls = { git = "https://github.com/embassy-rs/embedded-tls", rev = "6487c62bb084c33361822022e21836ddfd48388f", default-features = false }
+embedded-tls = { git = "https://github.com/embassy-rs/embedded-tls", rev = "cf5f25f13a31ffcd40904def44b942c1b6c9425b", default-features = false }
 embassy-futures.workspace = true
 embedded-io-async.workspace = true
 heapless = { version = "0.9", default-features = false }

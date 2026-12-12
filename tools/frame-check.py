@@ -4,8 +4,8 @@
 Frame sizes are only visible in the disassembly: the xtensa `entry a1, N`
 immediate or, past 32 KiB, an `l32r` literal subtracted from a1
 (`sub aX, a1, aY; movsp a1, aX`). From each task's poll function this walks
-the direct calls (`callN`) and the indirect calls whose target an `l32r` loads
-(`callxN`), and sums the deepest chain of frames. Calls through vtables are not
+the direct calls (`call0`, `call8`) and the indirect calls whose target an `l32r`
+loads (`callx0`, `callx8`), and sums the deepest chain of frames. Calls through vtables are not
 resolved: keep a margin below the real stack size. A 53 KB request frame on
 core1's 48 KiB SD owner stack, then a 99 KB network chain on core0's 47 KB main
 stack, both overflowed on the board (t-133).
@@ -26,8 +26,13 @@ ENTRY = re.compile(r"\bentry\s+a1, (0x[0-9a-f]+|\d+)")
 LITERAL = re.compile(r"\bl32r\s+(a\d+), .*\(([0-9a-f]+)(?: <[^()]*>)?\)\s*$")
 SUB_SP = re.compile(r"\bsub\s+(a\d+), a1, (a\d+)")
 MOVSP = re.compile(r"\bmovsp\s+a1, (a\d+)")
-CALL = re.compile(r"\bcall(?:0|4|8|12)\s+([0-9a-f]+)\b")
-CALLX = re.compile(r"\bcallx(?:0|4|8|12)\s+(a\d+)")
+# Rust and the C blobs use the windowed ABI's call8 only: a call4 or call12 is
+# inline data (a jump table) objdump decodes as code. Checked on the t-314
+# image: the only call4 landing on a function entry outside such data are
+# xtensa-lx-rt's reset and exception vectors, which no task calls. Counting one linked the
+# audio feeder to a Slint UI chain, 5,344 B on a 2,048 B bound (t-314).
+CALL = re.compile(r"\bcall(?:0|8)\s+([0-9a-f]+)\b")
+CALLX = re.compile(r"\bcallx(?:0|8)\s+(a\d+)")
 TASK = "TaskStorage<"
 PROLOGUE_LINES = 24
 

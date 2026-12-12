@@ -391,6 +391,20 @@ impl<D: SectorIo, A: Allocator + Clone> UnitMedia<D, A> {
         Ok((plan.dirty, n))
     }
 
+    /// Plans `want` units and stages them; `Invalid` when the plan holds
+    /// fewer than `least`. Not inlined, so the 4 KiB plan lives only in this
+    /// frame, not in the frame of `reset` or `grow` under the commit that
+    /// reaches redb's deep chain on the SD worker's stack (t-265). Also
+    /// synchronous, so the plan is never part of a future (see `stage`).
+    #[inline(never)]
+    fn stage_planned(&mut self, want: u32, least: u32) -> Result<(Dirty, usize), UnitError> {
+        let plan = self.plan(want);
+        if plan.units < least {
+            return Err(UnitError::Invalid);
+        }
+        self.stage(plan)
+    }
+
     /// Own staged units in one commit, before any data reaches them.
     fn own(
         &mut self,
@@ -441,16 +455,13 @@ impl<D: SectorIo, A: Allocator + Clone> UnitMedia<D, A> {
         }
         self.temp.clear();
         if want > 0 {
-            // Scoped so the plan is not part of this future (see `stage`).
-            let staged = {
-                let plan = self.plan(want);
-                if plan.units < want {
-                    // Free units exist but would need more than `MAX_EXTENTS`.
-                    return Err(UnitError::Invalid);
-                }
-                self.temp.id = Some(id);
-                self.stage(plan)
-            };
+            // `Invalid`: free units exist but would need more than
+            // `MAX_EXTENTS` (`stage` itself never returns it).
+            let staged = self.stage_planned(want, want);
+            if matches!(staged, Err(UnitError::Invalid)) {
+                return Err(UnitError::Invalid);
+            }
+            self.temp.id = Some(id);
             let result = match staged {
                 Ok(staged) => self.own(cat, id, staged),
                 Err(error) => Err(error),
@@ -470,15 +481,9 @@ impl<D: SectorIo, A: Allocator + Clone> UnitMedia<D, A> {
         if self.table.free() == 0 {
             return Err(UnitError::Full);
         }
-        // Scoped so the plan is not part of this future (see `stage`).
-        let staged = {
-            let plan = self.plan(self.temp.owned.clamp(1, MAX_BATCH));
-            if plan.units == 0 {
-                // Free units exist, but none merges and the extents are full.
-                return Err(UnitError::Invalid);
-            }
-            self.stage(plan)?
-        };
+        // `Invalid`: free units exist, but none merges and the extents are
+        // full.
+        let staged = self.stage_planned(self.temp.owned.clamp(1, MAX_BATCH), 1)?;
         self.own(cat, id, staged)
     }
 

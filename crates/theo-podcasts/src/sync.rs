@@ -1,6 +1,7 @@
 //! Replayable bounded history reconciliation and durable all-pages checkpoints.
 use crate::{
     catalogue::{Catalogue, Error, IdentityKey, MAX_URL_BYTES, SubscriptionId, identity_key},
+    cover::COVER_URL_BYTES,
     radio_france::{FeedError, RadioFranceFeed},
 };
 use heapless::String;
@@ -13,9 +14,13 @@ pub struct Checkpoint {
     pub generation: u64,
     /// The show name from the first page (t-267); may be empty.
     pub title: String<SHOW_TITLE_BYTES>,
-    /// False for a checkpoint saved before titles (v1): its next sync is
-    /// unconditional, once, so the title arrives (t-267, ADR-0040).
-    pub titled: bool,
+    /// The channel cover URL from the first page (t-265); empty when the
+    /// feed has none.
+    pub cover: String<COVER_URL_BYTES>,
+    /// False for a checkpoint saved before covers (v1, v2): its next sync is
+    /// unconditional, once, so the title and cover arrive (t-267, t-265,
+    /// ADR-0040).
+    pub current: bool,
 }
 /// Longest show title kept, in bytes; longer ones are cut on a char boundary.
 pub const SHOW_TITLE_BYTES: usize = 128;
@@ -94,7 +99,8 @@ impl SyncSession {
                 pages: 0,
                 generation: 0,
                 title: String::new(),
-                titled: false,
+                cover: String::new(),
+                current: false,
             },
             prior: None,
             parser: RadioFranceFeed::new(),
@@ -124,7 +130,8 @@ impl SyncSession {
             addr_of_mut!((*checkpoint).pages).write(0);
             addr_of_mut!((*checkpoint).generation).write(0);
             addr_of_mut!((*checkpoint).title).write(String::new());
-            addr_of_mut!((*checkpoint).titled).write(false);
+            addr_of_mut!((*checkpoint).cover).write(String::new());
+            addr_of_mut!((*checkpoint).current).write(false);
             addr_of_mut!((*this).prior).write(None);
             RadioFranceFeed::init_in_place(&mut *addr_of_mut!((*this).parser).cast());
             addr_of_mut!((*this).phase).write(Phase::Failed);
@@ -181,7 +188,8 @@ impl SyncSession {
             pages,
             generation: checkpoint_generation,
             title,
-            titled,
+            cover,
+            current,
         } = checkpoint;
         *checkpoint_feed = feed;
         etag.clear();
@@ -189,7 +197,8 @@ impl SyncSession {
         *pages = 0;
         *checkpoint_generation = generation;
         title.clear();
-        *titled = false;
+        cover.clear();
+        *current = false;
         *session_prior = prior;
         parser.reset();
         *phase = Phase::Response;
@@ -208,7 +217,7 @@ impl SyncSession {
             && self.phase == Phase::Response
             && let Some(prior) = &self.prior
             && prior.pages == 1
-            && prior.titled
+            && prior.current
         {
             return Validators {
                 etag: (!prior.etag.is_empty()).then_some(prior.etag.as_str()),
@@ -301,7 +310,8 @@ impl SyncSession {
         let next = self.parser.finish().map_err(SyncError::Feed)?;
         if self.page == 0 {
             self.checkpoint.title = show_title(self.parser.title());
-            self.checkpoint.titled = true;
+            self.checkpoint.cover = crate::listing::truncated(self.parser.cover());
+            self.checkpoint.current = true;
         }
         match next {
             Some(next) => {
@@ -400,12 +410,18 @@ fn header<const N: usize>(s: Option<&str>) -> Result<String<N>, FeedError> {
     }
     String::try_from(s).map_err(|_| FeedError::Limit)
 }
-/// Checkpoint record layout without, then with, the show title.
+/// Checkpoint record layouts: without the show title, with it, then with the
+/// cover URL as well. Only the last is written.
 const VERSION_UNTITLED: u8 = 1;
 const VERSION_TITLED: u8 = 2;
+const VERSION_COVERED: u8 = 3;
 /// Version, pages, generation, then one `u16` length per string field.
 fn header_len(version: u8) -> usize {
-    let strings = if version == VERSION_TITLED { 4 } else { 3 };
+    let strings = match version {
+        VERSION_COVERED => 5,
+        VERSION_TITLED => 4,
+        _ => 3,
+    };
     13 + 2 * strings
 }
 /// `title` cut to [`SHOW_TITLE_BYTES`] on a char boundary.
@@ -426,16 +442,18 @@ impl Checkpoint {
             self.etag.as_str(),
             self.last_modified.as_str(),
             self.title.as_str(),
+            self.cover.as_str(),
         ];
-        let head = header_len(VERSION_TITLED);
+        let head = header_len(VERSION_COVERED);
         let n = head + fields.iter().map(|f| f.len()).sum::<usize>();
         let buf = buf.get_mut(..n)?;
-        buf[0] = VERSION_TITLED;
+        buf[0] = VERSION_COVERED;
         buf[1..5].copy_from_slice(&self.pages.to_le_bytes());
         buf[5..13].copy_from_slice(&self.generation.to_le_bytes());
         let mut at = head;
         for (i, value) in fields.iter().enumerate() {
-            buf[13 + i * 2..15 + i * 2].copy_from_slice(&(value.len() as u16).to_le_bytes());
+            let len = u16::try_from(value.len()).ok()?;
+            buf[13 + i * 2..15 + i * 2].copy_from_slice(&len.to_le_bytes());
             buf[at..at + value.len()].copy_from_slice(value.as_bytes());
             at += value.len();
         }
@@ -443,7 +461,7 @@ impl Checkpoint {
     }
     pub(crate) fn decode(buf: &[u8]) -> Option<Self> {
         let version = *buf.first()?;
-        if !matches!(version, VERSION_UNTITLED | VERSION_TITLED) {
+        if !matches!(version, VERSION_UNTITLED | VERSION_TITLED | VERSION_COVERED) {
             return None;
         }
         let head = header_len(version);
@@ -460,8 +478,13 @@ impl Checkpoint {
         let feed = String::try_from(field(0)?).ok()?;
         let etag = header(Some(field(1)?)).ok()?;
         let last_modified = header(Some(field(2)?)).ok()?;
-        let title = if version == VERSION_TITLED {
+        let title = if version >= VERSION_TITLED {
             String::try_from(field(3)?).ok()?
+        } else {
+            String::new()
+        };
+        let cover = if version >= VERSION_COVERED {
+            String::try_from(field(4)?).ok()?
         } else {
             String::new()
         };
@@ -475,7 +498,8 @@ impl Checkpoint {
             pages: u32::from_le_bytes(buf[1..5].try_into().ok()?),
             generation: u64::from_le_bytes(buf[5..13].try_into().ok()?),
             title,
-            titled: version == VERSION_TITLED,
+            cover,
+            current: version == VERSION_COVERED,
         };
         if out.pages == 0
             || out.pages > MAX_HISTORY_PAGES

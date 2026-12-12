@@ -68,6 +68,7 @@ fn rows_saturate_large_ids() {
     let show = fake::Show {
         id: u32::MAX,
         title: "x".into(),
+        cover_rgb: [0; 3],
     };
     assert_that!(show_row(&backend(), &show).id).is_equal_to(i32::MAX);
 }
@@ -127,4 +128,29 @@ fn summary_names_scenario_network_battery_playback() {
     assert_that!(text.contains("80%")).is_true();
     assert_that!(text.contains("playing")).is_true();
     assert_that!(text.contains("x30")).is_true();
+}
+
+fn pixel(image: &slint::Image, x: u32, y: u32) -> Option<[u8; 3]> {
+    let buffer = image.to_rgb8()?;
+    let width = usize::try_from(buffer.width()).ok()?;
+    let at = usize::try_from(y).ok()? * width + usize::try_from(x).ok()?;
+    let p = buffer.as_slice().get(at)?;
+    Some([p.r, p.g, p.b])
+}
+
+#[test]
+fn bind_now_playing_cover_matches_playing_show() {
+    let mut b = backend();
+    assert_that!(now_playing_cover(&b).size().width).is_equal_to(0);
+    let show2 = b.shows()[1].cover_rgb;
+    let show3 = b.shows()[2].cover_rgb;
+    assert_that!(show2).is_not_equal_to(show3);
+    apply(&mut b, Intent::Play(201));
+    // Browsing another show in the Library does not change the cover.
+    apply(&mut b, Intent::SelectShow(3));
+    let image = now_playing_cover(&b);
+    assert_that!(image.size().width).is_equal_to(96);
+    assert_that!(image.size().height).is_equal_to(96);
+    assert_that!(pixel(&image, 0, 0)).is_equal_to(Some(show2));
+    assert_that!(pixel(&image, 95, 95)).is_equal_to(Some(show2));
 }

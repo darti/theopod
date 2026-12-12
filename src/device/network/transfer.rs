@@ -17,6 +17,7 @@ use reqwless::{
 };
 use theo_podcasts::{
     catalogue::MAX_URL_BYTES,
+    cover::COVER_MAX_JPEG,
     download::DownloadOutcome,
     media::AUDIO_CHUNK,
     network_policy::{Purpose, Redirects, ResponseHeaders, Root, endpoint, log_host},
@@ -77,6 +78,8 @@ pub(super) struct Buffers {
     chunk: Vec<u8, &'static esp_alloc::ExternalMemory>,
     /// The audio step being stored while `chunk` is filled (t-160).
     back: Vec<u8, &'static esp_alloc::ExternalMemory>,
+    /// A cover body (t-265): empty, without capacity, outside a cover pass.
+    pub(super) cover: Vec<u8, &'static esp_alloc::ExternalMemory>,
 }
 fn buffer(n: usize) -> Result<Vec<u8, &'static esp_alloc::ExternalMemory>, Error> {
     let mut bytes = Vec::new_in(&esp_alloc::ExternalMemory);
@@ -96,6 +99,7 @@ impl Buffers {
             headers: buffer(8192)?,
             chunk: buffer(BODY_STEP_BYTES)?,
             back: buffer(BODY_STEP_BYTES)?,
+            cover: Vec::new_in(&esp_alloc::ExternalMemory),
         })
     }
 }
@@ -177,27 +181,29 @@ pub(super) async fn transfer(
         // ADR-0029), sent on every hop: a redirect ignores them, and
         // If-Range makes the final host send the whole body unless its
         // representation matches. One query site for both purposes: each
-        // awaited `Reply` costs 2 KB of this frame on core0's stack.
-        let (etag, modified, from) =
-            if purpose == Purpose::Audio || redirects.forward_conditionals() {
-                match domain(if purpose == Purpose::Audio {
-                    Command::DownloadRange
-                } else {
-                    Command::SyncConditionals
-                })
-                .await?
-                {
-                    Reply::Conditionals { etag, modified } => (etag, modified, 0),
-                    // The If-Range validator travels in `etag`.
-                    Reply::Range { from, validator } => (validator, heapless::String::new(), from),
-                    reply => {
-                        log::warn!("network: conditionals got {}", reply.name());
-                        return Err(Error::Protocol);
-                    }
-                }
+        // awaited `Reply` costs 2 KB of this frame on core0's stack. A cover
+        // is fetched unconditionally (t-265).
+        let (etag, modified, from) = if purpose == Purpose::Audio
+            || (purpose == Purpose::Feed && redirects.forward_conditionals())
+        {
+            match domain(if purpose == Purpose::Audio {
+                Command::DownloadRange
             } else {
-                (heapless::String::new(), heapless::String::new(), 0)
-            };
+                Command::SyncConditionals
+            })
+            .await?
+            {
+                Reply::Conditionals { etag, modified } => (etag, modified, 0),
+                // The If-Range validator travels in `etag`.
+                Reply::Range { from, validator } => (validator, heapless::String::new(), from),
+                reply => {
+                    log::warn!("network: conditionals got {}", reply.name());
+                    return Err(Error::Protocol);
+                }
+            }
+        } else {
+            (heapless::String::new(), heapless::String::new(), 0)
+        };
         if from > 0 {
             log::info!("network: resuming audio at {from} B");
         }
@@ -291,12 +297,14 @@ pub(super) async fn transfer(
                 })
                 .await?;
             }
+            // The body is kept in PSRAM, not handed to storage (t-265).
+            Purpose::Cover => buffers.cover.clear(),
         }
         let mut body = Body {
             reader: response.body().reader(),
             purpose,
             absolute: Instant::now()
-                + Duration::from_secs(if purpose == Purpose::Feed { 300 } else { 3600 }),
+                + Duration::from_secs(if purpose == Purpose::Audio { 3600 } else { 300 }),
             total: 0,
             started: Instant::now(),
             timing: &Timing::default(),
@@ -305,6 +313,7 @@ pub(super) async fn transfer(
         let mut sink = Store {
             purpose,
             timing: body.timing,
+            cover: &mut buffers.cover,
         };
         // Audio stores chunk N on core1 while chunk N+1 is read and
         // decrypted here (t-160); a feed chunk is consumed in parts, so it
@@ -426,10 +435,22 @@ impl<B: Read> theo_podcasts::body::BodyRead for Body<'_, B> {
 struct Store<'t> {
     purpose: Purpose,
     timing: &'t Timing,
+    /// Where a cover body accumulates, up to [`COVER_MAX_JPEG`].
+    cover: &'t mut Vec<u8, &'static esp_alloc::ExternalMemory>,
 }
 impl theo_podcasts::body::ChunkSink for Store<'_> {
     async fn store(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let (purpose, n) = (self.purpose, bytes.len());
+        if purpose == Purpose::Cover {
+            if self.cover.len().saturating_add(n) > COVER_MAX_JPEG {
+                return Err(protocol("cover over its size limit"));
+            }
+            self.cover
+                .try_reserve(n)
+                .map_err(|_| protocol("cover buffer"))?;
+            self.cover.extend_from_slice(bytes);
+            return Ok(());
+        }
         let store = Instant::now();
         let mut at = 0;
         let mut pending = 0;
@@ -454,6 +475,8 @@ impl theo_podcasts::body::ChunkSink for Store<'_> {
                         .ok_or(Error::Network)?;
                     (piece, Command::DownloadChunk(chunk))
                 }
+                // Kept in `cover` above, before any storage request.
+                Purpose::Cover => return Err(protocol("cover purpose")),
             };
             match (purpose, request(command).await?) {
                 (Purpose::Feed, Reply::Consumed(used)) if used > 0 && used <= piece => {

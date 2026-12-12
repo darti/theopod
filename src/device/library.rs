@@ -17,6 +17,7 @@ use embassy_sync::{
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use theo_podcasts::{
     catalogue::{EpisodeId, SubscriptionId},
+    cover::{COVER_BYTES, COVER_CHUNK, COVER_CHUNKS, CoverPixels, CoverRead, cover_read_due},
     listing::{Library, MAX_LISTED, Periods},
     runtime::{Command, Reply},
 };
@@ -52,6 +53,12 @@ pub struct Snapshot {
     pub library: Library,
 }
 
+/// A show's decoded cover: [`COVER_BYTES`] of little-endian RGB565 in PSRAM.
+pub struct Cover {
+    pub show: SubscriptionId,
+    pub pixels: CoverPixels<&'static esp_alloc::ExternalMemory>,
+}
+
 static ACTIONS: Channel<CriticalSectionRawMutex, Action, 8> = Channel::new();
 /// Swapped whole: the lock only ever clones or replaces the pointer, so no
 /// conversion or free runs with interrupts masked.
@@ -64,6 +71,13 @@ static GENERATION: AtomicU32 = AtomicU32::new(0);
 static SELECTED: AtomicU32 = AtomicU32::new(0);
 /// The year and month to list, packed by [`pack_period`]; 0 none.
 static SELECTED_PERIOD: AtomicU32 = AtomicU32::new(0);
+/// The show whose cover the player shows; 0 none, as [`SELECTED`].
+static PLAY_SHOW: AtomicU32 = AtomicU32::new(0);
+/// Swapped whole, like [`SNAPSHOT`].
+static COVER: Mutex<CriticalSectionRawMutex, RefCell<Option<Arc<Cover>>>> =
+    Mutex::new(RefCell::new(None));
+/// Bumped after each cover change; 0 until the first one.
+static COVER_GENERATION: AtomicU32 = AtomicU32::new(0);
 /// False once listing failed twice in a row; true again on success.
 static STORAGE_READY: AtomicBool = AtomicBool::new(true);
 /// True once the show index is complete; it stays so until reboot, so later
@@ -115,6 +129,33 @@ fn pack_period(year: Option<u16>, month: Option<u8>) -> u32 {
     (1 << 31) | (u32::from(year) << 8) | month
 }
 
+/// The player shows `show`'s cover from now on; the mirror task loads it at
+/// its next poll. `None` clears it.
+pub fn play_show(show: Option<SubscriptionId>) {
+    let id = show.and_then(|id| u32::try_from(id.0).ok());
+    PLAY_SHOW.store(id.unwrap_or(0), Ordering::Release);
+}
+
+fn playing_show() -> Option<SubscriptionId> {
+    let id = PLAY_SHOW.load(Ordering::Acquire);
+    (id != 0).then_some(SubscriptionId(u64::from(id)))
+}
+
+/// The cover of the show last given to [`play_show`]; `None` while loading or
+/// when it has none.
+pub fn cover() -> Option<Arc<Cover>> {
+    COVER.lock(|cell| cell.borrow().clone())
+}
+
+fn cover_published() -> bool {
+    COVER.lock(|cell| cell.borrow().is_some())
+}
+
+/// Changes each time [`cover`] would return something new.
+pub fn cover_generation() -> u32 {
+    COVER_GENERATION.load(Ordering::Acquire)
+}
+
 fn selected() -> Selection {
     let id = SELECTED.load(Ordering::Acquire);
     let period = SELECTED_PERIOD.load(Ordering::Acquire);
@@ -154,6 +195,7 @@ async fn run() {
     let mut link = network::link();
     let mut listed_at: Option<Instant> = None;
     let mut index_steps = 0u32;
+    let mut covered: Option<(CoverRead, Instant)> = None;
     loop {
         let mut due = listed_at.is_none_or(|at| {
             let period = if player::status().episode.is_some() {
@@ -176,6 +218,35 @@ async fn run() {
         while let Ok(action) = ACTIONS.try_receive() {
             due = true;
             act(action).await;
+        }
+        let playing = playing_show();
+        let cover_due = cover_read_due(
+            playing,
+            covered.map(|(read, _)| read),
+            covered.map_or(core::time::Duration::ZERO, |(_, at)| {
+                core::time::Duration::from_micros(at.elapsed().as_micros())
+            }),
+            core::time::Duration::from_micros(PERIOD.as_micros()),
+        );
+        if cover_due {
+            // A failed read is tried again at the next turn of this loop; a
+            // missing cover at the `PERIOD` cadence (the fetch may store it).
+            if let Ok(cover) = load_cover(playing).await {
+                let found = playing.is_none() || cover.is_some();
+                covered = Some((
+                    CoverRead {
+                        show: playing,
+                        found,
+                    },
+                    Instant::now(),
+                ));
+                let changed = (found && playing.is_some()) || cover_published();
+                let old = COVER.lock(|cell| cell.replace(cover));
+                drop(old);
+                if changed {
+                    COVER_GENERATION.fetch_add(1, Ordering::Release);
+                }
+            }
         }
         let selected = selected();
         due |= listed_for != Some(selected);
@@ -325,4 +396,44 @@ async fn list(selected: Selection) -> Result<Option<Box<Library>>, ()> {
     }
     library.episodes.truncate(MAX_LISTED);
     Ok(Some(library))
+}
+
+/// Reads `show`'s cover; `Ok(None)` when it has none (or a torn one), `Err`
+/// when storage failed.
+async fn load_cover(show: Option<SubscriptionId>) -> Result<Option<Arc<Cover>>, ()> {
+    let Some(show) = show else {
+        return Ok(None);
+    };
+    let mut pixels = allocator_api2::vec::Vec::new_in(&esp_alloc::ExternalMemory);
+    pixels.try_reserve_exact(COVER_BYTES).map_err(|_| ())?;
+    for index in 0..COVER_CHUNKS {
+        let index = u8::try_from(index).map_err(|_| ())?;
+        let request = read_cover_request(show, index)?;
+        match storage::command_boxed(request).await? {
+            Reply::CoverChunk(Some(chunk)) if chunk.len() <= COVER_CHUNK => {
+                pixels.extend_from_slice(&chunk);
+            }
+            Reply::CoverChunk(_) => return Ok(None),
+            _ => return Err(()),
+        }
+        Timer::after(GAP).await;
+    }
+    if pixels.len() != COVER_BYTES {
+        log::warn!(
+            "library: cover of show {} is {} bytes",
+            show.0,
+            pixels.len()
+        );
+        return Ok(None);
+    }
+    Ok(Some(Arc::new(Cover {
+        show,
+        pixels: CoverPixels(pixels),
+    })))
+}
+
+/// Not inlined: the `Command` stays off the mirror task's future.
+#[inline(never)]
+fn read_cover_request(show: SubscriptionId, index: u8) -> Result<super::sd::PodcastRequest, ()> {
+    storage::boxed(Command::ReadCover { show, index })
 }

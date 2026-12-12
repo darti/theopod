@@ -1,5 +1,6 @@
 //! Incremental, bounded parser for the Radio France RSS source.
 use crate::catalogue::*;
+use crate::cover::COVER_URL_BYTES;
 use heapless::String;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeedError {
@@ -50,6 +51,10 @@ pub struct RadioFranceFeed {
     item: OwnedEpisode,
     /// The `<channel><title>`, empty until met or when over the limit.
     channel_title: String<MAX_TITLE_BYTES>,
+    /// The channel `<itunes:image href>`, empty until met or when over the limit.
+    cover: String<COVER_URL_BYTES>,
+    /// A channel `itunes:image` was met: later ones never replace the cover.
+    cover_seen: bool,
     stack: Vec<String<64>, 16>,
     token: Vec<u8, 4096>,
     text: Vec<u8, MAX_URL_BYTES>,
@@ -101,6 +106,8 @@ impl RadioFranceFeed {
             addr_of_mut!((*item).enclosure_bytes).write(None);
             addr_of_mut!((*item).duration_seconds).write(None);
             addr_of_mut!((*this).channel_title).write(String::new());
+            addr_of_mut!((*this).cover).write(String::new());
+            addr_of_mut!((*this).cover_seen).write(false);
             addr_of_mut!((*this).stack).write(Vec::new());
             addr_of_mut!((*this).token).write(Vec::new());
             addr_of_mut!((*this).text).write(Vec::new());
@@ -132,6 +139,8 @@ impl RadioFranceFeed {
         let Self {
             item,
             channel_title,
+            cover,
+            cover_seen,
             stack,
             token,
             text,
@@ -169,6 +178,8 @@ impl RadioFranceFeed {
         *enclosure_bytes = None;
         *duration_seconds = None;
         channel_title.clear();
+        cover.clear();
+        *cover_seen = false;
         stack.clear();
         token.clear();
         text.clear();
@@ -200,6 +211,10 @@ impl RadioFranceFeed {
                 Err(e)
             }
         }
+    }
+    /// The channel `<itunes:image href>`; empty when absent or too long.
+    pub fn cover(&self) -> &str {
+        &self.cover
     }
     /// The feed's `<channel><title>`, trimmed; empty when absent or too long.
     pub fn title(&self) -> &str {
@@ -478,7 +493,22 @@ impl RadioFranceFeed {
         let channel_child = self.stack.len() == 2;
         let mut href = String::<MAX_URL_BYTES>::new();
         let mut rel = String::<16>::new();
+        let mut image = String::<COVER_URL_BYTES>::new();
+        let mut image_long = false;
         attributes(&value[n..], |key, decoded| {
+            if channel_child && local_name(name) == "image" && key == "href" {
+                // Over the cover limit is dropped, never a feed error.
+                if let Some(d) = decoded
+                    && image.push_str(d).is_err()
+                {
+                    image.clear();
+                    image_long = true;
+                } else if decoded.is_none() {
+                    image_long = true;
+                }
+                return Ok(());
+            }
+            let decoded = decoded.ok_or(FeedError::Limit)?;
             if key == "xmlns" || key.starts_with("xmlns:") {
                 let prefix = key.strip_prefix("xmlns:").unwrap_or("");
                 if prefix == "xmlns"
@@ -526,6 +556,7 @@ impl RadioFranceFeed {
             Ok(())
         })?;
         let namespace = self.namespace(name, false)?;
+        let itunes_image = channel_child && local_name(name) == "image" && namespace == ITUNES;
         if matches!(name, "rss" | "channel" | "item") && !namespace.is_empty() {
             return Err(FeedError::Source);
         }
@@ -538,6 +569,13 @@ impl RadioFranceFeed {
                 return Err(FeedError::Xml);
             }
             self.next = href;
+        }
+        if itunes_image && !self.cover_seen {
+            // The first channel image decides, even when its href is dropped.
+            self.cover_seen = true;
+            if !image_long {
+                self.cover = image;
+            }
         }
         self.stack
             .push(String::try_from(name).map_err(|_| FeedError::Limit)?)
@@ -632,6 +670,7 @@ fn declaration(input: &str) -> Result<(), FeedError> {
     }
     let mut state = 0;
     attributes(body, |key, value| {
+        let value = value.ok_or(FeedError::Limit)?;
         state = match (state, key, value) {
             (0, "version", "1.0") => 1,
             (1, "encoding", "UTF-8" | "utf-8") => 2,
@@ -683,9 +722,19 @@ fn entity_char(bytes: &[u8]) -> Result<char, FeedError> {
     }
     Ok(c)
 }
+fn push_decoded(
+    decoded: &mut Option<String<MAX_URL_BYTES>>,
+    push: impl FnOnce(&mut String<MAX_URL_BYTES>) -> bool,
+) {
+    if let Some(d) = decoded
+        && !push(d)
+    {
+        *decoded = None;
+    }
+}
 fn attributes(
     mut input: &str,
-    mut emit: impl FnMut(&str, &str) -> Result<(), FeedError>,
+    mut emit: impl FnMut(&str, Option<&str>) -> Result<(), FeedError>,
 ) -> Result<(), FeedError> {
     let mut names = Vec::<&str, 32>::new();
     while !input.is_empty() {
@@ -719,21 +768,20 @@ fn attributes(
         if raw.contains('<') {
             return Err(FeedError::Xml);
         }
-        let mut decoded = String::<MAX_URL_BYTES>::new();
+        // A value over the capacity reaches `emit` as `None`: each caller
+        // decides whether that is an error or a dropped optional value.
+        let mut decoded = Some(String::<MAX_URL_BYTES>::new());
         let mut rest = raw;
         while let Some(at) = rest.find('&') {
-            decoded
-                .push_str(&rest[..at])
-                .map_err(|_| FeedError::Limit)?;
+            push_decoded(&mut decoded, |d| d.push_str(&rest[..at]).is_ok());
             rest = &rest[at + 1..];
             let end = rest.find(';').ok_or(FeedError::Xml)?;
-            decoded
-                .push(entity_char(&rest.as_bytes()[..end])?)
-                .map_err(|_| FeedError::Limit)?;
+            let c = entity_char(&rest.as_bytes()[..end])?;
+            push_decoded(&mut decoded, |d| d.push(c).is_ok());
             rest = &rest[end + 1..];
         }
-        decoded.push_str(rest).map_err(|_| FeedError::Limit)?;
-        emit(name, &decoded)?;
+        push_decoded(&mut decoded, |d| d.push_str(rest).is_ok());
+        emit(name, decoded.as_deref())?;
         input = &input[end + 1..];
     }
     Ok(())

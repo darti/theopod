@@ -46,3 +46,4 @@
 | [0042](0042-group-a-shows-episodes-by-year-and-month.md) | Group a show's episodes by year and month | Accepted; board check pending (t-301); amends ADR-0039; amended by ADR-0044 |
 | [0043](0043-enlarge-the-touch-targets.md) | Enlarge the touch targets | Accepted; amends ADR-0037 |
 | [0044](0044-coral-marks-what-needs-attention.md) | Coral marks what needs attention | Accepted; amends ADR-0037, ADR-0042 |
+| [0045](0045-fetch-show-covers.md) | Fetch show covers | Accepted |

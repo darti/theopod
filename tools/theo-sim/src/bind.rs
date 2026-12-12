@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use slint::{Model, ModelRc, VecModel};
+use slint::{Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use theo_sim::backend as fake;
 
 use crate::{DownloadState, Episode, NetworkState, Period, PlaybackState, Pod, Show};
@@ -154,6 +154,9 @@ pub struct PodModels {
     years: Rc<VecModel<Period>>,
     months: Rc<VecModel<Period>>,
     episodes: Rc<VecModel<Episode>>,
+    /// The cover image last built, by show id: rebuilt only when the show
+    /// changes.
+    cover: RefCell<Option<(u32, Image)>>,
 }
 
 // By hand: Slint's `VecModel` has no `Debug`; row counts are what matters.
@@ -177,6 +180,7 @@ impl PodModels {
             years: Rc::new(VecModel::default()),
             months: Rc::new(VecModel::default()),
             episodes: Rc::new(VecModel::default()),
+            cover: RefCell::new(None),
         };
         pod.set_shows(ModelRc::from(models.shows.clone()));
         pod.set_years(ModelRc::from(models.years.clone()));
@@ -212,6 +216,24 @@ pub(crate) fn sync<T: Clone + PartialEq + 'static>(
     }
 }
 
+/// The fake cover side, as the firmware's 96x96 covers.
+const COVER_SIDE: u32 = 96;
+
+/// The cover of the playing show; an empty image when nothing plays.
+#[must_use]
+pub fn now_playing_cover(backend: &fake::Backend) -> Image {
+    backend
+        .now_playing_show()
+        .map_or_else(Image::default, |show| solid_cover(show.cover_rgb))
+}
+
+/// A [`COVER_SIDE`] square of one colour.
+fn solid_cover([r, g, b]: [u8; 3]) -> Image {
+    let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::new(COVER_SIDE, COVER_SIDE);
+    buffer.make_mut_slice().fill(Rgb8Pixel { r, g, b });
+    Image::from_rgb8(buffer)
+}
+
 /// Writes the backend state into the `Pod` global.
 pub fn push(backend: &fake::Backend, models: &PodModels, pod: &Pod<'_>) {
     pod.set_storage_ready(backend.storage_ready());
@@ -226,6 +248,17 @@ pub fn push(backend: &fake::Backend, models: &PodModels, pod: &Pod<'_>) {
     let playing = backend.now_playing();
     pod.set_now_playing(playing.map_or(-1, |e| int(e.id)));
     pod.set_now_playing_title(playing.map_or("", |e| e.title.as_str()).into());
+    let show = backend.now_playing_show().map(|s| s.id);
+    let mut cover = models.cover.borrow_mut();
+    if cover.as_ref().map(|(id, _)| *id) != show {
+        *cover = show.map(|id| (id, now_playing_cover(backend)));
+    }
+    pod.set_now_playing_cover(
+        cover
+            .as_ref()
+            .map_or_else(Image::default, |(_, i)| i.clone()),
+    );
+    drop(cover);
     pod.set_position_s(playing.map_or(0, |e| int(e.position_s)));
     pod.set_duration_s(playing.map_or(0, |e| int(e.duration_s)));
     pod.set_volume(i32::from(backend.volume()));

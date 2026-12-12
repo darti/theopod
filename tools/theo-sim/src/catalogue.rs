@@ -16,15 +16,16 @@ pub fn seed(scenario: Scenario) -> (Vec<Show>, Vec<Episode>) {
 
 fn shows() -> Vec<Show> {
     [
-        (1, "Le Rendez-vous Tech"),
-        (2, "Histoires de Science"),
-        (3, "Cuisine et Terroir"),
-        (4, "Le Journal du Soir"),
+        (1, "Le Rendez-vous Tech", [0x2d, 0x6c, 0xdf]),
+        (2, "Histoires de Science", [0x3f, 0xa3, 0x6b]),
+        (3, "Cuisine et Terroir", [0xd9, 0x7a, 0x2b]),
+        (4, "Le Journal du Soir", [0xb3, 0x3f, 0x62]),
     ]
     .into_iter()
-    .map(|(id, title)| Show {
+    .map(|(id, title, cover_rgb)| Show {
         id,
         title: title.into(),
+        cover_rgb,
     })
     .collect()
 }

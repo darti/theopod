@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 pub enum Purpose {
     Feed,
     Audio,
+    /// A show cover image (ADR-0045).
+    Cover,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Root {
@@ -51,6 +53,15 @@ pub fn endpoint(url: &str, purpose: Purpose) -> Result<Endpoint<'_>, Error> {
         // `/<uuid>/<file>`, answered by a 302 to the media host; same
         // ISRG Root X1 chain, audio only (ADR-0033).
         (Purpose::Audio, "proxycast.radiofrance.fr") if proxycast_path(path) => Root::IsrgX1,
+        // The cover endpoint answers a 301 to the S3 path of the www host.
+        // Feeds carry `/sapik/images/<uuid>/<size>`, answered directly.
+        (Purpose::Cover, "api.radiofrance.fr")
+            if path.starts_with("/v1/services/embed/image/")
+                || path.starts_with("/sapik/images/") =>
+        {
+            Root::IsrgX1
+        }
+        (Purpose::Cover, "www.radiofrance.fr") if path.starts_with("/s3/") => Root::IsrgX1,
         _ => return Err(Error::Authority),
     };
     Ok(Endpoint { host, path, root })

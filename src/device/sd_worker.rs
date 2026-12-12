@@ -447,13 +447,7 @@ async fn owner(
                     None => Ok(Reply::Domain(runtime::Reply::Offline)),
                 },
                 Command::Append(bytes, target) => match volume.as_ref() {
-                    Some(fs) => {
-                        let mut buffer = LogBuffer::<4096>::new();
-                        buffer.push(&bytes);
-                        let (name, archive) = target.paths();
-                        littlefs::append_log(fs.as_ref(), &mut buffer, name, archive)
-                            .map(|()| Reply::Done)
-                    }
+                    Some(fs) => append(fs.as_ref(), &bytes, target),
                     None => Ok(Reply::Offline),
                 },
                 Command::Tail => match volume.as_ref() {
@@ -543,6 +537,21 @@ async fn owner(
         );
         REPLY.signal(result);
     }
+}
+
+/// Appends `bytes` to the log file `target` names.
+/// Not inlined: its 4 KiB buffer stays out of the owner's poll frame, which
+/// is live under the podcast commit chain on this stack (t-265).
+#[inline(never)]
+fn append<S: littlefs_rust::Storage>(
+    fs: &littlefs_rust::Filesystem<S>,
+    bytes: &[u8],
+    target: LogTarget,
+) -> Result<Reply, Error> {
+    let mut buffer = LogBuffer::<4096>::new();
+    buffer.push(bytes);
+    let (name, archive) = target.paths();
+    littlefs::append_log(fs, &mut buffer, name, archive).map(|()| Reply::Done)
 }
 
 #[cfg(feature = "sd-check")]

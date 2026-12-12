@@ -115,6 +115,8 @@ pub struct Show {
     pub id: u32,
     /// Display title.
     pub title: String,
+    /// Colour of the fake 96x96 solid cover.
+    pub cover_rgb: [u8; 3],
 }
 
 /// One episode of a show.
@@ -478,6 +480,13 @@ impl Backend {
     #[must_use]
     pub fn now_playing(&self) -> Option<&Episode> {
         self.current.and_then(|id| self.episode(id))
+    }
+
+    /// Returns the show of the playing or paused episode, if any.
+    #[must_use]
+    pub fn now_playing_show(&self) -> Option<&Show> {
+        let show_id = self.now_playing()?.show_id;
+        self.shows.iter().find(|s| s.id == show_id)
     }
 
     /// Returns the output volume, 0 to 100: ramping up while ringing.

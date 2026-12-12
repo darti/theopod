@@ -7,9 +7,13 @@
 use alloc::{rc::Rc, vec::Vec};
 use core::cell::RefCell;
 
-use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
+use slint::{
+    ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, Timer,
+    TimerMode, VecModel, Weak,
+};
 use theo_podcasts::{
     catalogue::{AudioState, EpisodeId, SubscriptionId},
+    cover::{COVER_SIDE, rgb565_to_rgb8},
     listing::{EpisodeRow, PeriodRow, Periods, ShowRow},
 };
 
@@ -101,6 +105,8 @@ struct State {
     /// Snapshot generation and selection the models show; `None` before
     /// the first push.
     listed: Option<(u32, Selected)>,
+    /// The cover generation the image shows; `None` before the first push.
+    cover: Option<u32>,
     /// What the player reported at the previous tick.
     playing: Option<EpisodeId>,
     /// Ids of the `episodes` model rows, in order.
@@ -210,6 +216,7 @@ fn connect(
         state.paused = None;
         // Unlisted yet: `push` looks again until the listing has it.
         state.title = listed_title(id).map(|title| (id, title));
+        library::play_show(listed_show(id));
         player::request(Request::Play(Some(id)));
     });
     let s = state.clone();
@@ -272,6 +279,31 @@ fn listed_title(id: EpisodeId) -> Option<SharedString> {
     Some(row.title.as_str().into())
 }
 
+/// The show of `id` among the listed episodes.
+fn listed_show(id: EpisodeId) -> Option<SubscriptionId> {
+    let snapshot = library::read()?;
+    let row = snapshot.library.episodes.iter().find(|e| e.id == id)?;
+    Some(row.subscription)
+}
+
+/// The cover as a Slint image: RGB565 expanded to RGB888.
+fn cover_image(cover: &library::Cover) -> Image {
+    log::debug!("pod: showing the cover of show {}", cover.show.0);
+    let Ok(side) = u32::try_from(COVER_SIDE) else {
+        return Image::default();
+    };
+    let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::new(side, side);
+    for (out, px) in buffer
+        .make_mut_slice()
+        .iter_mut()
+        .zip(cover.pixels.0.as_chunks::<2>().0)
+    {
+        let [r, g, b] = rgb565_to_rgb8(*px);
+        *out = Rgb8Pixel { r, g, b };
+    }
+    Image::from_rgb8(buffer)
+}
+
 fn push(pod: &Pod<'_>, state: &Rc<RefCell<State>>, models: &Models) {
     let mut state = state.borrow_mut();
     let status = player::status();
@@ -309,6 +341,10 @@ fn push(pod: &Pod<'_>, state: &Rc<RefCell<State>>, models: &Models) {
         && state.title.as_ref().is_none_or(|(known, _)| *known != id)
     {
         state.title = listed_title(id).map(|title| (id, title));
+        // Started from the serial console or not listed at `play`: its
+        // show's cover too. Unlisted, this clears the cover each tick until
+        // the listing has it; the mirror reads nothing for an unchanged show.
+        library::play_show(listed_show(id));
     }
     let title = match (now, &state.title) {
         (Some(id), Some((known, title))) if *known == id => title.clone(),
@@ -328,6 +364,14 @@ fn push(pod: &Pod<'_>, state: &Rc<RefCell<State>>, models: &Models) {
     // MVP: #t-272 no battery source yet: report full and not charging.
     pod.set_battery_percent(100);
     pod.set_charging(false);
+
+    let cover = library::cover_generation();
+    if state.cover != Some(cover) {
+        state.cover = Some(cover);
+        // Converted outside any lock: `cover` only clones the pointer.
+        let image = library::cover().map_or_else(Image::default, |cover| cover_image(&cover));
+        pod.set_now_playing_cover(image);
+    }
 
     list(pod, &mut state, models);
     // MVP: #t-275 only the playing episode has a position in seconds.

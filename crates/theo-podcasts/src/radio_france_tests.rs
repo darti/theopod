@@ -1,4 +1,5 @@
 use super::*;
+use speculoos::prelude::*;
 use std::vec::Vec;
 type Parsed = (
     Vec<(std::string::String, std::string::String)>,
@@ -346,4 +347,93 @@ fn real_feed_title_survives_reset() {
     assert_eq!(parser.title(), "Espions, une histoire vraie");
     parser.reset();
     assert_eq!(parser.title(), "");
+}
+fn parse_cover(body: &str) -> (std::string::String, Result<(), FeedError>) {
+    let mut parser = RadioFranceFeed::new();
+    for &b in body.as_bytes() {
+        if let Err(e) = parser.push(b) {
+            return (parser.cover().into(), Err(e));
+        }
+    }
+    let end = parser.finish().map(|_| ());
+    (parser.cover().into(), end)
+}
+fn cover_feed(channel: &str) -> std::string::String {
+    std::format!(
+        "<rss xmlns:itunes=\"http://www.itunes.com/dtds/podcast-1.0.dtd\" xmlns:foo=\"urn:foo\"><channel>{channel}</channel></rss>"
+    )
+}
+const COVER: &str = "https://api.radiofrance.fr/v1/services/embed/image/x?preset=568x568";
+#[test]
+fn feed_channel_itunes_image_is_cover() {
+    let (cover, end) = parse_cover(&cover_feed(&std::format!(
+        "<itunes:image href=\"{COVER}\"/>"
+    )));
+    assert_that!(end).is_ok();
+    assert_that!(cover.as_str()).is_equal_to(COVER);
+}
+#[test]
+fn feed_item_itunes_image_is_not_cover() {
+    let (cover, end) = parse_cover(&cover_feed(&std::format!(
+        "<item><title>t</title><guid>g</guid><enclosure url=\"https://cdn.example/a\" length=\"1\"/><itunes:image href=\"{COVER}\"/></item>"
+    )));
+    assert_that!(end).is_ok();
+    assert_that!(cover.as_str()).is_equal_to("");
+}
+#[test]
+fn feed_first_cover_wins() {
+    let (cover, _) = parse_cover(&cover_feed(
+        "<itunes:image href=\"https://a/1\"/><itunes:image href=\"https://a/2\"/>",
+    ));
+    assert_that!(cover.as_str()).is_equal_to("https://a/1");
+}
+#[test]
+fn feed_cover_too_long_is_empty_not_an_error() {
+    let long = std::format!("https://a/{}", "x".repeat(257 - "https://a/".len()));
+    assert_eq!(long.len(), 257);
+    let (cover, end) = parse_cover(&cover_feed(&std::format!(
+        "<itunes:image href=\"{long}\"/>"
+    )));
+    assert_that!(end).is_ok();
+    assert_that!(cover.as_str()).is_equal_to("");
+}
+#[test]
+fn feed_cover_wrong_namespace_is_ignored() {
+    let (cover, end) = parse_cover(&cover_feed(&std::format!("<foo:image href=\"{COVER}\"/>")));
+    assert_that!(end).is_ok();
+    assert_that!(cover.as_str()).is_equal_to("");
+}
+#[test]
+fn real_feed_cover_survives_reset() {
+    let mut parser = RadioFranceFeed::new();
+    for &b in include_bytes!("../fixtures/radio-france-page0.xml") {
+        parser.push(b).unwrap();
+    }
+    assert_that!(
+        parser
+            .cover()
+            .starts_with("https://api.radiofrance.fr/v1/services/embed/image/")
+    )
+    .is_true();
+    parser.reset();
+    assert_that!(parser.cover()).is_equal_to("");
+}
+#[test]
+fn feed_cover_over_attribute_capacity_is_empty_not_an_error() {
+    // Regression (t-265): a href past the 2048-byte attribute buffer once failed the feed.
+    let long = std::format!("https://a/{}", "x".repeat(2049));
+    let (cover, end) = parse_cover(&cover_feed(&std::format!(
+        "<itunes:image href=\"{long}\"/>"
+    )));
+    assert_that!(end).is_ok();
+    assert_that!(cover.as_str()).is_equal_to("");
+}
+#[test]
+fn feed_cover_first_element_wins_even_when_its_href_is_dropped() {
+    let long = std::format!("https://a/{}", "x".repeat(300));
+    let (cover, end) = parse_cover(&cover_feed(&std::format!(
+        "<itunes:image href=\"{long}\"/><itunes:image href=\"{COVER}\"/>"
+    )));
+    assert_that!(end).is_ok();
+    assert_that!(cover.as_str()).is_equal_to("");
 }

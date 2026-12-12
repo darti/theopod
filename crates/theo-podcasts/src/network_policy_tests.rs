@@ -256,3 +256,83 @@ fn log_host_keeps_only_a_plain_host() {
         assert_eq!(log_host(opaque), "?", "{opaque}");
     }
 }
+
+mod cover {
+    use super::*;
+    use speculoos::prelude::*;
+
+    const API: &str = "https://api.radiofrance.fr/v1/services/embed/image/abc-123?preset=568x568";
+    const S3: &str = "https://www.radiofrance.fr/s3/cover.jpg?preset=568x568";
+
+    #[test]
+    fn cover_api_embed_path_is_isrg() {
+        let e = endpoint(API, Purpose::Cover).unwrap();
+        assert_that!(e.host).is_equal_to("api.radiofrance.fr");
+        assert_that!(e.root).is_equal_to(Root::IsrgX1);
+    }
+
+    #[test]
+    fn cover_api_sapik_path_is_isrg() {
+        // Regression (t-265): the cover URL real feeds carry was refused.
+        let url = "https://api.radiofrance.fr/sapik/images/cdf1fa82/200x200?webp=false";
+        let e = endpoint(url, Purpose::Cover).unwrap();
+        assert_that!(e.host).is_equal_to("api.radiofrance.fr");
+        assert_that!(e.root).is_equal_to(Root::IsrgX1);
+    }
+
+    #[test]
+    fn cover_s3_path_is_isrg() {
+        let e = endpoint(S3, Purpose::Cover).unwrap();
+        assert_that!(e.host).is_equal_to("www.radiofrance.fr");
+        assert_that!(e.root).is_equal_to(Root::IsrgX1);
+    }
+
+    #[test]
+    fn cover_other_path_is_authority_error() {
+        for bad in [
+            "https://api.radiofrance.fr/v1/services/other/x",
+            "https://api.radiofrance.fr/s3/cover.jpg",
+            "https://api.radiofrance.fr/sapik/other/x",
+            "https://www.radiofrance.fr/sapik/images/x",
+            "https://www.radiofrance.fr/v1/services/embed/image/x",
+            "https://www.radiofrance.fr/",
+            "https://www.radiofrance.fr/s3",
+        ] {
+            assert_that!(endpoint(bad, Purpose::Cover).err())
+                .named(bad)
+                .is_equal_to(Some(Error::Authority));
+        }
+    }
+
+    #[test]
+    fn cover_audio_host_is_authority_error() {
+        for bad in [
+            "https://media.radiofrance-podcast.net/s3/a.jpg",
+            "https://rss-rf.aerion.me/s3/a.jpg",
+            "https://proxycast.radiofrance.fr/s3/a.jpg",
+        ] {
+            assert_that!(endpoint(bad, Purpose::Cover).err())
+                .named(bad)
+                .is_equal_to(Some(Error::Authority));
+        }
+    }
+
+    // Regression (t-265): the cover hosts must not open audio or feed fetches.
+    #[test]
+    fn audio_radiofrance_www_still_refused() {
+        for purpose in [Purpose::Audio, Purpose::Feed] {
+            assert_that!(endpoint(S3, purpose).err()).is_equal_to(Some(Error::Authority));
+            assert_that!(endpoint(API, purpose).err()).is_equal_to(Some(Error::Authority));
+        }
+    }
+
+    #[test]
+    fn cover_redirect_api_to_s3_is_followed() {
+        let mut r = Redirects::new(API, Purpose::Cover).unwrap();
+        let next = r.follow("https://www.radiofrance.fr/s3/cover.jpg").unwrap();
+        assert_that!(next.as_str()).is_equal_to("https://www.radiofrance.fr/s3/cover.jpg");
+        // A redirect off the two hosts is refused.
+        assert_that!(r.follow("https://evil.example/s3/x.jpg").err())
+            .is_equal_to(Some(Error::Authority));
+    }
+}

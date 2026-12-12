@@ -12,6 +12,7 @@
 extern crate alloc;
 pub mod body;
 pub mod catalogue;
+pub mod cover;
 #[cfg(test)]
 extern crate std;
 

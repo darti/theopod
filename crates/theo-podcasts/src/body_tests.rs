@@ -256,5 +256,5 @@ fn pump_stop_cancels_read_and_store_together() {
         &mut r, &mut s, &mut front, &mut back, true, stop, always,
     ));
     assert_eq!(result, Err(Error::Stopped));
-    assert_eq!(s.stored, vec![]);
+    assert_eq!(s.stored, Vec::<u8>::new());
 }

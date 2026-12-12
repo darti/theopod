@@ -1,5 +1,6 @@
 use super::*;
 use crate::{catalogue::*, test_support::Image};
+use speculoos::prelude::*;
 use std::{string::String as StdString, vec::Vec};
 const ROOT: &str = "https://rss-rf.aerion.me/rss/4a41823f-f1f7-4725-8380-e428893eb93b";
 const ID: SubscriptionId = SubscriptionId(1);
@@ -545,11 +546,12 @@ fn untitled_checkpoint_asks_unconditionally_once() {
         pages: 1,
         generation: 1,
         title: String::new(),
-        titled: false,
+        current: false,
+        cover: String::new(),
     };
     let session = SyncSession::new(ID, ROOT, Some(checkpoint.clone())).unwrap();
     assert!(session.conditional().etag.is_none());
-    checkpoint.titled = true;
+    checkpoint.current = true;
     let session = SyncSession::new(ID, ROOT, Some(checkpoint)).unwrap();
     assert_eq!(session.conditional().etag, Some("e"));
 }
@@ -564,12 +566,13 @@ fn untitled_feed_checkpoint_still_asks_conditionally() {
         pages: 1,
         generation: 1,
         title: String::new(),
-        titled: true,
+        current: true,
+        cover: String::new(),
     };
     let mut buf = [0; MAX_RECORD_BYTES];
     let n = checkpoint.encode(&mut buf).unwrap();
     let decoded = Checkpoint::decode(&buf[..n]).unwrap();
-    assert!(decoded.titled);
+    assert!(decoded.current);
     let session = SyncSession::new(ID, ROOT, Some(decoded)).unwrap();
     assert_eq!(session.conditional().etag, Some("e"));
 }
@@ -582,13 +585,14 @@ fn checkpoint_decode_rejects_malformed_records() {
         pages: 1,
         generation: 1,
         title: "Show".try_into().unwrap(),
-        titled: true,
+        current: true,
+        cover: String::new(),
     };
     let mut buf = [0; MAX_RECORD_BYTES];
     let n = checkpoint.encode(&mut buf).unwrap();
     // Unknown version.
     let mut bad = buf[..n].to_vec();
-    bad[0] = 3;
+    bad[0] = 4;
     assert_eq!(Checkpoint::decode(&bad), None);
     // A title length running past the record.
     let mut bad = buf[..n].to_vec();
@@ -599,38 +603,96 @@ fn checkpoint_decode_rejects_malformed_records() {
     bad.push(0);
     assert_eq!(Checkpoint::decode(&bad), None);
 }
-#[test]
-fn version_one_checkpoint_decodes_untitled_and_v2_round_trips() {
-    let mut checkpoint = Checkpoint {
+fn legacy_record(version: u8, fields: &[&str]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(version);
+    out.extend_from_slice(&2u32.to_le_bytes());
+    out.extend_from_slice(&3u64.to_le_bytes());
+    for field in fields {
+        out.extend_from_slice(&(field.len() as u16).to_le_bytes());
+    }
+    for field in fields {
+        out.extend_from_slice(field.as_bytes());
+    }
+    out
+}
+fn sample_checkpoint() -> Checkpoint {
+    Checkpoint {
         feed: ROOT.try_into().unwrap(),
         etag: "e".try_into().unwrap(),
         last_modified: "m".try_into().unwrap(),
         pages: 2,
         generation: 3,
         title: "Émission".try_into().unwrap(),
-        titled: true,
-    };
+        current: true,
+        cover: COVER.try_into().unwrap(),
+    }
+}
+const COVER: &str = "https://api.radiofrance.fr/v1/services/embed/image/x?preset=568x568";
+#[test]
+fn checkpoint_v3_round_trips_cover() {
+    let checkpoint = sample_checkpoint();
     let mut buf = [0; MAX_RECORD_BYTES];
     let n = checkpoint.encode(&mut buf).unwrap();
-    assert_eq!(Checkpoint::decode(&buf[..n]), Some(checkpoint.clone()));
-    // The layout saved before t-267: three strings, no title.
-    let mut v1 = Vec::new();
-    v1.push(1);
-    v1.extend_from_slice(&2u32.to_le_bytes());
-    v1.extend_from_slice(&3u64.to_le_bytes());
-    for field in [ROOT, "e", "m"] {
-        v1.extend_from_slice(&(field.len() as u16).to_le_bytes());
-    }
-    for field in [ROOT, "e", "m"] {
-        v1.extend_from_slice(field.as_bytes());
-    }
-    checkpoint.title = String::new();
-    checkpoint.titled = false;
-    assert_eq!(Checkpoint::decode(&v1), Some(checkpoint.clone()));
-    // A v1 record with trailing bytes is rejected.
-    v1.push(0);
-    assert_eq!(Checkpoint::decode(&v1), None);
-    assert_eq!(Checkpoint::decode(&buf[..n - 1]), None);
+    assert_that!(buf[0]).is_equal_to(3);
+    assert_that!(Checkpoint::decode(&buf[..n])).is_equal_to(Some(checkpoint));
+    assert_that!(Checkpoint::decode(&buf[..n - 1])).is_none();
+}
+#[test]
+fn checkpoint_v2_decodes_not_current_with_title() {
+    let v2 = legacy_record(2, &[ROOT, "e", "m", "Émission"]);
+    let decoded = Checkpoint::decode(&v2).unwrap();
+    assert_that!(decoded.title.as_str()).is_equal_to("Émission");
+    assert_that!(decoded.cover.as_str()).is_equal_to("");
+    assert_that!(decoded.current).is_false();
+    let mut trailing = v2;
+    trailing.push(0);
+    assert_that!(Checkpoint::decode(&trailing)).is_none();
+}
+#[test]
+fn checkpoint_v1_decodes_not_current() {
+    let v1 = legacy_record(1, &[ROOT, "e", "m"]);
+    let mut expected = sample_checkpoint();
+    expected.title = String::new();
+    expected.cover = String::new();
+    expected.current = false;
+    assert_that!(Checkpoint::decode(&v1)).is_equal_to(Some(expected));
+    let mut trailing = v1;
+    trailing.push(0);
+    assert_that!(Checkpoint::decode(&trailing)).is_none();
+}
+#[test]
+fn conditional_after_v2_prior_is_unconditional() {
+    // Regression (t-265): a v2 checkpoint has no cover, so its next sync
+    // must fetch the feed again once instead of getting a 304.
+    let mut prior = Checkpoint::decode(&legacy_record(2, &[ROOT, "e", "m", "Émission"])).unwrap();
+    prior.pages = 1;
+    let session = SyncSession::new(ID, ROOT, Some(prior)).unwrap();
+    assert_that!(session.conditional().etag).is_none();
+    assert_that!(session.conditional().last_modified).is_none();
+}
+#[test]
+fn end_page_stores_cover_of_first_page() {
+    let image = Image::new();
+    let mut cat = image.create();
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    let first = std::format!(
+        "<rss xmlns:atom='http://www.w3.org/2005/Atom' xmlns:itunes='http://www.itunes.com/dtds/podcast-1.0.dtd'>\
+         <channel><title>Show</title><itunes:image href='{COVER}'/>\
+         <atom:link rel='next' href='{ROOT}?page=1'/>{}</channel></rss>",
+        item("a", "one")
+    );
+    let last = "<rss><channel><title>Page deux</title></channel></rss>";
+    import(
+        &mut cat,
+        &[first.as_bytes(), last.as_bytes()],
+        None,
+        Validators::default(),
+    )
+    .unwrap();
+    let checkpoint = cat.sync_checkpoint(ID, &mut scratch).unwrap().unwrap();
+    assert_that!(checkpoint.cover.as_str()).is_equal_to(COVER);
+    assert_that!(checkpoint.current).is_true();
 }
 #[test]
 fn show_title_cuts_on_a_char_boundary() {

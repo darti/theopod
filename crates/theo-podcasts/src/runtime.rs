@@ -1,6 +1,7 @@
 //! Bounded domain protocol, executed only by the unique filesystem/database owner.
 use crate::{
     catalogue::{self, *},
+    cover::{COVER_CHUNK, COVER_URL_BYTES},
     download::*,
     listing::{EpisodePage, PeriodPage, ShowPage},
     media::*,
@@ -108,6 +109,33 @@ pub enum Command {
         period: Option<Month>,
         before: Option<ShowCursor>,
     },
+    /// The first show after this one (from the first when `None`) whose
+    /// cover is to be fetched: `Cover` (t-265).
+    NextCover(Option<SubscriptionId>),
+    /// Begin replacing the show's cover: the old one reads as absent until
+    /// `CoverEnd`. `Done`.
+    CoverStart(SubscriptionId),
+    /// Store chunk `index` of the show's cover being written. `Done`;
+    /// `Invalid` for an index past the last chunk.
+    CoverChunk {
+        show: SubscriptionId,
+        index: u8,
+        /// At most [`COVER_CHUNK`] bytes, out of line like `DownloadChunk`:
+        /// inline they grew the network task's frames past their bound.
+        bytes: AudioChunk,
+    },
+    /// Commit the show's cover, decoded from `url`: `Done`, `Invalid` unless
+    /// every chunk is stored.
+    CoverEnd {
+        show: SubscriptionId,
+        url: String<COVER_URL_BYTES>,
+    },
+    /// Chunk `index` of the show's stored cover: `CoverChunk`, `None` when
+    /// it has no cover.
+    ReadCover {
+        show: SubscriptionId,
+        index: u8,
+    },
 }
 #[derive(strum::IntoStaticStr)]
 pub enum Reply {
@@ -159,6 +187,12 @@ pub enum Reply {
     Periods(PeriodPage),
     /// `ShowEpisodes`: one page of rows.
     ShowEpisodes(EpisodePage),
+    /// `NextCover`: the next job, if any, and where to resume.
+    Cover(CoverScan),
+    /// `ReadCover`: the chunk, `None` when the show has no cover. Out of
+    /// line like `Audio`: an inline 4 KiB here grew every task frame that
+    /// passes a `Reply` by 15 KB (t-265).
+    CoverChunk(Option<AudioChunk>),
 }
 impl Command {
     /// The variant name, for logs.
@@ -450,23 +484,7 @@ impl<M: MediaStore> Runtime<M> {
                             done: false,
                         });
                     }
-                    let mut job = None;
-                    let page = self
-                        .catalogue
-                        .scan(*after, scratch, |episode| {
-                            if job.is_none()
-                                && !episode.state.read
-                                && episode.state.audio == AudioState::Queued
-                            {
-                                job = DownloadJob::from_episode(episode).ok();
-                            }
-                        })
-                        .map_err(cat_error)?;
-                    // A scan may contain several queued episodes. Resume after the
-                    // emitted job, not after records the caller has not received.
-                    let after = job.as_ref().map(|job| job.id).or(page.resume_after);
-                    let done = job.is_none() && !page.has_more;
-                    Ok(Reply::Job { job, after, done })
+                    next_job(&mut self.catalogue, *after, scratch)
                 })
                 .await
             }
@@ -653,6 +671,58 @@ impl<M: MediaStore> Runtime<M> {
                 })
                 .await
             }
+            Command::NextCover(after) => {
+                apart(async move {
+                    Ok(Reply::Cover(
+                        self.catalogue
+                            .next_cover_job(*after, scratch)
+                            .map_err(cat_error)?,
+                    ))
+                })
+                .await
+            }
+            Command::CoverStart(show) => {
+                apart(async move {
+                    self.catalogue.begin_cover(*show).map_err(cat_error)?;
+                    Ok(Reply::Done)
+                })
+                .await
+            }
+            Command::CoverChunk { show, index, bytes } => {
+                apart(async move {
+                    self.catalogue
+                        .put_cover_chunk(*show, *index, bytes)
+                        .map_err(cat_error)?;
+                    Ok(Reply::Done)
+                })
+                .await
+            }
+            Command::CoverEnd { show, url } => {
+                apart(async move {
+                    self.catalogue.finish_cover(*show, url).map_err(cat_error)?;
+                    Ok(Reply::Done)
+                })
+                .await
+            }
+            Command::ReadCover { show, index } => {
+                apart(async move {
+                    let allocator = self.chunks.ok_or(Error::Invalid)?;
+                    let mut chunk = AudioChunk::new_in(allocator);
+                    chunk
+                        .try_reserve_exact(COVER_CHUNK)
+                        .map_err(|_| Error::Invalid)?;
+                    chunk.resize(COVER_CHUNK, 0);
+                    let read = self
+                        .catalogue
+                        .cover_chunk(*show, *index, &mut chunk)
+                        .map_err(cat_error)?;
+                    Ok(Reply::CoverChunk(read.map(|len| {
+                        chunk.truncate(len);
+                        chunk
+                    })))
+                })
+                .await
+            }
             Command::ReadAudio { id, offset, max } => {
                 apart(self.read_audio(*id, *offset, *max)).await
             }
@@ -737,6 +807,30 @@ impl<M: MediaStore> Runtime<M> {
         Ok(Reply::Audio(chunk))
     }
 }
+/// The first queued, unread episode after `after`, as a `Reply::Job`.
+/// Not inlined: its 2 KiB job stays out of the `NextJob` frame, which is
+/// live under `recover_one`'s commit chain on the SD worker's stack (t-265).
+#[inline(never)]
+fn next_job(
+    catalogue: &mut Catalogue,
+    after: Option<EpisodeId>,
+    scratch: &mut [u8],
+) -> Result<Reply, Error> {
+    let mut job = None;
+    let page = catalogue
+        .scan(after, scratch, |episode| {
+            if job.is_none() && !episode.state.read && episode.state.audio == AudioState::Queued {
+                job = DownloadJob::from_episode(episode).ok();
+            }
+        })
+        .map_err(cat_error)?;
+    // A scan may contain several queued episodes. Resume after the
+    // emitted job, not after records the caller has not received.
+    let after = job.as_ref().map(|job| job.id).or(page.resume_after);
+    let done = job.is_none() && !page.has_more;
+    Ok(Reply::Job { job, after, done })
+}
+
 fn cat_error(error: catalogue::Error) -> Error {
     match error {
         catalogue::Error::FieldTooLong
@@ -761,6 +855,9 @@ fn media_error<M: MediaStore>(error: MediaError<M::Error>) -> Error {
         _ => Error::Invalid,
     }
 }
+#[cfg(test)]
+#[path = "runtime_covers_tests.rs"]
+mod covers_tests;
 #[cfg(test)]
 #[path = "runtime_fault_tests.rs"]
 mod fault_tests;

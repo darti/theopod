@@ -32,6 +32,16 @@ pub fn handed_off() -> bool {
 /// All clients share this one serialized owned-message exchange. Cancelling
 /// after admission invalidates the shared sector owner rather than reusing a late reply.
 pub async fn command(command: Command) -> Result<Reply, ()> {
+    let command = boxed(command)?;
+    command_boxed(command).await
+}
+/// A request in PSRAM, for [`command_boxed`].
+pub fn boxed(command: Command) -> Result<sd::PodcastRequest, ()> {
+    allocator_api2::boxed::Box::try_new_in(command, &esp_alloc::ExternalMemory).map_err(|_| ())
+}
+/// [`command`] for a request already in PSRAM: no `Command`-sized value
+/// lives across an await of the caller (t-265).
+pub async fn command_boxed(command: sd::PodcastRequest) -> Result<Reply, ()> {
     let result = with_timeout(Duration::from_millis(2500), async {
         let waiting = CONTENTION.enter();
         let _client = CLIENT.lock().await;
@@ -39,8 +49,6 @@ pub async fn command(command: Command) -> Result<Reply, ()> {
         if STOPPED.load(Ordering::Acquire) {
             return Err(());
         }
-        let command = allocator_api2::boxed::Box::try_new_in(command, &esp_alloc::ExternalMemory)
-            .map_err(|_| ())?;
         let guard = sd::guard().map_err(|_| ())?;
         RESPONSE.reset();
         RELAYING.store(true, Ordering::Release);

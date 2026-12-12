@@ -61,6 +61,14 @@ pub(crate) const LEGACY_SHOW_EPISODES: TableDefinition<(u64, u8, i64, u64), ()> 
     TableDefinition::new("show_episodes");
 /// Subscription id → its episodes not marked read (ADR-0041).
 pub(crate) const SHOW_UNPLAYED: TableDefinition<u64, u64> = TableDefinition::new("show_unplayed");
+/// Subscription id → the cover URL its stored pixels were fetched from. The
+/// commit marker of a cover: removed before the first chunk, written after
+/// the last (ADR-0045). Created by the first cover write, so no schema bump.
+pub(crate) const COVER_SOURCES: TableDefinition<u64, &str> = TableDefinition::new("cover_sources");
+/// (subscription id, chunk index) → up to `COVER_CHUNK` bytes of the 96x96
+/// RGB565 cover. Created by the first cover write; not opened by `validate`.
+pub(crate) const COVER_PIXELS: TableDefinition<(u64, u8), &[u8]> =
+    TableDefinition::new("cover_pixels");
 /// Named `u64` counters, keyed by the constants below.
 pub(crate) const COUNTERS: TableDefinition<&str, u64> = TableDefinition::new("counters");
 

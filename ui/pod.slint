@@ -105,6 +105,9 @@ export global Pod {
     in property <PlaybackState> playback;
     in property <int> now-playing: -1;
     in property <string> now-playing-title;
+    // The playing show's cover, 96x96; an empty image (width 0) means no
+    // cover (t-265).
+    in property <image> now-playing-cover;
     in property <int> position-s;
     in property <int> duration-s;
     in property <int> volume;

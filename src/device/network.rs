@@ -21,6 +21,7 @@ use theo_podcasts::{
 };
 
 mod audio;
+mod covers;
 mod sync;
 mod transfer;
 use audio::AudioIo;
@@ -165,18 +166,35 @@ async fn idle(seconds: u64) -> Result<(), Error> {
         Err(e) => Err(e),
     }
 }
-async fn domain(command: Command) -> Result<Reply, Error> {
+/// Not `async`: the request moves into PSRAM before any future exists, so
+/// no `Command` (4 KB) lives in the callers' or these futures' frames (t-265).
+fn domain(command: Command) -> impl core::future::Future<Output = Result<Reply, Error>> {
+    let name = command.name();
+    let boxed = super::storage::boxed(command).map_err(|_| Error::Storage);
+    async move { domain_boxed(name, boxed?).await }
+}
+async fn domain_boxed(
+    name: &'static str,
+    command: super::sd::PodcastRequest,
+) -> Result<Reply, Error> {
     if STOP.load(Ordering::Acquire) {
         return Err(Error::Stopped);
     }
     // Storage owns the complete queue/admission/I/O deadline. A shorter
     // network timer would cancel a healthy queued request and poison its mount.
-    worker::cancellable(request(command), STOP_WAKE.wait()).await
+    worker::cancellable(request_boxed(name, command), STOP_WAKE.wait()).await
 }
 /// One owner request, without STOP: the caller races it against STOP.
-async fn request(command: Command) -> Result<Reply, Error> {
+fn request(command: Command) -> impl core::future::Future<Output = Result<Reply, Error>> {
     let name = command.name();
-    match super::storage::command(command)
+    let boxed = super::storage::boxed(command).map_err(|_| Error::Storage);
+    async move { request_boxed(name, boxed?).await }
+}
+async fn request_boxed(
+    name: &'static str,
+    command: super::sd::PodcastRequest,
+) -> Result<Reply, Error> {
+    match super::storage::command_boxed(command)
         .await
         .map_err(|_| Error::Storage)?
     {
@@ -396,6 +414,8 @@ async fn work(
                 let result = synchronize(stack, buffers).await;
                 if result.is_ok() {
                     next_sync = Instant::now() + Duration::from_secs(6 * 3600);
+                    // Only STOP fails the pass: a cover never fails a sync.
+                    covers::fetch_covers(stack, buffers).await?;
                 } else {
                     SYNC.store(true, Ordering::Release);
                 }

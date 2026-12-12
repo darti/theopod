@@ -14,14 +14,21 @@ import { Notice, Notices, NoticeKind } from "notice.slint";
 // Focusable controls, in reading order.
 export enum PlayerControl { rewind, play, forward, volume-down, volume-up }
 
-// Cover tile. No cover in the contract (reported): the placeholder.
-// MVP: t-265
+// Cover tile: the show's cover (96x96) when `Pod` has one, else the
+// placeholder.
 component Cover inherits Rectangle {
+    in property <image> source;
     width: Theme.cover-size;
     height: Theme.cover-size;
     border-radius: Theme.radius-card;
     background: Theme.abysse;
-    Icon {
+    clip: true;
+    if root.source.width > 0: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+    }
+    if root.source.width <= 0: Icon {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         source: Icons.image-32;
@@ -156,7 +163,7 @@ export component Player inherits Rectangle {
             padding-left: Theme.screen-margin;
             padding-right: Theme.screen-margin;
             spacing: Theme.s4;
-            Cover { }
+            Cover { source: Pod.now-playing-cover; }
             // The spec asks 22/600 and a scrolling marquee past 3 lines;
             // 26/600 is the nearest style: 2 lines fit the cover height,
             // then it elides (ADR-0037, ADR-0039).
@@ -181,7 +188,7 @@ export component Player inherits Rectangle {
                     clicked => { root.back(); }
                 }
             }
-            Cover { }
+            Cover { source: Pod.now-playing-cover; }
             VerticalLayout {
                 spacing: Theme.s2;
                 TextTitle {

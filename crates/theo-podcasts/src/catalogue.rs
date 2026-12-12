@@ -962,6 +962,8 @@ fn identity(subscription: SubscriptionId, metadata: EpisodeMetadata<'_>) -> (u64
 #[path = "catalogue_codec.rs"]
 mod codec;
 use codec::{decode, encode};
+#[path = "catalogue_covers.rs"]
+mod covers;
 #[path = "catalogue_periods.rs"]
 mod periods;
 #[path = "catalogue_prune.rs"]
@@ -970,6 +972,7 @@ mod prune;
 mod shows;
 #[path = "catalogue_sweep.rs"]
 mod sweep;
+pub use covers::CoverScan;
 #[cfg(test)]
 pub(crate) use periods::first_day;
 pub use periods::{Month, PERIOD_KEYS, PERIOD_ROWS, UNDATED};

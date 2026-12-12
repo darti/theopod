@@ -6338,8 +6338,10 @@ dependencies = [
  "littlefs-rust",
  "redb",
  "sha2 0.11.0",
+ "speculoos",
  "strum 0.28.0",
  "theo-storage",
+ "zune-jpeg",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 [workspace]
 exclude = ["vendor/littlefs", "vendor/esp-radio"]
-members = ["crates/theo-alarm", "crates/theo-drivers", "crates/theo-frame-dump", "crates/theo-storage", "crates/theo-podcasts", "crates/theo-audio", "tools/aacdec-fuzz", "tools/frame-png", "tools/theo-sim"]
+members = ["crates/theo-alarm", "crates/theo-drivers", "crates/theo-frame-dump", "crates/theo-storage", "crates/theo-podcasts", "crates/theo-audio", "crates/theo-stack-watch", "tools/aacdec-fuzz", "tools/frame-png", "tools/theo-sim"]
 
 [workspace.package]
 edition = "2024"
@@ -50,6 +50,7 @@ theo-frame-dump = { path = "crates/theo-frame-dump" }
 theo-storage = { path = "crates/theo-storage" }
 theo-podcasts = { path = "crates/theo-podcasts" }
 theo-audio = { path = "crates/theo-audio" }
+theo-stack-watch = { path = "crates/theo-stack-watch" }
 
 [package]
 name = "theo-pod"
@@ -96,6 +97,7 @@ static_cell.workspace = true
 theo-drivers.workspace = true
 theo-storage.workspace = true
 theo-frame-dump = { workspace = true, optional = true }
+theo-stack-watch = { workspace = true, optional = true }
 
 [features]
 # Explicit one-time provisioning build only; never enabled by normal flash.
@@ -129,7 +131,7 @@ audio-bench = ["dep:nanomp3-core"]
 pmic-probe = []
 # Paints the free stack of both cores at start and logs each new runtime
 # high-water mark (`just stack-watch`, t-328).
-stack-watch = []
+stack-watch = ["dep:theo-stack-watch"]
 
 [build-dependencies]
 slint-build.workspace = true

@@ -6096,6 +6096,7 @@ dependencies = [
  "theo-drivers",
  "theo-frame-dump",
  "theo-podcasts",
+ "theo-stack-watch",
  "theo-storage",
  "toml",
 ]
@@ -6132,6 +6133,13 @@ dependencies = [
  "speculoos",
  "theo-alarm",
  "theo-drivers",
+]
+
+[[package]]
+name = "theo-stack-watch"
+version = "0.1.0"
+dependencies = [
+ "speculoos",
 ]
 
 [[package]]

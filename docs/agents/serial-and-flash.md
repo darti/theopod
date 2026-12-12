@@ -25,14 +25,17 @@ Read before any flash or serial monitoring. Flashing needs an explicit request.
   macOS: no reset observed on open, reattaches after each wake): through
   espflash the wake is replaced by a reset reported as `ChipPowerOn`
   (t-67).
-- `just stack-watch` (feature `stack-watch`, t-328) flashes a
+- `just stack-watch` (feature `stack-watch`, t-328, t-330) flashes a
   credential-bearing image that paints core0's main stack and core1's SD
   owner stack at start and logs `stack watch: … high-water U / S B, margin
-  M B` each time a mark grows (scan every 5 s; no line means no growth).
-  Sync, fetch covers and download an episode to SD, noting the times, then
-  compare core0's mark with `just frame-check`'s static network bound. The
-  mark is a lower bound; core1 is watched only once the card is identified.
-  Excludes `audio-bench`, which repaints core1's stack.
+  M B` each time a mark grows (scan every 5 s). The network task also logs
+  core0's mark `after sync`, `after covers` and `after download` every time,
+  grown or not (not after an idle poll); a step's own scan and log frames
+  can deepen it by a few hundred bytes. Sync, fetch covers and download an
+  episode to SD, then compare core0's mark with `just frame-check`'s static
+  network bound. The mark is a lower bound; core1 is watched only once the
+  card is identified. Excludes `audio-bench`, which repaints core1's stack.
+  Logic: `crates/theo-stack-watch` (host-tested).
 - A flash stuck on "Connecting…": check `lsof /dev/cu.usbmodem*` for a
   process holding the serial port.
 - Python tools in `tools/` use the standard library only, and no `just`

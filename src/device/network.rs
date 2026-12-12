@@ -412,17 +412,22 @@ async fn work(
             if SYNC.swap(false, Ordering::AcqRel) || Instant::now() >= next_sync {
                 STATUS.store(4, Ordering::Release);
                 let result = synchronize(stack, buffers).await;
+                #[cfg(feature = "stack-watch")]
+                crate::device::stack_watch::step("sync");
                 if result.is_ok() {
                     next_sync = Instant::now() + Duration::from_secs(6 * 3600);
                     // Only STOP fails the pass: a cover never fails a sync.
-                    covers::fetch_covers(stack, buffers).await?;
+                    let covers = covers::fetch_covers(stack, buffers).await;
+                    #[cfg(feature = "stack-watch")]
+                    crate::device::stack_watch::step("covers");
+                    covers?;
                 } else {
                     SYNC.store(true, Ordering::Release);
                 }
                 result.map(|_| true)
             } else if !waiting {
                 STATUS.store(5, Ordering::Release);
-                worker::download_one(
+                let result = worker::download_one(
                     &mut AudioIo {
                         stack,
                         buffers: &mut *buffers,
@@ -430,7 +435,13 @@ async fn work(
                     },
                     &mut download_after,
                 )
-                .await
+                .await;
+                // Not after an idle poll: nothing was downloaded.
+                #[cfg(feature = "stack-watch")]
+                if !matches!(result, Ok(false)) {
+                    crate::device::stack_watch::step("download");
+                }
+                result
             } else {
                 Ok(false)
             }

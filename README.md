@@ -48,6 +48,8 @@ for the V2 pinout and hardware resources.
 - `crates/theo-storage/`: `no_std` bounded log buffering, filtering and
   rotation policy, LittleFS sector backing and owned-sector mailboxes, plus the
   redb storage backend over the database region; host-tested by `just test`.
+- `crates/theo-stack-watch/`: `no_std` stack paint geometry and high-water
+  tracking behind `just stack-watch`; host-tested by `just test`.
 - `tools/frame-png/`: host tool turning a dump in a serial log into a PNG.
 - `tools/passive-monitor.py`: serial log recorder (macOS, `python3`) that
   does not reset the chip and follows it across deep-sleep wakes

@@ -132,13 +132,9 @@ pub async fn init(
     let (cpu, interrupt) = core;
     let stack = STACK.take();
     let stack_bottom = stack.bottom() as usize;
-    #[cfg(feature = "stack-watch")]
-    let watched = crate::device::stack_watch::StackRegion::core1(stack_bottom, STACK_SIZE);
     // SAFETY: core1 has not started yet; nothing uses its stack.
     #[cfg(feature = "stack-watch")]
-    unsafe {
-        watched.paint_unused()
-    };
+    let watched = unsafe { crate::device::stack_watch::paint_core1(stack_bottom, STACK_SIZE) };
     esp_rtos::start_second_core(cpu, interrupt, stack, move || {
         let deadline = Instant::now() + IDENTIFY_BUDGET;
         let identified = super::identify(spi, clk, mosi, miso, deadline).and_then(
@@ -172,9 +168,11 @@ pub async fn init(
                         .expect("SD owner once"),
                 );
                 #[cfg(feature = "stack-watch")]
-                spawner.spawn(
-                    crate::device::stack_watch::watch_core1(watched).expect("stack watch once"),
-                );
+                if let Some(water) = watched {
+                    spawner.spawn(
+                        crate::device::stack_watch::watch_core1(water).expect("stack watch once"),
+                    );
+                }
                 #[cfg(feature = "audio-bench")]
                 spawner.spawn(
                     crate::device::audio_bench::run(stack_bottom).expect("audio bench once"),

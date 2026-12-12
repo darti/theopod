@@ -110,7 +110,7 @@ const DISPLAY_HEALTHY_AFTER: Duration = Duration::from_secs(60);
 async fn main(spawner: Spawner) {
     // First thing, so the board's bring-up is measured too (t-328).
     #[cfg(feature = "stack-watch")]
-    let painted = device::stack_watch::StackRegion::core0().paint_below_here();
+    let painted = device::stack_watch::paint_core0();
     let Board {
         mut display,
         button,

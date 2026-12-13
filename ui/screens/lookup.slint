@@ -80,14 +80,19 @@ export global Lookup {
         return a >= 0 ? a : b >= 0 ? b : c >= 0 ? c : d >= 0 ? d : e;
     }
 
-    // Réveil's Playlist row subtitle: its size and, when one plays, the
-    // next ring's episode ("prochain : n°2"; "prochain n°2" alone in the
-    // narrow landscape tile).
+    // No episode ready: a ring plays the built-in tone (t-338).
+    public pure function wake-tone() -> bool {
+        return self.wake-next-index() < 0;
+    }
+
+    // Réveil's Playlist row subtitle: its size and the next ring's episode
+    // ("prochain : n°2"; "prochain n°2" alone in the narrow landscape
+    // tile). With none ready it warns ahead of the tone (t-338, §5f).
     public pure function wake-summary(wide: bool) -> string {
         let count = Pod.wake-playlist.length;
         let next = self.wake-next-index();
         let size = count + (count <= 1 ? " épisode" : " épisodes");
-        return next < 0 ? size
+        return next < 0 ? (wide ? "Sonnerie" : count == 0 ? "Vide : son intégré" : "Rien de prêt : son intégré")
             : wide ? "prochain n°" + (next + 1)
             : size + " · prochain : n°" + (next + 1);
     }

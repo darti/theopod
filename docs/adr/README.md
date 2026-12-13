@@ -47,3 +47,4 @@
 | [0043](0043-enlarge-the-touch-targets.md) | Enlarge the touch targets | Accepted; amends ADR-0037 |
 | [0044](0044-coral-marks-what-needs-attention.md) | Coral marks what needs attention | Accepted; amends ADR-0037, ADR-0042 |
 | [0045](0045-fetch-show-covers.md) | Fetch show covers | Accepted |
+| [0046](0046-tell-the-ui-the-alarm-edge-cases.md) | Tell the UI the alarm edge cases | Accepted; firmware sources pending (t-261, t-273) |

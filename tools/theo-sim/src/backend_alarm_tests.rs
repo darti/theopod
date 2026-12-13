@@ -346,3 +346,72 @@ fn wake_add_ignores_duplicates() {
     b.wake_add(FIRST);
     assert_that!(b.wake_playlist().len()).is_equal_to(4);
 }
+
+#[test]
+fn no_wifi_since_boot_has_no_time_and_no_next_ring() {
+    let b = Backend::new(Scenario::NoWifi);
+    assert_that!(b.clock_synced()).is_false();
+    assert_that!(b.alarm_next()).is_none();
+}
+
+#[test]
+fn unsynced_clock_never_rings() {
+    let mut b = Backend::new(Scenario::NoWifi);
+    b.jump_to_next_alarm();
+    assert_that!(ringing(&b)).is_false();
+    let to_tuesday_seven = tuesday_seven().seconds() - START.seconds();
+    let to_ring = u64::try_from(to_tuesday_seven).expect("the ring follows START");
+    secs(&mut b, to_ring + 60);
+    assert_that!(ringing(&b)).is_false();
+}
+
+#[test]
+fn going_online_sets_the_time_and_the_next_ring() {
+    let mut b = Backend::new(Scenario::NoWifi);
+    b.set_wifi(true);
+    secs(&mut b, 3);
+    assert_that!(b.clock_synced()).is_true();
+    assert_that!(b.alarm_next()).is_equal_to(Some(tuesday_seven()));
+}
+
+#[test]
+fn going_offline_keeps_the_time() {
+    let mut b = Backend::new(Scenario::Normal);
+    secs(&mut b, 3);
+    b.set_wifi(false);
+    assert_that!(b.clock_synced()).is_true();
+}
+
+#[test]
+fn low_battery_risk_starts_twelve_hours_before_the_ring() {
+    let mut b = Backend::new(Scenario::LowBattery);
+    let to_window = tuesday_seven().seconds() - START.seconds() - theo_alarm::RISK_WINDOW_SECONDS;
+    let to_window = u64::try_from(to_window).expect("START is over 12 h before the ring");
+    assert_that!(b.alarm_low_battery_risk()).is_false();
+    secs(&mut b, to_window - 1);
+    assert_that!(b.alarm_low_battery_risk()).is_false();
+    secs(&mut b, 1);
+    assert_that!(b.alarm_low_battery_risk()).is_true();
+}
+
+#[test]
+fn low_battery_risk_ends_on_charging_or_alarm_off() {
+    let mut b = Backend::new(Scenario::LowBattery);
+    secs(&mut b, 3 * 3600);
+    b.set_charging(true);
+    assert_that!(b.alarm_low_battery_risk()).is_false();
+    b.set_charging(false);
+    b.alarm_toggle();
+    assert_that!(b.alarm_low_battery_risk()).is_false();
+}
+
+#[test]
+fn low_battery_without_the_time_is_no_risk() {
+    let mut b = Backend::new(Scenario::NoWifi);
+    let to_ring =
+        u64::try_from(tuesday_seven().seconds() - START.seconds()).expect("the ring follows START");
+    secs(&mut b, to_ring - 3600);
+    // The battery has drained under the threshold, an hour before the ring.
+    assert_that!(b.battery_percent()).is_less_than(theo_alarm::RISK_BATTERY_PERCENT);
+    assert_that!(b.alarm_low_battery_risk()).is_false();
+}

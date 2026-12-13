@@ -269,6 +269,7 @@ pub fn push(backend: &fake::Backend, models: &PodModels, pod: &Pod<'_>) {
     });
     pod.set_battery_percent(i32::from(backend.battery_percent()));
     pod.set_charging(backend.charging());
+    pod.set_clock_synced(backend.clock_synced());
 
     let shows = backend
         .shows()

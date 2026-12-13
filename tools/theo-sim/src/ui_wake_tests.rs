@@ -276,7 +276,7 @@ fn ui_wake_overview_names_the_next_episode_in_portrait() {
     let without = ui.playlist_subtitle(false);
     ui.set_next(1);
 
-    assert_that!(without.as_str()).is_equal_to("3 épisodes");
+    assert_that!(without.as_str()).is_equal_to("Rien de prêt : son intégré");
     assert_that!(ui.playlist_subtitle(false).as_str()).is_equal_to("3 épisodes · prochain : n°2");
 }
 
@@ -289,8 +289,36 @@ fn ui_wake_overview_names_only_the_next_episode_when_narrow() {
 }
 
 #[test]
-fn ui_wake_overview_counts_no_episode_in_the_singular() {
+fn ui_wake_overview_counts_one_episode_in_the_singular() {
+    let ui = wake_ui(&[101], PORTRAIT);
+    ui.set_next(0);
+
+    assert_that!(ui.playlist_subtitle(false).as_str()).is_equal_to("1 épisode · prochain : n°1");
+}
+
+// Regression (t-338): the overview warns ahead that a ring plays the tone.
+#[test]
+fn ui_wake_overview_without_a_ready_episode_warns_of_the_tone() {
+    let ui = wake_ui(&[101], PORTRAIT);
+    let lookup = ui.window.global::<Lookup>();
+
+    assert_that!(lookup.invoke_wake_tone()).is_true();
+    assert_that!(ui.playlist_subtitle(false).as_str()).is_equal_to("Rien de prêt : son intégré");
+    assert_that!(ui.playlist_subtitle(true).as_str()).is_equal_to("Sonnerie");
+}
+
+#[test]
+fn ui_wake_overview_with_a_ready_episode_has_no_tone_warning() {
+    let ui = wake_ui(&[101], PORTRAIT);
+    ui.set_next(0);
+
+    assert_that!(ui.window.global::<Lookup>().invoke_wake_tone()).is_false();
+}
+
+#[test]
+fn ui_wake_overview_of_an_empty_playlist_warns_of_the_tone() {
     let ui = wake_ui(&[], PORTRAIT);
 
-    assert_that!(ui.playlist_subtitle(false).as_str()).is_equal_to("0 épisode");
+    assert_that!(ui.window.global::<Lookup>().invoke_wake_tone()).is_true();
+    assert_that!(ui.playlist_subtitle(false).as_str()).is_equal_to("Vide : son intégré");
 }

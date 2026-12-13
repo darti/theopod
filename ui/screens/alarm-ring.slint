@@ -62,6 +62,14 @@ component RingCard inherits Rectangle {
                 vertical-alignment: center;
             }
         }
+        // Why the tone rings (t-338, §5f): only when nothing is ready. Two
+        // set lines in the narrow landscape column.
+        if root.tone: reason := TextSmall {
+            text: "Aucun épisode prêt dans la playlist";
+            color: Theme.galet;
+            wrap: root.wide ? TextWrap.word-wrap : TextWrap.no-wrap;
+            height: root.wide ? 2 * Theme.small-line : Theme.small-line;
+        }
         if !root.tone: TextBody {
             text: Pod.now-playing-title;
         }

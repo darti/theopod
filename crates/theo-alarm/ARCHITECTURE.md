@@ -23,6 +23,8 @@ firmware.
   `ring`, `snooze`, `stop`, `toggle` and the schedule edits move the
   handled mark so no alarm rings twice. Checks up to `LATE_GRACE_SECONDS`
   late still ring; a mark in the future (clock set back) is ignored.
+- `risk.rs`: `low_battery_risk` (unplugged, under `RISK_BATTERY_PERCENT`
+  and the next ring within `RISK_WINDOW_SECONDS`; ADR-0046).
 
 ## Boundaries
 
@@ -31,6 +33,9 @@ firmware.
 - Playback, the tone, the RTC and the UTC to local conversion (DST) are
   the caller's. Persisting the clock (`handled`, `last`) is the
   firmware's (t-233, t-234).
+- Battery, charging and whether the clock is set are the caller's: without
+  the time it passes no next ring to `low_battery_risk` and asks no `due`
+  (ADR-0046).
 
 ## Rules
 

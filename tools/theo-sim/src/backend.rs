@@ -163,6 +163,8 @@ pub struct Backend {
     asleep: bool,
     /// Simulated local wall time.
     now: LocalTime,
+    /// The wall time is set (t-338): the pod sets it once online.
+    clock_synced: bool,
     alarm: Alarm,
 }
 
@@ -200,6 +202,8 @@ impl Backend {
             carry_ns: 0,
             asleep: false,
             now: alarm::START,
+            // Without Wi-Fi since boot the time is not set yet.
+            clock_synced: wifi,
             alarm: Alarm::seed(library),
         }
     }
@@ -246,6 +250,7 @@ impl Backend {
             self.connecting_s += 1;
             if self.connecting_s >= CONNECT_SECONDS {
                 self.network = Network::Online;
+                self.clock_synced = true;
             }
         }
     }
@@ -511,6 +516,12 @@ impl Backend {
     #[must_use]
     pub fn charging(&self) -> bool {
         self.charging
+    }
+
+    /// Returns whether the wall time is set; it is once the pod is online.
+    #[must_use]
+    pub fn clock_synced(&self) -> bool {
+        self.clock_synced
     }
 }
 

@@ -171,8 +171,13 @@ pub fn summary(backend: &fake::Backend) -> String {
         Ring::Ringing { .. } => " RINGING",
         Ring::Snoozed { .. } => " snoozed",
     };
+    let none = if backend.clock_synced() {
+        "off"
+    } else {
+        "waits for the time"
+    };
     let next = backend.alarm_next().map_or_else(
-        || "off".to_owned(),
+        || none.to_owned(),
         |at| {
             let m = at.minute_of_day();
             format!("{} {:02}:{:02}", day_name(at.weekday()), m / 60, m % 60)
@@ -235,6 +240,7 @@ pub fn push(backend: &fake::Backend, models: &AlarmModels, pod: &Pod<'_>) {
     pod.set_alarm_next_day(day);
     pod.set_alarm_next_minute(minute);
     pod.set_alarm_ring(ring_state(alarm.clock().state()));
+    pod.set_alarm_low_battery_risk(backend.alarm_low_battery_risk());
     // A week always has 7 rows: the row index is its id.
     sync(&models.week_a, day_rows(&schedule.week_a), |_| 0);
     sync(&models.week_b, day_rows(&schedule.week_b), |_| 0);

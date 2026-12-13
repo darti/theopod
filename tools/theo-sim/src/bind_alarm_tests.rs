@@ -125,3 +125,9 @@ fn summary_shows_clock_week_and_next_alarm() {
     b.alarm_toggle();
     assert_that!(summary(&b).ends_with("alarm off")).is_true();
 }
+
+#[test]
+fn summary_without_the_time_says_the_alarm_waits() {
+    let b = fake::Backend::new(fake::Scenario::NoWifi);
+    assert_that!(summary(&b).ends_with("alarm waits for the time")).is_true();
+}

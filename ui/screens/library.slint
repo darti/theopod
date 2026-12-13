@@ -8,12 +8,13 @@
 // (t-244): BOOT then acts only on the mini-player.
 
 import { Theme } from "../theme.slint";
-import { TextTitle, TextLabel, TextSmall } from "../text.slint";
+import { TextTitle, TextSmall } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Pod, PlaybackState } from "../pod.slint";
 import { Icon, Row, Badge, PressArea } from "../components.slint";
 import { Format, Header } from "common.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
+import { NextAlarmChip } from "alarm.slint";
 import { MiniPlayer } from "mini-player.slint";
 
 // Vertical list of fixed-pitch rows in a Flickable, with the 4 px galet
@@ -159,7 +160,6 @@ export component Library inherits Rectangle {
     callback toggle-playback();
     callback open-alarm();
 
-    property <bool> has-alarm: Pod.alarm-enabled && Pod.alarm-next-day >= 0;
     property <bool> playing: Pod.playback != PlaybackState.stopped;
     property <bool> empty: !Pod.storage-ready || Pod.shows.length == 0;
     // The ring shows what BOOT will do: the mini-player gone (playback
@@ -184,35 +184,12 @@ export component Library inherits Rectangle {
             title: "Bibliothèque";
             root-screen: true;
             has-back: false;
-            // Next alarm ("off" without one); opens Réveil.
+            // Next alarm ("off" without one, §5f states); opens Réveil.
             VerticalLayout {
                 alignment: center;
-                alarm-chip := Rectangle {
-                    height: Theme.touch-min;
-                    width: chip.preferred-width;
-                    border-radius: self.height / 2;
-                    background: chip-touch.inside ? Theme.galet : Theme.abysse;
-                    chip := HorizontalLayout {
-                        padding-left: Theme.s3;
-                        padding-right: Theme.s4;
-                        spacing: Theme.s2;
-                        VerticalLayout {
-                            alignment: center;
-                            Icon {
-                                source: Icons.alarm;
-                                color: chip-touch.inside ? Theme.nuit
-                                    : root.has-alarm ? Theme.corail : Theme.galet;
-                            }
-                        }
-                        TextLabel {
-                            text: root.has-alarm ? Format.alarm(Pod.alarm-next-day, Pod.alarm-next-minute) : "off";
-                            color: chip-touch.inside ? Theme.nuit : root.has-alarm ? Theme.ecume : Theme.galet;
-                            vertical-alignment: center;
-                        }
-                    }
-                    chip-touch := PressArea {
-                        activated => { root.open-alarm(); }
-                    }
+                alarm-chip := NextAlarmChip {
+                    touchable: true;
+                    activated => { root.open-alarm(); }
                 }
             }
         }

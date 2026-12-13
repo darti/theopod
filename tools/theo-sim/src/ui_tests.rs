@@ -28,6 +28,9 @@ mod wake;
 #[path = "ui_ring_tests.rs"]
 mod ring;
 
+#[path = "ui_edge_tests.rs"]
+mod edge;
+
 const SHOW: i32 = 1;
 
 /// Portrait, the default device orientation.

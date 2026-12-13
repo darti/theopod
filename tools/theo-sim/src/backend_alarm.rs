@@ -4,7 +4,8 @@
 //! ring lifecycle is `theo_alarm::AlarmClock`; this plays what it rings.
 
 use theo_alarm::{
-    AlarmTime, Due, LocalTime, Periodicity, Ring, WakeChoice, WakeEntry, WeekId, Weekday, pick,
+    AlarmTime, Due, LocalTime, Periodicity, Ring, WakeChoice, WakeEntry, WeekId, Weekday,
+    low_battery_risk, pick,
 };
 
 use super::{Backend, Download, Episode, Playback};
@@ -18,6 +19,10 @@ impl Backend {
             && (self.current != Some(id) || self.playback != Playback::Playing)
         {
             self.alarm.clock_mut().stop(self.now);
+        }
+        // Without the time, nothing is due (t-338).
+        if !self.clock_synced {
+            return;
         }
         let choice = match self.alarm.clock().due(self.now) {
             None => return,
@@ -94,11 +99,12 @@ impl Backend {
 
     /// Simulator control: moves the clock to the next ring and rings.
     ///
-    /// A ring in progress ends first; with no next ring nothing happens.
+    /// A ring in progress ends first; with no next ring (or no time) nothing
+    /// happens.
     /// Playback and downloads do not run over the skipped time.
     pub fn jump_to_next_alarm(&mut self) {
         self.stop_ringing();
-        if let Some(next) = self.alarm.clock().next(self.now) {
+        if let Some(next) = self.alarm_next() {
             self.now = self.now.max(next);
             self.step_alarm();
         }
@@ -173,10 +179,19 @@ impl Backend {
         &self.alarm
     }
 
-    /// Returns the next ring, if any.
+    /// Returns the next ring, if any; none while the time is not set.
     #[must_use]
     pub fn alarm_next(&self) -> Option<LocalTime> {
+        if !self.clock_synced {
+            return None;
+        }
         self.alarm.clock().next(self.now)
+    }
+
+    /// Returns whether the battery may not last until the next ring.
+    #[must_use]
+    pub fn alarm_low_battery_risk(&self) -> bool {
+        low_battery_risk(self.now, self.alarm_next(), self.battery, self.charging)
     }
 
     /// Returns the Wake playlist episodes, in ring order.

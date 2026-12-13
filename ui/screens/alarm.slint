@@ -13,7 +13,7 @@ import { Theme } from "../theme.slint";
 import { TextTitle, TextBody, TextSmall, TextLabel, TextCaption, TextMeta } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Pod, AlarmDay, AlarmWeek, AlarmPeriodicity } from "../pod.slint";
-import { Icon, Row, Toggle, FocusRing, PressArea } from "../components.slint";
+import { Icon, Row, Toggle, FocusRing, PressArea, Banner } from "../components.slint";
 import { Format, Header } from "common.slint";
 import { Lookup } from "lookup.slint";
 
@@ -147,6 +147,8 @@ component LinkRow inherits Row {
     in property <image> icon;
     in property <string> title;
     in property <string> subtitle;
+    // Corail when the subtitle warns (t-338).
+    in property <bool> warn;
 
     raised: true;
     height: Theme.touch-action;
@@ -163,7 +165,7 @@ component LinkRow inherits Row {
             alignment: center;
             horizontal-stretch: 1;
             TextBody { text: root.title; }
-            TextSmall { text: root.subtitle; color: Theme.galet; }
+            TextSmall { text: root.subtitle; color: root.warn ? Theme.corail : Theme.galet; }
         }
         VerticalLayout {
             alignment: center;
@@ -180,12 +182,75 @@ component PeriodicityRow inherits LinkRow {
         : root.wide ? "1 sem. sur 2" : "une semaine sur deux";
 }
 
-// Its size and the next ring's episode (`Lookup.wake-summary`).
+// Its size and the next ring's episode (`Lookup.wake-summary`), in corail
+// when a ring would play the tone (t-338, §5f).
 component PlaylistRow inherits LinkRow {
     in property <bool> wide;
     icon: Icons.playlist;
     title: root.wide ? "Playlist" : "Playlist Réveil";
+    warn: Lookup.wake-tone();
     subtitle: Lookup.wake-summary(root.wide);
+}
+
+// The next alarm as the screens show it (t-338, §5f).
+export global NextAlarm {
+    // The master switch is on but the time is not set: nothing rings.
+    out property <bool> waiting: Pod.alarm-enabled && !Pod.clock-synced;
+    // A next ring, with a valid day.
+    out property <bool> set: Pod.alarm-enabled && Pod.alarm-next-day >= 0 && Pod.alarm-next-day <= 6;
+    // The battery may not last until it.
+    out property <bool> risk: root.set && Pod.alarm-low-battery-risk;
+    // The chip's text: "mar 7h05", "heure ?" or "off".
+    out property <string> label: root.waiting ? "heure ?"
+        : root.set ? Format.alarm(Pod.alarm-next-day, Pod.alarm-next-minute) : "off";
+}
+
+// The next alarm in a pill (t-243, §5f): `NextAlarm.label`, an alert in
+// corail while waiting for the time, circled in corail at risk (t-338).
+export component NextAlarmChip inherits Rectangle {
+    // The time's colour while an alarm is set.
+    in property <color> ink: Theme.ecume;
+    in property <bool> touchable: false;
+    callback activated();
+
+    property <bool> waiting: NextAlarm.waiting;
+    property <bool> has-next: NextAlarm.set;
+    property <bool> risk: NextAlarm.risk;
+    // Waiting for the time or at risk: the alert icon (t-338).
+    property <bool> alert: root.waiting || root.risk;
+    property <bool> down: touch.inside;
+
+    height: Theme.touch-min;
+    width: chip.preferred-width;
+    border-radius: self.height / 2;
+    background: root.down ? Theme.galet : root.risk ? Theme.nuit : Theme.abysse;
+    border-width: root.risk && !root.down ? 2px : 0px;
+    border-color: Theme.corail;
+
+    chip := HorizontalLayout {
+        padding-left: Theme.s3;
+        padding-right: Theme.s4;
+        spacing: Theme.s2;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.alert ? Icons.alert : Icons.alarm;
+                color: root.down ? Theme.nuit
+                    : root.waiting || root.has-next ? Theme.corail : Theme.galet;
+            }
+        }
+        TextLabel {
+            text: NextAlarm.label;
+            color: root.down ? Theme.nuit
+                : root.waiting ? Theme.corail : root.has-next ? root.ink : Theme.galet;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := PressArea {
+        enabled: root.touchable;
+        activated => { root.activated(); }
+    }
 }
 
 export component AlarmOverview inherits Rectangle {
@@ -203,7 +268,8 @@ export component AlarmOverview inherits Rectangle {
     // Every week rings week A's days.
     property <AlarmWeek> shown: root.biweekly ? root.week : AlarmWeek.a;
     property <[AlarmDay]> days: AlarmWeeks.days(root.shown);
-    property <bool> has-next: Pod.alarm-enabled && Pod.alarm-next-day >= 0;
+    property <bool> has-next: NextAlarm.set;
+    property <bool> waiting: NextAlarm.waiting;
     property <length> tile-width: root.wide ? 56px : 78px;
     property <length> tile-height: root.wide ? 80px : 72px;
     property <int> columns: root.wide ? 7 : 4;
@@ -236,30 +302,7 @@ export component AlarmOverview inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
             if root.wide: VerticalLayout {
                 alignment: center;
-                Rectangle {
-                    height: Theme.touch-min;
-                    width: chip.preferred-width;
-                    border-radius: self.height / 2;
-                    background: Theme.abysse;
-                    chip := HorizontalLayout {
-                        padding-left: Theme.s3;
-                        padding-right: Theme.s4;
-                        spacing: Theme.s2;
-                        VerticalLayout {
-                            alignment: center;
-                            Icon {
-                                source: Icons.alarm;
-                                color: root.has-next ? Theme.corail : Theme.galet;
-                            }
-                        }
-                        TextLabel {
-                            text: root.has-next
-                                ? Format.alarm(Pod.alarm-next-day, Pod.alarm-next-minute) : "off";
-                            color: root.has-next ? Theme.corail : Theme.galet;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
+                chip := NextAlarmChip { ink: Theme.corail; }
             }
             master := Toggle {
                 on: Pod.alarm-enabled;
@@ -280,8 +323,16 @@ export component AlarmOverview inherits Rectangle {
                 padding-bottom: Theme.s3;
                 spacing: Theme.s3;
 
+                // No time yet: nothing can ring, the banner says why
+                // (t-338, mockup 12). Landscape says "heure ?" in the header.
+                if !root.wide && root.waiting: clock-banner := Banner {
+                    lines: 3;
+                    icon: Icons.alert;
+                    accent: Theme.corail;
+                    text: "Heure pas encore réglée : elle se règle seule dès que le Wi‑Fi est capté.";
+                }
                 // Landscape shows it in the header.
-                if !root.wide: Rectangle {
+                if !root.wide && !root.waiting: Rectangle {
                     height: 72px;
                     border-radius: Theme.radius-card;
                     background: Theme.abysse;

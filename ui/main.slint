@@ -235,7 +235,10 @@ export component MainWindow inherits Window {
     VerticalLayout {
         StatusBar {
             network: Pod.network;
-            // No clock in the contract (reported): left empty. MVP: t-261
+            // The time itself is not in the contract yet: empty once set,
+            // "--h--" in corail until then (t-338). MVP: t-261
+            clock: Pod.clock-synced ? "" : "--h--";
+            clock-known: Pod.clock-synced;
             battery-percent: Pod.battery-percent;
             charging: Pod.charging;
         }

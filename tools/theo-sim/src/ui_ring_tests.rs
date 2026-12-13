@@ -312,3 +312,33 @@ fn ui_ring_snoozed_covers_the_screen_below() {
     assert_that!(ui.calls()).is_equal_to(vec!["alarm-snooze".to_owned()]);
     assert_that!(ui.ring_state()).is_equal_to(AlarmRing::Snoozed);
 }
+
+// Regression (t-338): the tone's card says why no episode plays.
+#[test]
+fn ui_ring_tone_card_says_no_episode_is_ready() {
+    let ui = Ui::ringing(-1, PORTRAIT);
+
+    assert_that!(ElementHandle::find_by_element_id(&ui.window, "RingCard::reason").count())
+        .is_equal_to(1);
+}
+
+#[test]
+fn ui_ring_episode_card_has_no_tone_reason() {
+    let ui = Ui::ringing(WAKE, LANDSCAPE);
+
+    assert_that!(ElementHandle::find_by_element_id(&ui.window, "RingCard::reason").count())
+        .is_equal_to(0);
+}
+
+#[test]
+fn ui_ring_tone_card_fits_the_landscape_column() {
+    let ui = Ui::ringing(-1, LANDSCAPE);
+    let reason = ElementHandle::find_by_element_id(&ui.window, "RingCard::reason")
+        .next()
+        .expect("the tone's reason");
+
+    // The two lines end inside the screen.
+    assert_that!(reason.size().height).is_equal_to(2.0 * 27.0);
+    assert_that!(reason.absolute_position().y + reason.size().height)
+        .is_less_than_or_equal_to(LANDSCAPE.height as f32);
+}

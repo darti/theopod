@@ -10,17 +10,20 @@
 //! - [`pick`], [`WakeEntry`], [`WakeChoice`]: what a ring plays.
 //! - [`ramp_volume`], [`SNOOZE_SECONDS`]: ring volume ramp and snooze length.
 //! - [`AlarmClock`], [`Ring`], [`Due`]: when a ring starts, snoozes and ends.
+//! - [`low_battery_risk`]: whether the battery may not last until a ring.
 
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 mod clock;
+mod risk;
 mod schedule;
 mod time;
 mod wake;
 
 pub use clock::{AlarmClock, Due, LATE_GRACE_SECONDS, Ring};
+pub use risk::{RISK_BATTERY_PERCENT, RISK_WINDOW_SECONDS, low_battery_risk};
 pub use schedule::{AlarmTime, DayAlarm, Periodicity, Schedule, Week, WeekId};
 pub use time::{LocalTime, MINUTES_PER_DAY, Weekday};
 pub use wake::{

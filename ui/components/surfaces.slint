@@ -78,9 +78,13 @@ export component Banner inherits Rectangle {
     // icon (charging: lagon bolt).
     in property <color> ink: root.accent;
     in property <bool> closable: false;
+    // Lines the text wraps on (t-338); past them it elides. One line keeps
+    // the 48 px height.
+    in property <int> lines: 1;
     callback closed();
 
-    height: Theme.banner-height;
+    height: root.lines <= 1 ? Theme.banner-height
+        : root.lines * Theme.small-line + 2 * Theme.s2;
     border-radius: Theme.radius-banner;
     background: Theme.abysse;
 
@@ -99,6 +103,7 @@ export component Banner inherits Rectangle {
             text: root.text;
             color: root.ink;
             vertical-alignment: center;
+            wrap: root.lines <= 1 ? TextWrap.no-wrap : TextWrap.word-wrap;
         }
         if root.closable: Rectangle {
             width: Theme.touch-min;

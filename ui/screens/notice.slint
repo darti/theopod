@@ -1,15 +1,18 @@
 // Banner under a screen's header (t-244, docs/design/README.md "États
-// particuliers"): one at a time, the most urgent first. The low battery
-// (≤ 10 % and not charging, closable), the charging cable just plugged
-// (3 s), offline, connecting. A failed download has no banner: it stays on
-// its row.
+// particuliers"): one at a time, the most urgent first. The next alarm at
+// risk on a low battery (t-338, §5f: 2 lines, gone once plugged), the low
+// battery (≤ 10 % and not charging, closable), the charging cable just
+// plugged (3 s), offline, connecting. A failed download has no banner: it
+// stays on its row.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Banner } from "../components.slint";
 import { Pod, NetworkState } from "../pod.slint";
+import { Format } from "common.slint";
+import { DayName, NextAlarm } from "alarm.slint";
 
-export enum NoticeKind { none, battery, charging, offline, connecting }
+export enum NoticeKind { none, alarm-risk, battery, charging, offline, connecting }
 
 // Presentation state of the banners, shared by every screen. `MainWindow`
 // clears `battery-closed-at` and runs the charging timers.
@@ -22,16 +25,24 @@ export global Notices {
 
     out property <bool> low: !Pod.charging && Pod.battery-percent <= 10;
     property <bool> battery: root.low && root.battery-closed-at < 0;
-    out property <NoticeKind> kind: root.battery ? NoticeKind.battery
+    out property <NoticeKind> kind: NextAlarm.risk ? NoticeKind.alarm-risk
+        : root.battery ? NoticeKind.battery
         : Pod.charging && root.plugged ? NoticeKind.charging
         : Pod.network == NetworkState.offline ? NoticeKind.offline
         : Pod.network == NetworkState.connecting ? NoticeKind.connecting
         : NoticeKind.none;
-    out property <string> text: root.kind == NoticeKind.battery ? Pod.battery-percent + " % · branche-moi bientôt"
+    out property <string> text: root.kind == NoticeKind.alarm-risk
+        ? Pod.battery-percent + " % : branche-moi, sinon pas de réveil "
+            + DayName.lower(Pod.alarm-next-day) + " " + Format.time(Pod.alarm-next-minute)
+        : root.kind == NoticeKind.battery ? Pod.battery-percent + " % · branche-moi bientôt"
         : root.kind == NoticeKind.charging ? "En charge · " + Pod.battery-percent + " %"
         : root.kind == NoticeKind.offline ? "Hors ligne · seuls les épisodes téléchargés se lisent"
         : root.kind == NoticeKind.connecting ? "Connexion au Wi-Fi…"
         : "";
+    // Lecture's one-line slot: the ring first, so eliding keeps it.
+    out property <string> inline-text: root.kind == NoticeKind.alarm-risk
+        ? "Réveil " + Format.alarm(Pod.alarm-next-day, Pod.alarm-next-minute) + " : branche-moi"
+        : root.text;
 }
 
 // The banner with its margins; a screen instantiates it only while it is
@@ -44,20 +55,24 @@ export component Notice inherits Rectangle {
     property <NoticeKind> kind: Notices.kind;
     property <length> margin: root.inline ? 0px : Theme.list-margin;
 
-    height: root.inline ? Theme.banner-height : Theme.banner-row;
+    height: root.inline ? Theme.banner-height : banner.height + Theme.s2;
 
     if root.inline: TouchArea { }
 
-    Banner {
+    banner := Banner {
         x: root.margin;
         y: root.inline ? (parent.height - self.height) / 2 : 0px;
         width: parent.width - 2 * root.margin;
-        text: Notices.text;
-        icon: root.kind == NoticeKind.battery ? Icons.alert
+        text: root.inline ? Notices.inline-text : Notices.text;
+        // Inline, Lecture's slot holds one line: it elides (the risk puts
+        // the ring first).
+        lines: root.kind == NoticeKind.alarm-risk && !root.inline ? 2 : 1;
+        icon: root.kind == NoticeKind.alarm-risk || root.kind == NoticeKind.battery ? Icons.alert
             : root.kind == NoticeKind.charging ? Icons.bolt
             : root.kind == NoticeKind.offline ? Icons.wifi-off
             : Icons.wifi-connecting;
-        accent: root.kind == NoticeKind.battery || root.kind == NoticeKind.offline ? Theme.corail
+        accent: root.kind == NoticeKind.alarm-risk || root.kind == NoticeKind.battery
+            || root.kind == NoticeKind.offline ? Theme.corail
             : root.kind == NoticeKind.charging ? Theme.lagon
             : Theme.ecume;
         ink: root.kind == NoticeKind.charging ? Theme.ecume : self.accent;

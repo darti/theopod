@@ -122,9 +122,12 @@ export component Header inherits Rectangle {
                 clicked => { root.back(); }
             }
         }
-        if root.root-screen: TextHeadline {
+        if root.root-screen: title := TextHeadline {
             text: root.title;
             vertical-alignment: center;
+            // Never elided: too long a header overflows the window instead,
+            // which the UI tests catch (the Library's gear and chip, t-341).
+            min-width: self.preferred-width;
         }
         if !root.root-screen && root.title != "": TextTitle {
             text: root.title;

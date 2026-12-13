@@ -217,6 +217,9 @@ export component NextAlarmChip inherits Rectangle {
     // The time's colour while an alarm is set.
     in property <color> ink: Theme.ecume;
     in property <bool> touchable: false;
+    // The icon alone, in a round 48 px chip (the Library's portrait header,
+    // t-341: no room for the time beside the title and the gear).
+    in property <bool> compact: false;
     callback activated();
 
     property <bool> waiting: NextAlarm.waiting;
@@ -227,15 +230,16 @@ export component NextAlarmChip inherits Rectangle {
     property <bool> down: touch.inside;
 
     height: Theme.touch-min;
-    width: chip.preferred-width;
+    width: root.compact ? Theme.touch-min : chip.preferred-width;
     border-radius: self.height / 2;
     background: root.down ? Theme.galet : root.risk ? Theme.nuit : Theme.abysse;
     border-width: root.risk && !root.down ? 2px : 0px;
     border-color: Theme.corail;
 
     chip := HorizontalLayout {
-        padding-left: Theme.s3;
-        padding-right: Theme.s4;
+        alignment: center;
+        padding-left: root.compact ? 0px : Theme.s3;
+        padding-right: root.compact ? 0px : Theme.s4;
         spacing: Theme.s2;
         VerticalLayout {
             alignment: center;
@@ -245,7 +249,7 @@ export component NextAlarmChip inherits Rectangle {
                     : root.waiting || root.has-next ? Theme.corail : Theme.galet;
             }
         }
-        TextLabel {
+        if !root.compact: TextLabel {
             text: NextAlarm.label;
             color: root.down ? Theme.nuit
                 : root.waiting ? Theme.corail : root.has-next ? root.ink : Theme.galet;

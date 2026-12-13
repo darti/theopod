@@ -42,27 +42,6 @@ impl Ui {
         pod.set_alarm_next_minute(WEEKDAY);
     }
 
-    /// The `nth` element with the qualified id `id` (`Component::id`).
-    fn element(&self, id: &str, nth: usize) -> ElementHandle {
-        ElementHandle::find_by_element_id(&self.window, id)
-            .nth(nth)
-            .unwrap_or_else(|| panic!("no element {id} #{nth}"))
-    }
-
-    /// The centre of the `nth` element with the qualified id `id`.
-    fn centre(&self, id: &str, nth: usize) -> (f32, f32) {
-        let element = self.element(id, nth);
-        let at = element.absolute_position();
-        let size = element.size();
-        (at.x + size.width / 2.0, at.y + size.height / 2.0)
-    }
-
-    /// A tap on the centre of the `nth` element with the qualified id `id`.
-    fn tap_id(&self, id: &str, nth: usize) {
-        let (x, y) = self.centre(id, nth);
-        self.tap(x, y);
-    }
-
     /// A tap on the day editor's OK.
     fn tap_ok(&self) {
         let ok = ElementHandle::find_by_element_type_name(&self.window, "OkButton")

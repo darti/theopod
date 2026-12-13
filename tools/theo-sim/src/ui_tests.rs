@@ -16,6 +16,9 @@ use super::{
     WakeEpisode,
 };
 
+#[path = "ui_find.rs"]
+mod find;
+
 #[path = "ui_states_tests.rs"]
 mod states;
 
@@ -30,6 +33,9 @@ mod ring;
 
 #[path = "ui_edge_tests.rs"]
 mod edge;
+
+#[path = "ui_settings_tests.rs"]
+mod settings;
 
 const SHOW: i32 = 1;
 
@@ -380,16 +386,7 @@ impl Ui {
 
     /// A tap (press and release) at `x`, `y` logical pixels.
     fn tap(&self, x: f32, y: f32) {
-        let position = LogicalPosition::new(x, y);
-        let window = self.window.window();
-        window.dispatch_event(WindowEvent::PointerPressed {
-            position,
-            button: PointerEventButton::Left,
-        });
-        window.dispatch_event(WindowEvent::PointerReleased {
-            position,
-            button: PointerEventButton::Left,
-        });
+        find::tap_at(self.window.window(), x, y);
     }
 
     /// A press at `from`, a move through `to`, a release there.

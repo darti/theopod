@@ -29,9 +29,10 @@ import { AlarmDayEditor } from "screens/alarm-day.slint";
 import { AlarmPeriod } from "screens/alarm-period.slint";
 import { AlarmPlaylist } from "screens/alarm-playlist.slint";
 import { AlarmRinging } from "screens/alarm-ring.slint";
+import { Settings } from "screens/settings.slint";
 
 // `episodes` is an opened show, at the level `Pod` selected (`level`).
-enum Screen { library, episodes, player, alarm, alarm-day, alarm-period, alarm-playlist }
+enum Screen { library, episodes, player, alarm, alarm-day, alarm-period, alarm-playlist, settings }
 enum Level { years, months, episodes }
 
 export component MainWindow inherits Window {
@@ -149,6 +150,8 @@ export component MainWindow inherits Window {
             alarm-period.activate();
         } else if (root.screen == Screen.alarm-playlist) {
             alarm-playlist.activate();
+        } else if (root.screen == Screen.settings) {
+            // Every row is disabled (t-341): nothing to activate.
         } else {
             player.activate();
         }
@@ -167,7 +170,7 @@ export component MainWindow inherits Window {
             } else if (!episodes.collapse()) {
                 root.back-from-episodes();
             }
-        } else if (root.screen == Screen.alarm) {
+        } else if (root.screen == Screen.alarm || root.screen == Screen.settings) {
             root.screen = Screen.library;
         } else if (root.screen == Screen.alarm-day || root.screen == Screen.alarm-period) {
             root.screen = Screen.alarm;
@@ -271,6 +274,7 @@ export component MainWindow inherits Window {
                     alarm.reset();
                     root.screen = Screen.alarm;
                 }
+                open-settings => { root.screen = Screen.settings; }
             }
             years := Periods {
                 // Explicit bounds: a screen's layout constraints must not reach
@@ -345,6 +349,21 @@ export component MainWindow inherits Window {
                 visible: root.screen == Screen.player;
                 wide: root.wide;
                 back => { root.screen = root.player-from; }
+            }
+            settings := Settings {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.settings;
+                wide: root.wide;
+                back => { root.screen = Screen.library; }
             }
             alarm := AlarmOverview {
                 // Explicit bounds: a screen's layout constraints must not reach

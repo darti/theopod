@@ -1,7 +1,7 @@
 use speculoos::prelude::*;
 
 use super::*;
-use crate::schedule::{AlarmTime, Periodicity, Schedule, WeekId};
+use crate::schedule::{AlarmTime, Periodicity, Schedule, Week, WeekId};
 use crate::time::Weekday;
 use crate::wake::RAMP_START_PERCENT;
 
@@ -225,4 +225,55 @@ fn clock_ring_volume_before_the_ring_start_is_the_start_volume() {
     clock.ring(SEVEN, WakeChoice::Tone);
     assert_that!(clock.ring_volume(SEVEN.plus_seconds(-5), 100))
         .is_equal_to(Some(RAMP_START_PERCENT));
+}
+
+#[test]
+fn clock_copy_to_school_days_edits_one_week_only() {
+    let mut clock = clock();
+    let now = at(MONDAY, 16, 0);
+    let later = AlarmTime::from_hm(8, 0).unwrap_or(AlarmTime::MIDNIGHT);
+    let week_b = clock.schedule().week_b;
+    clock.set_day_time(WeekId::A, Weekday::Tuesday, later, now);
+    clock.copy_to_school_days(WeekId::A, Weekday::Tuesday, now);
+    let friday = clock.schedule().week_a.day(Weekday::Friday);
+    assert_that!(friday.time).is_equal_to(later);
+    assert_that!(friday.enabled).is_true();
+    assert_that!(clock.schedule().week_b).is_equal_to(week_b);
+}
+
+/// Saturday at 15:00 only, every week, no handled mark.
+fn saturday_clock() -> AlarmClock {
+    let mut week = Week::default();
+    week.set_time(
+        Weekday::Saturday,
+        AlarmTime::from_hm(15, 0).unwrap_or(AlarmTime::MIDNIGHT),
+    );
+    week.set_enabled(Weekday::Saturday, true);
+    let schedule = Schedule {
+        enabled: true,
+        week_a: week,
+        ..Schedule::default()
+    };
+    AlarmClock::new(schedule, None)
+}
+
+// Regression (t-339): a copy must not ring a time already past today.
+#[test]
+fn clock_copy_to_school_days_does_not_ring_a_past_alarm() {
+    let mut clock = saturday_clock();
+    let now = at(MONDAY, 15, 5);
+    let mut copied = *clock.schedule();
+    copied.week_a.copy_to_school_days(Weekday::Saturday);
+    let uncopied = AlarmClock::new(copied, None);
+    clock.copy_to_school_days(WeekId::A, Weekday::Saturday, now);
+    // Without the handled mark, Monday 15:00 rings within the grace.
+    assert_that!(uncopied.due(now)).is_some();
+    assert_that!(clock.due(now)).is_none();
+}
+
+#[test]
+fn clock_copy_to_school_days_still_rings_later_today() {
+    let mut clock = saturday_clock();
+    clock.copy_to_school_days(WeekId::A, Weekday::Saturday, at(MONDAY, 14, 0));
+    assert_that!(clock.due(at(MONDAY, 15, 0))).is_some();
 }

@@ -558,3 +558,6 @@ fn preview_fits(size: PhysicalSize) {
 
     assert_that!(bottom).is_less_than_or_equal_to(size.height as f32 - 8.0);
 }
+
+#[path = "ui_copy_tests.rs"]
+mod copy;

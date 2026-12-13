@@ -10,7 +10,8 @@ firmware.
 
 - `time.rs`: `LocalTime` (seconds since 1970-01-01 local; day, minute,
   Monday-based week, saturating arithmetic) and `Weekday`.
-- `schedule.rs`: `AlarmTime`, `DayAlarm`, `Week` (7 days, Monday first),
+- `schedule.rs`: `AlarmTime`, `DayAlarm`, `Week` (7 days, Monday first;
+  `copy_to_school_days` copies one day to Monday-Friday, ADR-0047),
   `WeekId` (A/B), `Periodicity` (every week, or every other week from a
   reference A week) and `Schedule::next_alarm` (first enabled time at or
   after `now`, 15-day search).

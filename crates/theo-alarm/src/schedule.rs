@@ -60,6 +60,10 @@ impl Default for DayAlarm {
     }
 }
 
+/// Monday to Friday, the school days, at the start of a week.
+pub(crate) const SCHOOL_DAYS: usize = 5;
+const _: () = assert!(Weekday::Friday.index() + 1 == SCHOOL_DAYS);
+
 /// One week of alarms, Monday first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Week {
@@ -93,6 +97,12 @@ impl Week {
     pub fn toggle(&mut self, day: Weekday) {
         let alarm = &mut self.days[day.index()];
         alarm.enabled = !alarm.enabled;
+    }
+
+    /// Copies the time and state of `day` to Monday to Friday.
+    pub fn copy_to_school_days(&mut self, day: Weekday) {
+        let alarm = self.day(day);
+        self.days[..SCHOOL_DAYS].fill(alarm);
     }
 }
 

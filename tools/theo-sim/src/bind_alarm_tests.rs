@@ -131,3 +131,37 @@ fn summary_without_the_time_says_the_alarm_waits() {
     let b = fake::Backend::new(fake::Scenario::NoWifi);
     assert_that!(summary(&b).ends_with("alarm waits for the time")).is_true();
 }
+
+#[test]
+fn apply_copy_to_school_days_copies_one_week() {
+    let mut b = backend();
+    let week_a = b.alarm().clock().schedule().week_a;
+    apply(&mut b, AlarmIntent::SetDayTime(AlarmWeek::B, 5, 545));
+    if !b
+        .alarm()
+        .clock()
+        .schedule()
+        .week_b
+        .day(Weekday::Saturday)
+        .enabled
+    {
+        apply(&mut b, AlarmIntent::ToggleDay(AlarmWeek::B, 5));
+    }
+    apply(&mut b, AlarmIntent::CopyToSchoolDays(AlarmWeek::B, 5));
+    let schedule = b.alarm().clock().schedule();
+    for day in &Weekday::ALL[..5] {
+        let alarm = schedule.week_b.day(*day);
+        assert_that!(alarm.enabled).is_true();
+        assert_that!(alarm.time.minute()).is_equal_to(545);
+    }
+    assert_that!(schedule.week_a).is_equal_to(week_a);
+}
+
+#[test]
+fn apply_copy_to_school_days_ignores_an_invalid_day() {
+    let mut b = backend();
+    let before = *b.alarm().clock().schedule();
+    apply(&mut b, AlarmIntent::CopyToSchoolDays(AlarmWeek::A, 7));
+    apply(&mut b, AlarmIntent::CopyToSchoolDays(AlarmWeek::A, -1));
+    assert_that!(*b.alarm().clock().schedule()).is_equal_to(before);
+}

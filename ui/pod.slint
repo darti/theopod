@@ -155,6 +155,8 @@ export global Pod {
     callback alarm-set-day-time(AlarmWeek, int, int);
     // (week, day)
     callback alarm-toggle-day(AlarmWeek, int);
+    // (week, day): its time and state to Monday-Friday of `week` (t-339).
+    callback alarm-copy-to-school-days(AlarmWeek, int);
     // (periodicity, week of today)
     callback alarm-set-periodicity(AlarmPeriodicity, AlarmWeek);
     callback alarm-toggle();

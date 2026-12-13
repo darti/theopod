@@ -42,6 +42,12 @@ export global AlarmWeeks {
         return Pod.alarm-periodicity == AlarmPeriodicity.every-other-week;
     }
 
+    // The banner after copying a day of `week` to the school days (t-339).
+    public pure function copied(week: AlarmWeek) -> string {
+        return "Copié sur lun–ven"
+            + (AlarmWeeks.biweekly() ? (week == AlarmWeek.a ? " (sem. A)" : " (sem. B)") : "");
+    }
+
     // The week `offset` weeks from this one: A every week, else alternating
     // from the current week.
     public pure function week-at(offset: int) -> AlarmWeek {

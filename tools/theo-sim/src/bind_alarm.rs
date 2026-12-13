@@ -19,6 +19,8 @@ pub enum AlarmIntent {
     SetDayTime(AlarmWeek, i32, i32),
     /// `alarm-toggle-day(week, day)`.
     ToggleDay(AlarmWeek, i32),
+    /// `alarm-copy-to-school-days(week, day)`.
+    CopyToSchoolDays(AlarmWeek, i32),
     /// `alarm-set-periodicity(periodicity, week of today)`.
     SetPeriodicity(AlarmPeriodicity, AlarmWeek),
     /// `alarm-toggle()`.
@@ -61,6 +63,11 @@ pub fn apply(backend: &mut fake::Backend, intent: AlarmIntent) {
         AlarmIntent::ToggleDay(week, day) => {
             if let Some(day) = weekday(day) {
                 backend.alarm_toggle_day(week_id(week), day);
+            }
+        }
+        AlarmIntent::CopyToSchoolDays(week, day) => {
+            if let Some(day) = weekday(day) {
+                backend.alarm_copy_to_school_days(week_id(week), day);
             }
         }
         AlarmIntent::SetPeriodicity(periodicity, current) => {
@@ -259,6 +266,10 @@ pub fn connect(backend: &Rc<RefCell<fake::Backend>>, pod: &Pod<'_>) {
     });
     let apply_intent = call(backend);
     pod.on_alarm_toggle_day(move |week, day| apply_intent(AlarmIntent::ToggleDay(week, day)));
+    let apply_intent = call(backend);
+    pod.on_alarm_copy_to_school_days(move |week, day| {
+        apply_intent(AlarmIntent::CopyToSchoolDays(week, day));
+    });
     let apply_intent = call(backend);
     pod.on_alarm_set_periodicity(move |periodicity, current| {
         apply_intent(AlarmIntent::SetPeriodicity(periodicity, current));

@@ -144,6 +144,12 @@ impl Backend {
         self.alarm.clock_mut().toggle_day(week, day, now);
     }
 
+    /// Copies one day's time and state to Monday to Friday of `week`.
+    pub fn alarm_copy_to_school_days(&mut self, week: WeekId, day: Weekday) {
+        let now = self.now;
+        self.alarm.clock_mut().copy_to_school_days(week, day, now);
+    }
+
     /// Sets how the weeks alternate.
     pub fn alarm_set_periodicity(&mut self, periodicity: Periodicity) {
         let now = self.now;

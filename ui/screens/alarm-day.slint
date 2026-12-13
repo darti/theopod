@@ -11,12 +11,18 @@
 // is read from `Pod` only on opening; a minute off the 5-minute grid stays
 // off it. A held step calls the backend up to 12 times a second: the
 // runtime coalesces its saves (t-273).
+//
+// "Copier sur les jours d'école" asks the backend to copy the day's time
+// and state to Monday-Friday of its week (t-339), then confirms with a
+// banner under the header for 2 s (a new copy restarts them). It works
+// on a disabled day too. The banner covers the top steppers: it takes
+// their touches and a tap closes it, so no hidden step follows a copy.
 
 import { Theme } from "../theme.slint";
 import { TextGrand, TextGrandSmall } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Pod, AlarmWeek, AlarmPeriodicity } from "../pod.slint";
-import { Button, ButtonKind, Toggle } from "../components.slint";
+import { Banner, Button, ButtonKind, Toggle } from "../components.slint";
 import { Format, Header } from "common.slint";
 import { DayName, AlarmWeeks } from "alarm.slint";
 
@@ -72,12 +78,15 @@ export component AlarmDayEditor inherits Rectangle {
     // The time shown, minutes of the day.
     property <int> minute;
     property <bool> enabled: AlarmWeeks.days(root.week)[root.day].enabled;
+    // The copy banner is up.
+    property <bool> copied;
 
     // Opens `day` of `week`, from the backend's time.
     public function open(week: AlarmWeek, day: int) {
         root.week = week;
         root.day = day;
         root.minute = AlarmWeeks.days(week)[day].minute;
+        root.copied = false;
     }
 
     // BOOT short: OK.
@@ -88,6 +97,12 @@ export component AlarmDayEditor inherits Rectangle {
     function set(minute: int) {
         root.minute = minute;
         Pod.alarm-set-day-time(root.week, root.day, minute);
+    }
+
+    function copy-to-school-days() {
+        Pod.alarm-copy-to-school-days(root.week, root.day);
+        root.copied = true;
+        copy-timer.restart();
     }
 
     function hour(delta: int) {
@@ -146,14 +161,13 @@ export component AlarmDayEditor inherits Rectangle {
                 }
                 if !root.wide: HorizontalLayout {
                     spacing: Theme.s3;
-                    // The contract has no copy callback yet. MVP: t-339
-                    Button {
+                    copy := Button {
                         horizontal-stretch: 1;
                         text: "Copier sur les jours d'école";
                         wrap: true;
                         has-icon: true;
                         icon: Icons.copy;
-                        enabled: false;
+                        clicked => { root.copy-to-school-days(); }
                     }
                     OkButton {
                         clicked => { root.back(); }
@@ -165,19 +179,37 @@ export component AlarmDayEditor inherits Rectangle {
                 width: 132px;
                 alignment: end;
                 spacing: Theme.s3;
-                // MVP: t-339
-                Button {
+                copy-wide := Button {
                     height: 88px;
                     text: "Copier jours d'école";
                     wrap: true;
                     has-icon: true;
                     icon: Icons.copy;
-                    enabled: false;
+                    clicked => { root.copy-to-school-days(); }
                 }
                 OkButton {
                     clicked => { root.back(); }
                 }
             }
+        }
+    }
+
+    copy-timer := Timer {
+        interval: 2s;
+        running: root.copied;
+        triggered => { root.copied = false; }
+    }
+
+    if root.copied: copied-banner := Banner {
+        x: Theme.screen-margin;
+        y: Theme.header-height;
+        width: parent.width - 2 * Theme.screen-margin;
+        text: AlarmWeeks.copied(root.week);
+        icon: Icons.check;
+        accent: Theme.lagon;
+        ink: Theme.ecume;
+        TouchArea {
+            clicked => { root.copied = false; }
         }
     }
 }

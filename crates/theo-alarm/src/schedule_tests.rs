@@ -1,6 +1,6 @@
 use speculoos::prelude::*;
 
-use crate::schedule::{AlarmTime, Periodicity, Schedule, Week, WeekId};
+use crate::schedule::{AlarmTime, Periodicity, SCHOOL_DAYS, Schedule, Week, WeekId};
 use crate::time::{LocalTime, MINUTES_PER_DAY, Weekday};
 
 /// Monday 2026-12-07, in days since 1970-01-01.
@@ -258,4 +258,32 @@ fn week_of_mid_week_reference_is_monday_based() {
     assert_that!(schedule.week_of(at(MONDAY, 0, 0))).is_equal_to(WeekId::B);
     assert_that!(schedule.week_of(at(MONDAY + 6, 23, 59))).is_equal_to(WeekId::B);
     assert_that!(schedule.week_of(at(MONDAY + 7, 0, 0))).is_equal_to(WeekId::A);
+}
+
+#[test]
+fn copy_to_school_days_copies_time_and_state_to_monday_friday() {
+    let mut w = week(&[(Weekday::Saturday, 9, 0), (Weekday::Tuesday, 7, 5)]);
+    w.set_enabled(Weekday::Saturday, false);
+    let before = w;
+    w.copy_to_school_days(Weekday::Tuesday);
+    let tuesday = w.day(Weekday::Tuesday);
+    for day in &Weekday::ALL[..SCHOOL_DAYS] {
+        assert_that!(w.day(*day)).is_equal_to(tuesday);
+    }
+    for day in &Weekday::ALL[SCHOOL_DAYS..] {
+        assert_that!(w.day(*day)).is_equal_to(before.day(*day));
+    }
+}
+
+#[test]
+fn copy_to_school_days_from_a_disabled_weekend_day_disables_them() {
+    let mut w = week(&[(Weekday::Monday, 6, 30), (Weekday::Friday, 6, 45)]);
+    w.set_time(Weekday::Saturday, hm(9, 0));
+    assert_that!(w.day(Weekday::Saturday).enabled).is_false();
+    assert_that!(w.day(Weekday::Monday).enabled).is_true();
+    w.copy_to_school_days(Weekday::Saturday);
+    for day in &Weekday::ALL[..SCHOOL_DAYS] {
+        assert_that!(w.day(*day).enabled).is_false();
+        assert_that!(w.day(*day).time).is_equal_to(hm(9, 0));
+    }
 }

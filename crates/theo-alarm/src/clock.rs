@@ -187,6 +187,12 @@ impl AlarmClock {
         self.handled = Some(now);
     }
 
+    /// Copies one day's time and state to Monday to Friday of `week`.
+    pub fn copy_to_school_days(&mut self, week: WeekId, day: Weekday, now: LocalTime) {
+        self.schedule.week_mut(week).copy_to_school_days(day);
+        self.handled = Some(now);
+    }
+
     /// Sets how the weeks alternate.
     pub fn set_periodicity(&mut self, periodicity: Periodicity, now: LocalTime) {
         self.schedule.periodicity = periodicity;

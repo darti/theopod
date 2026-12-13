@@ -1,0 +1,49 @@
+# ADR-0048: On-screen keyboard contract
+
+- Status: Accepted
+- Date: 2026-12-14
+- Related: t-341, t-342 (Wi-Fi), t-343 (search), ADR-0034 (UI contract and
+  simulator), ADR-0037 (design system), ADR-0039 (accessibility stripped)
+
+## Context
+
+The Wi-Fi password (t-342) and the show search (t-343) need text entry on a
+368x448 touch screen, for an 11-year-old. Slint 1.18 has no substring
+function, so a component cannot erase the last character of its own text
+property, and the software renderer embeds only the glyphs of `.slint`
+literals and `Charset`.
+
+## Decision
+
+- **Owner keeps the text.** `Keyboard` (`ui/components/keyboard.slint`)
+  takes `in property <string> text` and reports `typed(string)` (one
+  character, or a space), `erased()`, `accepted()` and `cancelled()`. The
+  screen that owns the text applies the edits and feeds the text back.
+- **Edits in `theo-text`.** A `no_std`, allocation-free crate counts in
+  `char`s: `accepts(text, key, max)` (length limit, empty key refused),
+  `erase_point(text)` (byte index that drops the last `char`, so `é` erases
+  whole) and `max_chars(i32)` (a Slint `int` to a count, negative as zero).
+  The simulator uses it now, the firmware with t-342: one rule set.
+- **No `max-length` in the keyboard.** The owner checks `accepts` before
+  appending; a second limit in Slint could disagree with it.
+- **Pages.** Alphabetical letters (lower, upper via ⇧: once, then locked,
+  then lifted), `123` (digits and punctuation), `#+=` (symbols and the
+  French lowercase accents). No uppercase accents. 6 columns in portrait, 8
+  in landscape; the space bar fills the last row; the key height fits the
+  tallest page of the orientation (at most 64 px, at least 48 px in the
+  gallery's budget).
+- **Masking.** With `secret`, the field draws one dot per `char` and the
+  text is in no `Text` element; the eye shows it until `reset()`.
+- **Buttons.** BOOT is OK (`boot()`), PWR is Retour (`pwr()`).
+- **Not in the firmware yet.** `ui/main.slint` does not use the keyboard
+  until t-342; the theo-sim gallery (page 4) demonstrates it (ADR-0034:
+  no simulator code in `ui/main.slint`).
+
+## Consequences
+
+- Every owner must route `typed` and `erased` through `theo-text`; a
+  screen that appends directly loses the length limit.
+- Tests cannot read accessible labels (ADR-0039): they find keys by element
+  id and geometry.
+- Adding uppercase accents or another layout means another page and more
+  `.slint` literals (embedded glyphs).

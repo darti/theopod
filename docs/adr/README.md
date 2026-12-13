@@ -50,3 +50,4 @@
 | [0046](0046-tell-the-ui-the-alarm-edge-cases.md) | Tell the UI the alarm edge cases | Accepted; firmware sources pending (t-261, t-273) |
 | [0047](0047-copy-a-day-to-the-school-days-in-the-backend.md) | Copy a day to the school days in the backend | Accepted; firmware binding pending (t-273) |
 | [0048](0048-wake-rows-carry-their-show-and-download.md) | Wake rows carry their show and download | Accepted; firmware source pending (t-273) |
+| [0048](0048-on-screen-keyboard-contract.md) | On-screen keyboard contract | Accepted; firmware use pending (t-342) |

@@ -115,6 +115,21 @@ ICONS = {
         ("circle", {"cx": "9", "cy": "9.5", "r": "1.6", "fill": True}),
         ("path", {"d": "M4 17.5l5-5 3.5 3.5 2.5-2.5 5 5"}),
     ],
+    # Clavier (t-341): erase, a key pointing left with a cross in it.
+    "backspace": [
+        ("path", {"d": "M8.5 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-11L2.5 12z"}),
+        ("path", {"d": "M11.5 9.5l5 5M16.5 9.5l-5 5"}),
+    ],
+    # Clavier (t-341): show or hide a password.
+    "eye": [
+        ("path", {"d": "M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"}),
+        ("circle", {"cx": "12", "cy": "12", "r": "3"}),
+    ],
+    "eye-off": [
+        ("path", {"d": "M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"}),
+        ("circle", {"cx": "12", "cy": "12", "r": "3"}),
+        ("path", {"d": "M3.5 3.5l17 17"}),
+    ],
     "headphones": [
         ("path", {"d": "M3.5 17.5V13a8.5 8.5 0 0 1 17 0v4.5"}),
         ("path", {"d": "M3.5 14.5h3.5v6H5a1.5 1.5 0 0 1-1.5-1.5zM20.5 14.5H17v6h2a1.5 1.5 0 0 0 1.5-1.5z"}),

@@ -108,3 +108,25 @@ Paramètres en simulation seulement, pour l'essayer en live reload.
   demandent une 4ᵉ page.
 - Vérifier que Nunito/Fredoka embarquent tous ces glyphes (lié à t-249).
 - Le tracé de la roue dentée, dans le style des icônes existantes.
+
+## Écarts retenus
+
+Décidés pendant le plan et l'exécution (ADR-0048) :
+
+1. `text` est `in`, pas `in-out` ; le clavier émet `typed(string)` et
+   `erased()`, et `accepted()` n'a pas d'argument : le propriétaire a déjà
+   le texte (Slint 1.18 n'a pas de sous-chaîne).
+2. Pas de `max-length` dans le clavier : le propriétaire l'applique avec
+   `theo_text::accepts`, une seule source de vérité.
+3. Quatre pages : minuscules, majuscules, `123`, `#+=` (les accents
+   é è ê à ç ù ô î sont sur `#+=`). Pas d'accents majuscules.
+4. Paramètres n'a pas de focus BOOT : les trois lignes sont inactives
+   jusqu'à t-342, t-343 et t-344, BOOT n'y fait rien.
+5. La démo du clavier est la page 4 de la galerie de theo-sim, pas derrière
+   Paramètres : `ui/main.slint` reste sans code de simulation.
+6. La roue dentée fait 48 px (`touch-min`), pas 56, et en portrait la puce
+   du réveil n'a plus que son icône : avec « Bibliothèque » et « mer 23h55 »
+   l'en-tête débordait de 36 px. Le paysage garde l'heure.
+7. Les propriétés `accessible-*` sont retirées par le compilateur du
+   renderer logiciel (ADR-0039) : les tests passent par les ids, la
+   géométrie et le comportement.

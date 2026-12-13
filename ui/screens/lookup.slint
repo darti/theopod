@@ -9,8 +9,25 @@ import { Pod, DownloadState } from "../pod.slint";
 export global Lookup {
     // Whether episode `id` is in the Wake playlist.
     public pure function in-wake(id: int) -> bool {
-        return self.wake10(id, 0) || self.wake10(id, 10) || self.wake10(id, 20)
-            || self.wake10(id, 30) || self.wake10(id, 40);
+        return self.wake-index(id) >= 0;
+    }
+
+    // Index of episode `id` in the Wake playlist, -1 when absent.
+    public pure function wake-index(id: int) -> int {
+        let a = self.wake-index10(id, 0);
+        let b = self.wake-index10(id, 10);
+        let c = self.wake-index10(id, 20);
+        let d = self.wake-index10(id, 30);
+        let e = self.wake-index10(id, 40);
+        return a >= 0 ? a : b >= 0 ? b : c >= 0 ? c : d >= 0 ? d : e;
+    }
+
+    // The ringing episode's line under its title: its place in the Wake
+    // playlist ("n°2 de la playlist"), empty outside it. The contract gives
+    // no show title for it. MVP: t-345
+    public pure function wake-place(id: int) -> string {
+        let i = self.wake-index(id);
+        return i < 0 ? "" : "n°" + (i + 1) + " de la playlist";
     }
 
     // Index of the first unplayed, downloaded episode, -1 when none: the
@@ -102,11 +119,12 @@ export global Lookup {
         return i < Pod.wake-playlist.length && Pod.wake-playlist[i].id == id;
     }
 
-    pure function wake10(id: int, s: int) -> bool {
-        return self.wake-at(id, s) || self.wake-at(id, s + 1) || self.wake-at(id, s + 2)
-            || self.wake-at(id, s + 3) || self.wake-at(id, s + 4) || self.wake-at(id, s + 5)
-            || self.wake-at(id, s + 6) || self.wake-at(id, s + 7) || self.wake-at(id, s + 8)
-            || self.wake-at(id, s + 9);
+    pure function wake-index10(id: int, s: int) -> int {
+        return self.wake-at(id, s) ? s : self.wake-at(id, s + 1) ? s + 1
+            : self.wake-at(id, s + 2) ? s + 2 : self.wake-at(id, s + 3) ? s + 3
+            : self.wake-at(id, s + 4) ? s + 4 : self.wake-at(id, s + 5) ? s + 5
+            : self.wake-at(id, s + 6) ? s + 6 : self.wake-at(id, s + 7) ? s + 7
+            : self.wake-at(id, s + 8) ? s + 8 : self.wake-at(id, s + 9) ? s + 9 : -1;
     }
 
     pure function ready-at(i: int) -> bool {

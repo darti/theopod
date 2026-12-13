@@ -1,0 +1,247 @@
+// Ça sonne and the snooze screen (t-337, docs/design/README.md §5e,
+// mockup 11): full screen over everything while `Pod.alarm-ring` is not
+// idle, no status bar.
+//
+// Ringing: the ring's time, its day in corail, a card with the episode (or
+// the built-in tone) and its rising volume, "Encore 5 min" and the "Glisse
+// pour arrêter" track. Focus: Arrêter. BOOT stops, PWR snoozes (the one
+// exception to PWR = back). Snoozed: the snooze end in galet on black;
+// BOOT stops, PWR blanks the screen (main.slint).
+//
+// Out of the UI: the long BOOT press must not sleep while ringing, and a
+// ring stops by itself after 30 minutes (firmware alarm runtime, t-273).
+
+import { Theme } from "../theme.slint";
+import { TextGrand, TextGrandSmall, TextBody, TextLabel, TextSmall, TextCaption } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Pod, AlarmRing } from "../pod.slint";
+import { Icon, Button, ProgressBar, SwipeTrack } from "../components.slint";
+import { DayName } from "alarm.slint";
+import { Format } from "common.slint";
+import { Lookup } from "lookup.slint";
+
+// The time a ring started, which the contract does not give: the next ring
+// as last seen idle (or the snooze end while snoozed). It relies on the
+// contract's order (ui/pod.slint): a ring moves `alarm-next-*` on no earlier
+// than `alarm-ring`. A ring pushed with its next alarm in one update, after
+// a boot for instance, leaves it unknown (-1). MVP: t-261 (the contract's
+// clock, or the ring's own time, replaces it)
+export global RingTime {
+    in-out property <int> minute: -1;
+    in-out property <int> day: -1;
+}
+
+// The episode (or the tone) and its volume rising.
+component RingCard inherits Rectangle {
+    // The narrow landscape column: a shorter tone label (a wrapped text
+    // would not grow the card).
+    in property <bool> wide;
+
+    property <bool> tone: Pod.now-playing < 0;
+    property <string> place: Lookup.wake-place(Pod.now-playing);
+
+    border-radius: Theme.radius-card;
+    background: Theme.abysse;
+
+    VerticalLayout {
+        padding-left: Theme.s4;
+        padding-right: Theme.s4;
+        padding-top: Theme.s3;
+        padding-bottom: Theme.s3;
+        spacing: Theme.s1;
+
+        if root.tone: HorizontalLayout {
+            spacing: Theme.s2;
+            VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.bell; color: Theme.corail; }
+            }
+            TextBody {
+                horizontal-stretch: 1;
+                text: root.wide ? "Son intégré" : "Son du réveil intégré";
+                vertical-alignment: center;
+            }
+        }
+        if !root.tone: TextBody {
+            text: Pod.now-playing-title;
+        }
+        if !root.tone && root.place != "": TextSmall {
+            text: root.place;
+            color: Theme.galet;
+        }
+        HorizontalLayout {
+            spacing: Theme.s2;
+            VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.volume; color: Theme.galet; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                ProgressBar {
+                    thickness: 6px;
+                    fill: Theme.corail;
+                    track: Theme.nuit;
+                    value: Pod.volume / 100;
+                }
+            }
+            TextCaption {
+                text: "monte…";
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// "BOOT arrêter · PWR +5 min".
+component KeyHint inherits HorizontalLayout {
+    alignment: center;
+    spacing: Theme.s1;
+    TextLabel { text: "BOOT"; color: Theme.lagon; }
+    TextLabel { text: "arrêter"; color: Theme.galet; }
+    Rectangle { width: Theme.s3; }
+    TextLabel { text: "PWR"; color: Theme.corail; }
+    TextLabel { text: "+5 min"; color: Theme.galet; }
+}
+
+// The ring's time and day; "Réveil" when unknown.
+component RingFace inherits VerticalLayout {
+    in property <TextHorizontalAlignment> align: center;
+
+    if RingTime.minute >= 0: TextGrand {
+        // Tighter than the face's line height: the portrait column is full.
+        height: 92px;
+        text: Format.time(RingTime.minute);
+        horizontal-alignment: root.align;
+        vertical-alignment: center;
+    }
+    if RingTime.minute >= 0: TextBody {
+        // The contract has no date. MVP: t-261
+        text: RingTime.day >= 0 && RingTime.day <= 6 ? DayName.lower(RingTime.day) : "";
+        color: Theme.corail;
+        horizontal-alignment: root.align;
+    }
+    if RingTime.minute < 0: TextGrandSmall {
+        text: "Réveil";
+        color: Theme.corail;
+        horizontal-alignment: root.align;
+    }
+}
+
+export component AlarmRinging inherits Rectangle {
+    in property <bool> wide;
+    // The ring ended on Arrêter; `episode` when it played one (paused now).
+    callback stopped(episode: bool);
+
+    background: Theme.nuit;
+
+    property <int> next-minute: Pod.alarm-next-minute;
+    property <int> next-day: Pod.alarm-next-day;
+    property <AlarmRing> ring: Pod.alarm-ring;
+    changed next-minute => { root.capture(); }
+    changed next-day => { root.capture(); }
+    changed ring => { root.capture(); }
+    init => { root.capture(); }
+
+    // Idle, the next ring is the one to come; snoozed, the snooze end.
+    // Ringing, it already is the following alarm: keep the last one.
+    function capture() {
+        if (Pod.alarm-ring != AlarmRing.ringing) {
+            RingTime.minute = Pod.alarm-next-minute;
+            RingTime.day = Pod.alarm-next-day;
+        }
+    }
+
+    // Arrêter (BOOT, the track's end, BOOT while snoozed).
+    public function stop() {
+        let episode = Pod.now-playing >= 0;
+        Pod.alarm-stop();
+        root.stopped(episode);
+    }
+
+    // Encore 5 min (PWR).
+    public function snooze() {
+        Pod.alarm-snooze();
+    }
+
+    // Swallows the touches meant for the screens below.
+    TouchArea { }
+
+    if Pod.alarm-ring == AlarmRing.ringing && !root.wide: VerticalLayout {
+        padding-left: Theme.screen-margin;
+        padding-right: Theme.screen-margin;
+        padding-top: Theme.s2;
+        padding-bottom: Theme.s2;
+        spacing: Theme.s2;
+
+        RingFace { }
+        RingCard { }
+        Rectangle { vertical-stretch: 1; }
+        snooze := Button {
+            text: "Encore 5 min";
+            icon: Icons.zz;
+            has-icon: true;
+            clicked => { root.snooze(); }
+        }
+        track := SwipeTrack {
+            text: "Glisse pour arrêter";
+            focused: true;
+            done => { root.stop(); }
+        }
+        KeyHint { }
+    }
+
+    if Pod.alarm-ring == AlarmRing.ringing && root.wide: VerticalLayout {
+        padding: Theme.screen-margin;
+        padding-bottom: Theme.s2;
+        spacing: Theme.s2;
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.s3;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.s2;
+                RingFace { align: left; }
+                Rectangle { vertical-stretch: 1; }
+                RingCard { wide: true; }
+            }
+            // The controls column: room for "Encore 5 min" compact.
+            VerticalLayout {
+                width: 176px;
+                spacing: Theme.s3;
+                alignment: end;
+                snooze-wide := Button {
+                    text: "Encore 5 min";
+                    icon: Icons.zz;
+                    has-icon: true;
+                    compact: true;
+                    clicked => { root.snooze(); }
+                }
+                track-wide := SwipeTrack {
+                    text: "Glisse";
+                    focused: true;
+                    done => { root.stop(); }
+                }
+            }
+        }
+        KeyHint { }
+    }
+
+    // Snoozed: the snooze end in galet, nothing else to touch.
+    if Pod.alarm-ring == AlarmRing.snoozed: VerticalLayout {
+        alignment: center;
+        spacing: Theme.s2;
+        if Pod.alarm-next-minute >= 0: TextGrand {
+            text: Format.time(Pod.alarm-next-minute);
+            color: Theme.galet;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: Theme.s1;
+            TextLabel { text: "BOOT"; color: Theme.lagon; }
+            TextLabel { text: "arrêter"; color: Theme.galet; }
+        }
+    }
+}

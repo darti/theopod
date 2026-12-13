@@ -41,7 +41,10 @@ no screen-off callback.
   nothing to act on; its special states belong to t-244.
 - **Screen off (PWR on the Library) is a black overlay**: playback goes on,
   and any button or touch relights the screen without acting; a ringing
-  alarm relights it too, and PWR does not blank it while the alarm rings.
+  alarm relights it too.
+- **The alarm screen (t-337) takes the keys over every screen** while the
+  alarm rings or is snoozed: BOOT stops it, PWR snoozes it while it rings
+  (the one exception to PWR = Back) and blanks the screen while snoozed.
   The panel stays powered until the contract gets a screen-off callback
   (t-262).
 - **Lookups over `Pod` lists are unrolled pure functions** (`Lookup`, in

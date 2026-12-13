@@ -25,6 +25,9 @@ mod alarm;
 #[path = "ui_wake_tests.rs"]
 mod wake;
 
+#[path = "ui_ring_tests.rs"]
+mod ring;
+
 const SHOW: i32 = 1;
 
 /// Portrait, the default device orientation.
@@ -129,8 +132,8 @@ fn wake_row(id: i32) -> WakeEpisode {
 
 impl Ui {
     /// Shows the Library of one show holding `episodes`, `wake` in the Wake
-    /// playlist. `play`, `pause`, `mark-played`, `wake-add` and `wake-remove`
-    /// update the models like the backend does; every call is recorded.
+    /// playlist. The callbacks update the models like the backend does and
+    /// are recorded.
     fn new(episodes: Vec<Episode>, wake: &[i32]) -> Self {
         Self::with(episodes, wake, &[SHOW], PORTRAIT)
     }
@@ -242,6 +245,14 @@ impl Ui {
             }
         });
         let log = calls.clone();
+        let weak = window.as_weak();
+        pod.on_resume(move || {
+            log.borrow_mut().push("resume".to_owned());
+            if let Some(window) = weak.upgrade() {
+                window.global::<Pod>().set_playback(PlaybackState::Playing);
+            }
+        });
+        let log = calls.clone();
         pod.on_seek_by(move |delta| log.borrow_mut().push(format!("seek-by {delta}")));
         let log = calls.clone();
         pod.on_volume_up(move || log.borrow_mut().push("volume-up".to_owned()));
@@ -258,6 +269,30 @@ impl Ui {
             {
                 e.played = true;
                 episodes.set_row_data(row, e);
+            }
+        });
+        let log = calls.clone();
+        let weak = window.as_weak();
+        // As ui/pod.slint says: a stop ends the ring and pauses its episode.
+        pod.on_alarm_stop(move || {
+            log.borrow_mut().push("alarm-stop".to_owned());
+            if let Some(window) = weak.upgrade() {
+                let pod = window.global::<Pod>();
+                pod.set_alarm_ring(AlarmRing::Idle);
+                if pod.get_now_playing() >= 0 {
+                    pod.set_playback(PlaybackState::Paused);
+                }
+            }
+        });
+        let log = calls.clone();
+        let weak = window.as_weak();
+        pod.on_alarm_snooze(move || {
+            log.borrow_mut().push("alarm-snooze".to_owned());
+            if let Some(window) = weak.upgrade() {
+                let pod = window.global::<Pod>();
+                if pod.get_alarm_ring() == AlarmRing::Ringing {
+                    pod.set_alarm_ring(AlarmRing::Snoozed);
+                }
             }
         });
         let log = calls.clone();
@@ -460,9 +495,9 @@ fn ui_ringing_alarm_relights_a_blank_screen() {
     let ui = Ui::new(vec![episode(101, DownloadState::Downloaded)], &[]);
     ui.pwr();
     ui.window.global::<Pod>().set_alarm_ring(AlarmRing::Ringing);
-    ui.boot(); // The screen is lit: BOOT acts.
+    ui.boot(); // The screen is lit: BOOT stops the ring.
 
-    assert_that!(ui.calls()).is_equal_to(vec!["select-show 1".to_owned()]);
+    assert_that!(ui.calls()).is_equal_to(vec!["alarm-stop".to_owned()]);
 }
 
 #[test]
@@ -479,15 +514,15 @@ fn ui_pwr_collapses_then_goes_back() {
 }
 
 // Regression (t-243): PWR on the Library blanked the screen over a ringing
-// alarm, hiding its controls.
+// alarm, hiding its controls. Since t-337 PWR snoozes it there.
 #[test]
-fn ui_pwr_while_the_alarm_rings_keeps_the_screen_lit() {
+fn ui_pwr_while_the_alarm_rings_snoozes_and_keeps_the_screen_lit() {
     let ui = Ui::new(vec![episode(101, DownloadState::Downloaded)], &[]);
     ui.window.global::<Pod>().set_alarm_ring(AlarmRing::Ringing);
-    ui.pwr();
-    ui.boot(); // Lit: BOOT acts at once.
+    ui.pwr(); // Snoozes (t-337) instead of blanking the screen.
+    ui.boot(); // Lit: BOOT acts at once, ending the snooze.
 
-    assert_that!(ui.calls()).is_equal_to(vec!["select-show 1".to_owned()]);
+    assert_that!(ui.calls()).is_equal_to(vec!["alarm-snooze".to_owned(), "alarm-stop".to_owned()]);
 }
 
 #[test]

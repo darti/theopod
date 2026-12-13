@@ -1,6 +1,7 @@
 // Device window (t-243): status bar, then the Library, a show (its Années,
 // Mois or Épisodes, t-286), Lecture, or Réveil with its day editor (t-333),
-// Périodicité (t-335) and Playlist (t-336), in portrait (368x448) or
+// Périodicité (t-335) and Playlist (t-336), with Ça sonne over everything
+// while the alarm rings or is snoozed (t-337), in portrait (368x448) or
 // landscape (448x368), the layout chosen by `width > height`.
 //
 // Keys (docs/design/README.md, "Focus et boutons"): the firmware forwards
@@ -27,6 +28,7 @@ import { AlarmOverview } from "screens/alarm.slint";
 import { AlarmDayEditor } from "screens/alarm-day.slint";
 import { AlarmPeriod } from "screens/alarm-period.slint";
 import { AlarmPlaylist } from "screens/alarm-playlist.slint";
+import { AlarmRinging } from "screens/alarm-ring.slint";
 
 // `episodes` is an opened show, at the level `Pod` selected (`level`).
 enum Screen { library, episodes, player, alarm, alarm-day, alarm-period, alarm-playlist }
@@ -55,9 +57,8 @@ export component MainWindow inherits Window {
     // itself stays powered: the contract has no screen-off callback.
     // MVP: t-262
     property <bool> screen-off: false;
-    // A ringing alarm lights the screen (its controls must show). It does
-    // not leave the screen shown yet: the ringing screen comes with t-337.
-    // MVP: t-337
+    // A ringing alarm lights the screen: Ça sonne covers it, its controls
+    // must show.
     property <AlarmRing> ring: Pod.alarm-ring;
     changed ring => {
         if (root.ring == AlarmRing.ringing) {
@@ -128,7 +129,9 @@ export component MainWindow inherits Window {
     }
 
     function boot() {
-        if (root.screen == Screen.library) {
+        if (Pod.alarm-ring != AlarmRing.idle) {
+            ringing.stop();
+        } else if (root.screen == Screen.library) {
             library.activate();
         } else if (root.screen == Screen.episodes) {
             if (root.level == Level.years) {
@@ -152,9 +155,10 @@ export component MainWindow inherits Window {
     }
 
     function pwr() {
-        if (root.screen == Screen.library) {
-            // Never over a ringing alarm: its controls must show.
-            root.screen-off = Pod.alarm-ring != AlarmRing.ringing;
+        if (Pod.alarm-ring == AlarmRing.ringing) {
+            ringing.snooze();
+        } else if (Pod.alarm-ring == AlarmRing.snoozed || root.screen == Screen.library) {
+            root.screen-off = true;
         } else if (root.screen == Screen.episodes) {
             if (root.level == Level.years) {
                 root.screen = Screen.library;
@@ -411,6 +415,29 @@ export component MainWindow inherits Window {
                 back => { root.screen = Screen.alarm; }
                 // Episodes are added from Épisodes, reached from the Library.
                 add => { root.screen = Screen.library; }
+            }
+        }
+    }
+
+    ringing := AlarmRinging {
+        // Explicit bounds: its layout constraints must not reach the window,
+        // whose width picks the layout (`wide`): a binding loop.
+        min-width: 0px;
+        max-width: 100000px;
+        preferred-width: 0px;
+        min-height: 0px;
+        max-height: 100000px;
+        preferred-height: 0px;
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        visible: Pod.alarm-ring != AlarmRing.idle;
+        wide: root.wide;
+        // After Arrêter, Lecture shows the episode paused where it was.
+        stopped(episode) => {
+            if (episode) {
+                root.open-player(Screen.library);
             }
         }
     }

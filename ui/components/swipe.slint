@@ -1,0 +1,87 @@
+// The swipe track (t-337, docs/design/README.md §5e): a deliberate gesture
+// for actions a stray tap must not trigger.
+
+import { Theme } from "../theme.slint";
+import { TextLabel } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Icon, FocusRing } from "base.slint";
+
+// "Glisse pour arrêter": the corail disc slides along the track; released
+// at the end (within `s2`, for a sleepy finger) it calls `done`, released
+// before it springs back. Only a press on the disc moves it; a tap does
+// nothing.
+export component SwipeTrack inherits Rectangle {
+    in property <string> text;
+    in property <bool> focused: false;
+    callback done();
+
+    property <length> knob: 56px;
+    property <length> pad: (root.height - root.knob) / 2;
+    property <length> travel: root.width - root.knob - 2 * root.pad;
+    property <length> offset: 0px;
+    property <bool> grabbed: false;
+
+    height: Theme.touch-action;
+    border-radius: root.height / 2;
+    background: Theme.abysse;
+
+    HorizontalLayout {
+        padding-left: root.knob + root.pad + Theme.s2;
+        padding-right: Theme.s3;
+        spacing: Theme.s1;
+        TextLabel {
+            horizontal-stretch: 1;
+            text: root.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.chevron-right;
+                color: Theme.galet;
+            }
+        }
+    }
+
+    disc := Rectangle {
+        x: root.pad + root.offset;
+        y: root.pad;
+        width: root.knob;
+        height: root.knob;
+        border-radius: root.knob / 2;
+        background: Theme.corail;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: Icons.close;
+            color: Theme.nuit;
+        }
+    }
+
+    FocusRing {
+        on: root.focused;
+        radius: root.border-radius;
+    }
+
+    touch := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.grabbed = self.mouse-x >= root.pad && self.mouse-x <= root.pad + root.knob;
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                let reached = root.grabbed && root.offset >= root.travel - Theme.s2
+                    && event.kind == PointerEventKind.up;
+                root.grabbed = false;
+                root.offset = 0px;
+                if (reached) {
+                    root.done();
+                }
+            }
+        }
+        moved => {
+            if (root.grabbed) {
+                root.offset = clamp(self.mouse-x - self.pressed-x, 0px, root.travel);
+            }
+        }
+    }
+}

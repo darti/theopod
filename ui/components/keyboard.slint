@@ -7,8 +7,8 @@
 // `theo_text` (maximum length included) and feeds it back through `text`.
 //
 // Pages: lowercase letters, uppercase letters (⇧), `123` (digits and
-// punctuation), `#+=` (symbols and the accented letters). ⇧ types one
-// capital; a second tap locks it (lagon outline), a third lifts it. A page
+// punctuation), `#+=` (the other ASCII symbols and the accented letters).
+// ⇧ types one capital; a second tap locks it (lagon outline), a third lifts it. A page
 // change lifts an unlocked ⇧.
 //
 // Keys act on release and turn écume while the finger is down (PressArea).
@@ -112,8 +112,10 @@ export component Keyboard inherits Rectangle {
     property <int> length: max(0, root.text.character-count);
 
     property <[string]> letters: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];
-    property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", ",", "-", "_", "@", "!", "?", "'", "#", "&"];
-    property <[string]> symbols: ["*", "+", "/", ":", ";", "=", "$", "%", "(", ")", "é", "è", "ê", "à", "ç", "ù", "ô", "î"];
+    // With the letters, every printable ASCII character has a key (a WPA
+    // password may use any): 26 per page at most, 5 rows in portrait.
+    property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", ",", "-", "_", "@", "!", "?", "'", "#", "&", "*", "+", "/", ":", ";", "="];
+    property <[string]> symbols: ["$", "%", "(", ")", "~", "^", "\\", "|", "[", "]", "{", "}", "<", ">", "\"", "`", "é", "è", "ê", "à", "ç", "ù", "ô", "î"];
     property <[string]> keys: root.sheet == 0 ? root.letters : root.sheet == 1 ? root.digits : root.symbols;
 
     // The grid: the character keys, then ⇧ (or the other symbol page), the

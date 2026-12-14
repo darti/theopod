@@ -29,8 +29,9 @@ literals and `Charset`.
 - **No `max-length` in the keyboard.** The owner checks `accepts` before
   appending; a second limit in Slint could disagree with it.
 - **Pages.** Alphabetical letters (lower, upper via ⇧: once, then locked,
-  then lifted), `123` (digits and punctuation), `#+=` (symbols and the
-  French lowercase accents). No uppercase accents. 6 columns in portrait, 8
+  then lifted), `123` (digits and punctuation), `#+=` (the other ASCII
+  symbols and the French lowercase accents): every printable ASCII
+  character has a key, as a WPA password may use any. No uppercase accents. 6 columns in portrait, 8
   in landscape; the space bar fills the last row; the key height fits the
   tallest page of the orientation (at most 64 px, at least 48 px in the
   gallery's budget).

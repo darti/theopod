@@ -119,7 +119,9 @@ Décidés pendant le plan et l'exécution (ADR-0048) :
 2. Pas de `max-length` dans le clavier : le propriétaire l'applique avec
    `theo_text::accepts`, une seule source de vérité.
 3. Quatre pages : minuscules, majuscules, `123`, `#+=` (les accents
-   é è ê à ç ù ô î sont sur `#+=`). Pas d'accents majuscules.
+   é è ê à ç ù ô î sont sur `#+=`). Pas d'accents majuscules. Tous les
+   caractères ASCII imprimables ont une touche (`~ ^ \ | [ ] { } < > "` et
+   l'accent grave compris) : un mot de passe WPA peut les utiliser.
 4. Paramètres n'a pas de focus BOOT : les trois lignes sont inactives
    jusqu'à t-342, t-343 et t-344, BOOT n'y fait rien.
 5. La démo du clavier est la page 4 de la galerie de theo-sim, pas derrière

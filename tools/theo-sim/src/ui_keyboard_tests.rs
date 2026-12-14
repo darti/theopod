@@ -14,12 +14,13 @@ use crate::keys::KEYBOARD_PAGE;
 use crate::{GalleryWindow, bind_keyboard};
 
 const LETTERS: &str = "abcdefghijklmnopqrstuvwxyz";
-const DIGITS: [&str; 20] = [
+const DIGITS: [&str; 26] = [
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", ",", "-", "_", "@", "!", "?", "'", "#",
-    "&",
+    "&", "*", "+", "/", ":", ";", "=",
 ];
-const SYMBOLS: [&str; 18] = [
-    "*", "+", "/", ":", ";", "=", "$", "%", "(", ")", "é", "è", "ê", "à", "ç", "ù", "ô", "î",
+const SYMBOLS: [&str; 24] = [
+    "$", "%", "(", ")", "~", "^", "\\", "|", "[", "]", "{", "}", "<", ">", "\"", "`", "é", "è",
+    "ê", "à", "ç", "ù", "ô", "î",
 ];
 
 /// The gallery on its Clavier page, its text edited by `bind_keyboard`.
@@ -114,9 +115,9 @@ fn keys_are_at_least_48_px(size: PhysicalSize) {
     gallery.tap("shift", 0);
     keys_fit(&gallery, size, 26);
     gallery.tap("page", 0);
-    keys_fit(&gallery, size, 20);
+    keys_fit(&gallery, size, DIGITS.len());
     gallery.tap("shift", 0);
-    keys_fit(&gallery, size, 18);
+    keys_fit(&gallery, size, SYMBOLS.len());
 }
 
 #[test]
@@ -131,7 +132,7 @@ fn keyboard_keys_are_at_least_48_px_landscape() {
 
 fn key_order(size: PhysicalSize) {
     let gallery = Gallery::new(size);
-    gallery.window.set_keyboard_max(64);
+    gallery.window.set_keyboard_max(80);
     for i in 0..26 {
         gallery.key(i);
     }
@@ -145,6 +146,21 @@ fn key_order(size: PhysicalSize) {
     }
     let expected = format!("{LETTERS}{}{}", DIGITS.concat(), SYMBOLS.concat());
     assert_that!(gallery.text()).is_equal_to(expected);
+}
+
+// Regression (t-341): `~ ^ \ | [ ] { } < > "` and the backtick had no key,
+// so a Wi-Fi password using one could not be typed.
+#[test]
+fn keyboard_types_every_printable_ascii_character() {
+    let keys: String = format!(
+        "{LETTERS}{}{} {}{}",
+        LETTERS.to_uppercase(),
+        DIGITS.concat(),
+        DIGITS.concat(),
+        SYMBOLS.concat()
+    );
+    let missing: String = (' '..='~').filter(|c| !keys.contains(*c)).collect();
+    assert_that!(missing).is_equal_to(String::new());
 }
 
 #[test]
@@ -201,7 +217,7 @@ fn keyboard_backspace_removes_an_accent_whole() {
     let gallery = Gallery::new(PORTRAIT);
     gallery.tap("page", 0);
     gallery.tap("shift", 0);
-    gallery.key(10);
+    gallery.key(SYMBOLS.iter().position(|k| *k == "é").expect("é"));
     assert_that!(gallery.text()).is_equal_to("é".to_string());
     gallery.tap("backspace", 0);
     assert_that!(gallery.text()).is_equal_to(String::new());

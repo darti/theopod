@@ -93,6 +93,27 @@ pub fn allowed_while_asleep(action: Action) -> bool {
     )
 }
 
+/// Who receives the BOOT and PWR buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonTarget {
+    /// The device window (the firmware UI).
+    Device,
+    /// The gallery's keyboard page (t-341): BOOT is Entrée, PWR is Retour.
+    Gallery,
+}
+
+/// The gallery takes the buttons only while it shows its keyboard page.
+pub fn button_target(gallery_shown: bool, gallery_page: i32) -> ButtonTarget {
+    if gallery_shown && gallery_page == KEYBOARD_PAGE {
+        ButtonTarget::Gallery
+    } else {
+        ButtonTarget::Device
+    }
+}
+
+/// The gallery's « Clavier » page (0-based).
+pub const KEYBOARD_PAGE: i32 = 3;
+
 #[cfg(test)]
 #[path = "keys_tests.rs"]
 mod keys_tests;

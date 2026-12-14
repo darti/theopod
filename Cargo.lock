@@ -6133,6 +6133,7 @@ dependencies = [
  "speculoos",
  "theo-alarm",
  "theo-drivers",
+ "theo-text",
 ]
 
 [[package]]

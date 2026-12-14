@@ -37,12 +37,28 @@ mod edge;
 #[path = "ui_settings_tests.rs"]
 mod settings;
 
+#[path = "ui_keyboard_tests.rs"]
+mod keyboard;
+
 const SHOW: i32 = 1;
 
 /// Portrait, the default device orientation.
 const PORTRAIT: PhysicalSize = PhysicalSize::new(368, 448);
 /// Landscape, the device turned a quarter.
 const LANDSCAPE: PhysicalSize = PhysicalSize::new(448, 368);
+
+/// Installs the Slint testing backend with mock time on this thread.
+fn install_backend() {
+    // The software renderer: `sim.slint` embeds its fonts for it, and the
+    // mock renderer cannot read them. `set_platform` holds per thread, and
+    // the test harness runs each test on its own thread.
+    slint::platform::set_platform(Box::new(TestingBackend::new(TestingBackendOptions {
+        mock_time: true,
+        threading: false,
+        renderer_name: Some("software".into()),
+    })))
+    .expect("install the testing backend");
+}
 
 /// Every show's years and months (the same months each year), and the
 /// selection asked, resolved like the backend: a single entry selects it.
@@ -169,15 +185,7 @@ impl Ui {
         years: &[i32],
         months: &[i32],
     ) -> Self {
-        // The software renderer: `sim.slint` embeds its fonts for it, and the
-        // mock renderer cannot read them. `set_platform` holds per thread, and
-        // the test harness runs each test on its own thread.
-        slint::platform::set_platform(Box::new(TestingBackend::new(TestingBackendOptions {
-            mock_time: true,
-            threading: false,
-            renderer_name: Some("software".into()),
-        })))
-        .expect("install the testing backend");
+        install_backend();
         let window = MainWindow::new().expect("create the main window");
         window.window().set_size(size);
         let pod = window.global::<Pod>();

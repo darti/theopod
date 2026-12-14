@@ -118,3 +118,19 @@ fn keys_return_and_escape_match_slint_key_text() {
     assert_that!(ret.as_str()).is_equal_to(RETURN);
     assert_that!(esc.as_str()).is_equal_to(ESCAPE);
 }
+
+#[test]
+fn button_target_is_the_gallery_on_its_keyboard_page() {
+    assert_that!(button_target(true, 3)).is_equal_to(ButtonTarget::Gallery);
+}
+
+#[test]
+fn button_target_is_the_device_when_the_gallery_is_hidden() {
+    assert_that!(button_target(false, 3)).is_equal_to(ButtonTarget::Device);
+}
+
+#[test]
+fn button_target_is_the_device_on_other_gallery_pages() {
+    assert_that!(button_target(true, 0)).is_equal_to(ButtonTarget::Device);
+    assert_that!(button_target(true, 2)).is_equal_to(ButtonTarget::Device);
+}

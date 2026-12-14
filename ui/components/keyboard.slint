@@ -73,7 +73,8 @@ export component Keyboard inherits Rectangle {
     in property <bool> wide;
     in property <string> text;
     in property <string> placeholder;
-    // A password: dots instead of the text, and the eye to show it.
+    // A password: the eye hides it behind dots (shown by default, so a
+    // child typing alone sees the mistakes).
     in property <bool> secret;
     // One character, or " ".
     callback typed(string);
@@ -91,20 +92,24 @@ export component Keyboard inherits Rectangle {
         root.cancelled();
     }
 
-    // Back to lowercase letters, ⇧ lifted, the text hidden again.
+    // Back to lowercase letters, ⇧ lifted, the text shown.
     public function reset() {
         root.sheet = 0;
         root.caps = 0;
-        root.revealed = false;
+        root.hidden = false;
     }
 
     // 0 letters, 1 `123`, 2 `#+=`.
     property <int> sheet: 0;
     // 0 lifted, 1 one capital, 2 locked.
     property <int> caps: 0;
-    property <bool> revealed: false;
-    property <bool> masked: root.secret && !root.revealed;
+    property <bool> hidden: false;
+    property <bool> masked: root.secret && root.hidden;
     property <bool> upper: root.sheet == 0 && root.caps > 0;
+    // The text's length in characters. Wrapped in `max`: a `for` over a
+    // bare `character-count` (even through a property, which the compiler
+    // inlines) makes Slint 1.18 generate Rust that does not compile.
+    property <int> length: max(0, root.text.character-count);
 
     property <[string]> letters: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];
     property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", ",", "-", "_", "@", "!", "?", "'", "#", "&"];
@@ -120,7 +125,8 @@ export component Keyboard inherits Rectangle {
     property <int> cells: root.keys.length + 4;
     property <int> rows: Math.ceil(root.cells / root.cols);
     property <int> space-span: 1 + root.rows * root.cols - root.cells;
-    property <length> field-height: 56px;
+    // 48 px in landscape: 56 px would leave the 4 key rows under 48 px.
+    property <length> field-height: root.wide ? Theme.touch-min : 56px;
     property <length> grid-top: root.field-height + Theme.s2;
     property <length> key-w: (root.width - 2 * Theme.list-margin - (root.cols - 1) * Theme.s1) / root.cols;
     property <length> key-h: min(64px, (root.height - root.grid-top - (root.max-rows - 1) * Theme.s1) / root.max-rows);
@@ -156,7 +162,7 @@ export component Keyboard inherits Rectangle {
 
         property <length> buttons: (root.secret ? 2 : 1) * Theme.touch-min;
 
-        Rectangle {
+        viewport := Rectangle {
             x: Theme.s4;
             width: parent.width - Theme.s4 - parent.buttons - Theme.s1;
             clip: true;
@@ -169,12 +175,11 @@ export component Keyboard inherits Rectangle {
                 // Masked, the text is in no `Text`: only the dots below.
                 text: root.masked ? "" : root.text;
             }
-            dots := Rectangle {
+            if root.masked: Rectangle {
                 property <length> pitch: 10px + Theme.s1;
-                visible: root.masked;
-                x: min(0px, parent.width - root.text.character-count * self.pitch);
-                width: root.text.character-count * self.pitch;
-                for i in root.text.character-count: Rectangle {
+                x: min(0px, parent.width - root.length * self.pitch);
+                width: root.length * self.pitch;
+                for i in root.length: dot := Rectangle {
                     x: i * parent.pitch;
                     y: (parent.height - self.height) / 2;
                     width: 10px;
@@ -183,7 +188,7 @@ export component Keyboard inherits Rectangle {
                     background: Theme.ecume;
                 }
             }
-            if root.text.is-empty: TextBody {
+            if root.text.is-empty: placeholder := TextBody {
                 x: 0px;
                 height: parent.height;
                 text: root.placeholder;
@@ -198,8 +203,8 @@ export component Keyboard inherits Rectangle {
             height: Theme.touch-min;
             fill: transparent;
             has-icon: true;
-            icon: root.revealed ? Icons.eye-off : Icons.eye;
-            activated => { root.revealed = !root.revealed; }
+            icon: root.hidden ? Icons.eye : Icons.eye-off;
+            activated => { root.hidden = !root.hidden; }
         }
         backspace := KeyCap {
             x: parent.width - Theme.touch-min;

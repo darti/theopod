@@ -130,3 +130,7 @@ Décidés pendant le plan et l'exécution (ADR-0048) :
 7. Les propriétés `accessible-*` sont retirées par le compilateur du
    renderer logiciel (ADR-0039) : les tests passent par les ids, la
    géométrie et le comportement.
+8. En paysage le champ fait 48 px, pas 56 : sous l'en-tête de la galerie,
+   56 px laissaient les 4 rangées de touches à 46 px.
+9. Slint 1.18 génère du Rust invalide pour un `for` sur `character-count` :
+   le clavier passe par `max(0, …)`.

@@ -32,8 +32,9 @@ literals and `Charset`.
   in landscape; the space bar fills the last row; the key height fits the
   tallest page of the orientation (at most 64 px, at least 48 px in the
   gallery's budget).
-- **Masking.** With `secret`, the field draws one dot per `char` and the
-  text is in no `Text` element; the eye shows it until `reset()`.
+- **Masking.** With `secret`, the text shows by default (a child typing
+  alone must see the mistakes); the eye hides it until `reset()`. Hidden,
+  the field draws one dot per `char` and the text is in no `Text` element.
 - **Buttons.** BOOT is OK (`boot()`), PWR is Retour (`pwr()`).
 - **Not in the firmware yet.** `ui/main.slint` does not use the keyboard
   until t-342; the theo-sim gallery (page 4) demonstrates it (ADR-0034:

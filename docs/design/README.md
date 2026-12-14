@@ -72,6 +72,8 @@ Barre d'état (largeur × 36) : réseau à gauche (`network`), heure au centre (
 
 5. **Paramètres** (t-341). Ouvert par la roue dentée de la Bibliothèque. En-tête : retour et « Paramètres ». Trois lignes de 80 px (icône, libellé en 24, chevron galet) : « Wi-Fi », « Ajouter une émission », « Effacer les épisodes ». Désactivées tant que leurs actions n'existent pas (t-342 à t-344) : contour, icône et texte galet. Pas de focus : BOOT ne fait rien ; PWR et l'en-tête ramènent à la Bibliothèque.
 
+6. **Clavier** (t-341, ADR-0048, composant `Keyboard`). Clavier alphabétique (pas AZERTY) pour un enfant : champ d'une ligne en haut (56 px, 48 en paysage ; fond abysse ; la fin du texte reste visible), puis une grille de touches abysse (rayon 20) de 6 colonnes en portrait, 8 en paysage, hautes de 48 à 64 px. Pages : minuscules (⇧ pour une majuscule, deux fois pour les verrouiller, contour lagon), `123` (chiffres et ponctuation), `#+=` (symboles et é è ê à ç ù ô î). Dernière rangée : ⇧ (ou l'autre page de symboles), `123`/`abc`, espace (trait galet), OK lagon. Une touche agit au relâcher et passe en écume pendant l'appui ; ⌫ répète si on le tient. Mot de passe (`secret`) : texte en clair par défaut, l'œil le masque (points écume). BOOT = OK, PWR = Retour. La démo est la page 4 de la galerie de theo-sim.
+
 ## Réveil (extension du contrat)
 
 5. Ajoute au contrat un global `Alarm` (dans `ui/alarm.slint`, ou dans `pod.slint` si tu le justifies dans l'ADR). Écris d'abord un ADR qui décrit l'extension. Elle reste « sim-first » (pas de source firmware pour l'instant) : implémente-la dans le faux backend de theo-sim. Champs proposés :

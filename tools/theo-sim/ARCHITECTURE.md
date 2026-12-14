@@ -11,8 +11,10 @@ design-system gallery (ADR-0037).
   (`theo-alarm` clock and Wake playlist, t-232), `catalogue`, `clock`,
   `rotation`, `boot` (BOOT state machine), `snapshot` (PNG).
 - The binary is the Slint glue: `main.rs` (windows, timers, winit events),
-  `bind.rs`/`bind_alarm.rs` (backend onto the `Pod` global), `keys.rs`
-  (keys to actions), `zoom.rs` (window sizes, pure and tested).
+  `bind.rs`/`bind_alarm.rs` (backend onto the `Pod` global),
+  `bind_keyboard.rs` (the gallery keyboard's text, edited with `theo-text`
+  like the firmware will, ADR-0048), `keys.rs` (keys to actions), `zoom.rs`
+  (window sizes, pure and tested).
 
 ## Data flow
 
@@ -26,7 +28,9 @@ shows the result. The UI never computes domain state.
 The tick also calls `fit_windows`: the device and the gallery keep the board
 size of the current orientation, the control window its zoom (`control_fit`,
 from the native scale factor). It undoes live-reload and manual resizes. `g` (or
-*Galerie*) shows or hides the gallery; closing it only hides it.
+*Galerie*) shows or hides the gallery; closing it only hides it. Its page 4
+(« Clavier », t-341) shows the on-screen keyboard: while it is shown, BOOT
+(on release) and PWR go to it (`keys::button_target`), not to the device.
 
 ## Alarm
 

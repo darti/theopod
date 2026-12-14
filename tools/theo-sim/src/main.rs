@@ -2,6 +2,7 @@
 
 mod bind;
 mod bind_alarm;
+mod bind_keyboard;
 mod keys;
 mod zoom;
 
@@ -20,7 +21,7 @@ use theo_sim::{
 
 use bind::PodModels;
 use bind_alarm::AlarmModels;
-use keys::Action;
+use keys::{Action, ButtonTarget};
 
 slint::include_modules!();
 
@@ -254,6 +255,27 @@ impl Sim {
         }
     }
 
+    /// Whether BOOT and PWR go to the device or to the gallery's keyboard.
+    fn button_target(&self) -> ButtonTarget {
+        self.gallery
+            .upgrade()
+            .map_or(ButtonTarget::Device, |gallery| {
+                keys::button_target(gallery.window().is_visible(), gallery.get_page())
+            })
+    }
+
+    /// BOOT (on release) and PWR on the gallery's keyboard page.
+    fn gallery_button(&self, action: Action) {
+        let Some(gallery) = self.gallery.upgrade() else {
+            return;
+        };
+        match action {
+            Action::BootRelease => gallery.invoke_boot(),
+            Action::Pwr => gallery.invoke_pwr(),
+            _ => {}
+        }
+    }
+
     /// Shows or hides the design-system gallery.
     fn toggle_gallery(&self) {
         let Some(gallery) = self.gallery.upgrade() else {
@@ -322,6 +344,11 @@ impl Sim {
                 let mut backend = self.backend.borrow_mut();
                 let charging = backend.charging();
                 backend.set_charging(!charging);
+            }
+            Action::BootPress | Action::BootRelease | Action::Pwr
+                if self.button_target() == ButtonTarget::Gallery =>
+            {
+                self.gallery_button(action);
             }
             Action::BootPress => {
                 let boot = self.boot.borrow_mut().pressed(self.now_ms(Instant::now()));
@@ -410,6 +437,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let device = MainWindow::new()?;
     let control = ControlWindow::new()?;
     let gallery = GalleryWindow::new()?;
+    bind_keyboard::connect(&gallery);
 
     let (width, height) = Orientation::Portrait.size();
     device.window().set_size(PhysicalSize::new(width, height));

@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::{AlarmPeriodicity, AlarmWeek, AlarmWeeks, DayName, Format};
+use crate::{AlarmPeriodicity, AlarmWeek, AlarmWeeks, DayName, Format, WeekDates};
 
 impl Ui {
     /// The status bar's clock text for these `Pod` clock members.
@@ -187,4 +187,77 @@ fn ui_date_is_empty_without_a_day() {
     let ui = Ui::new(vec![], &[]);
 
     assert_that!(ui.window.global::<DayName>().invoke_date(-1).as_str()).is_equal_to("");
+}
+
+impl Ui {
+    /// The preview's name for the week `offset` weeks from this one.
+    fn week_label(&self, offset: i32, wide: bool) -> String {
+        self.window
+            .global::<WeekDates>()
+            .invoke_label(offset, wide)
+            .into()
+    }
+}
+
+#[test]
+fn ui_week_label_spans_monday_to_sunday() {
+    let ui = Ui::new(vec![], &[]);
+    // Wednesday 16 December 2026: the week of 14-20 December.
+    ui.window.global::<Pod>().set_clock_day(MONDAY + 2);
+    let labels: Vec<String> = (0..4).map(|offset| ui.week_label(offset, false)).collect();
+
+    assert_that!(labels).is_equal_to(
+        ["14–20 déc", "21–27 déc", "28 déc–3 jan", "4–10 jan"]
+            .map(str::to_owned)
+            .to_vec(),
+    );
+}
+
+#[test]
+fn ui_week_label_wide_is_mondays_day() {
+    let ui = Ui::new(vec![], &[]);
+    // Sunday 20 December: still the week of Monday 14.
+    ui.window.global::<Pod>().set_clock_day(MONDAY + 6);
+    let labels: Vec<String> = (0..4).map(|offset| ui.week_label(offset, true)).collect();
+
+    assert_that!(labels).is_equal_to(["14", "21", "28", "4"].map(str::to_owned).to_vec());
+}
+
+#[test]
+fn ui_month_short_names_every_month() {
+    let ui = Ui::new(vec![], &[]);
+    let names = ui.window.global::<DayName>();
+    let months: Vec<String> = (1..=12)
+        .map(|month| names.invoke_month_short(month).into())
+        .collect();
+
+    assert_that!(months).is_equal_to(
+        [
+            "jan", "fév", "mar", "avr", "mai", "juin", "juil", "août", "sept", "oct", "nov", "déc",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    );
+}
+
+#[test]
+fn ui_week_label_without_a_clock_counts_from_this_week() {
+    let ui = Ui::new(vec![], &[]);
+    ui.window.global::<Pod>().set_clock_day(-1);
+
+    assert_that!(ui.week_label(0, false).as_str()).is_equal_to("Cette sem.");
+    assert_that!(ui.week_label(2, false).as_str()).is_equal_to("+2 sem.");
+    assert_that!(ui.week_label(0, true).as_str()).is_equal_to("S");
+    assert_that!(ui.week_label(3, true).as_str()).is_equal_to("S+3");
+}
+
+#[test]
+fn ui_this_week_question_carries_its_dates() {
+    let ui = Ui::new(vec![], &[]);
+    let dates = ui.window.global::<WeekDates>();
+    ui.window.global::<Pod>().set_clock_day(MONDAY);
+    assert_that!(dates.invoke_question().as_str()).is_equal_to("Cette semaine (14–20 déc) est :");
+
+    ui.window.global::<Pod>().set_clock_day(-1);
+    assert_that!(dates.invoke_question().as_str()).is_equal_to("Cette semaine est :");
 }

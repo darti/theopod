@@ -38,9 +38,18 @@ export global DayName {
         }
         let civil = Format.civil(day);
         return DayName.lower(Format.weekday(day)) + " "
-            + (civil.day == 1 ? "1er" : "" + civil.day) + " "
-            + ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
-               "septembre", "octobre", "novembre", "décembre"][civil.month - 1];
+            + (civil.day == 1 ? "1er" : "" + civil.day) + " " + DayName.month(civil.month);
+    }
+    // "décembre" (1 = January).
+    public pure function month(month: int) -> string {
+        return ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+            "septembre", "octobre", "novembre", "décembre"][month - 1];
+    }
+    // "déc" for the Périodicité preview (1 = January): "mar", as "mars" would
+    // not fit "28 fév–6 mars" in a preview row.
+    public pure function month-short(month: int) -> string {
+        return ["jan", "fév", "mar", "avr", "mai", "juin", "juil", "août", "sept", "oct",
+            "nov", "déc"][month - 1];
     }
 }
 

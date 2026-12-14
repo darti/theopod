@@ -9,11 +9,41 @@
 // contract keeps no phase, and every other week then starts on A.
 
 import { Theme } from "../theme.slint";
-import { TextLabel, TextSmall, TextMeta } from "../text.slint";
+import { TextLabel, TextSmall, TextMeta, TextCaption } from "../text.slint";
 import { Pod, AlarmDay, AlarmWeek, AlarmPeriodicity } from "../pod.slint";
 import { FocusRing, PressArea } from "../components.slint";
 import { Format, Header } from "common.slint";
-import { AlarmWeeks } from "alarm.slint";
+import { AlarmWeeks, DayName } from "alarm.slint";
+
+// The preview's week names, dated from the wall clock (`clock-day`,
+// ADR-0050; t-354): "7–13 déc", "28 déc–3 jan"; in landscape Monday's day
+// alone, "28" (the label has 44 px there: "28 août" takes 62). Counted from
+// this week without a clock: "Cette sem.", "+1 sem." ("S", "S+1").
+export global WeekDates {
+    public pure function label(offset: int, wide: bool) -> string {
+        if (Pod.clock-day < 0) {
+            return offset == 0 ? (wide ? "S" : "Cette sem.")
+                : (wide ? "S+" : "+") + offset + (wide ? "" : " sem.");
+        }
+        let start = Pod.clock-day - Format.weekday(Pod.clock-day) + 7 * offset;
+        return wide ? "" + Format.civil(start).day : WeekDates.span(start);
+    }
+
+    // "Cette semaine (7–13 déc) est :" over the A / B choice in portrait.
+    public pure function question() -> string {
+        return Pod.clock-day < 0 ? "Cette semaine est :"
+            : "Cette semaine (" + WeekDates.label(0, false) + ") est :";
+    }
+
+    // "7–13 déc", "28 déc–3 jan" for the week from Monday `start`.
+    public pure function span(start: int) -> string {
+        let first = Format.civil(start);
+        let last = Format.civil(start + 6);
+        return "" + first.day
+            + (first.month == last.month ? "" : " " + DayName.month-short(first.month))
+            + "–" + last.day + " " + DayName.month-short(last.month);
+    }
+}
 
 // An option of a choice: filled with `fill` when chosen.
 component Option inherits Rectangle {
@@ -80,7 +110,9 @@ component WeekRow inherits Rectangle {
         padding-left: Theme.s2;
         padding-right: Theme.s2;
         spacing: root.wide ? Theme.s1 : Theme.s2;
-        TextSmall {
+        // Fredoka 18: "31 juil–6 août" (107 px) fits the 112 px left in
+        // portrait.
+        TextCaption {
             horizontal-stretch: 1;
             text: root.text;
             color: root.current ? Theme.ecume : Theme.galet;
@@ -128,8 +160,7 @@ component WeekRow inherits Rectangle {
     }
 }
 
-// The 4 weeks from this one, named from this week, not dated from
-// `clock-day` yet. MVP: t-354
+// The 4 weeks from this one, dated (`WeekDates`).
 component Preview inherits VerticalLayout {
     in property <bool> wide;
 
@@ -138,30 +169,12 @@ component Preview inherits VerticalLayout {
 
     spacing: Theme.s1;
     TextSmall { text: "4 prochaines semaines"; color: Theme.galet; }
-    WeekRow {
+    for offset in 4: WeekRow {
         height: root.row-height;
         wide: root.wide;
-        text: root.wide ? "S" : "Cette sem.";
-        week: AlarmWeeks.week-at(0);
-        current: true;
-    }
-    WeekRow {
-        height: root.row-height;
-        wide: root.wide;
-        text: root.wide ? "S+1" : "+1 sem.";
-        week: AlarmWeeks.week-at(1);
-    }
-    WeekRow {
-        height: root.row-height;
-        wide: root.wide;
-        text: root.wide ? "S+2" : "+2 sem.";
-        week: AlarmWeeks.week-at(2);
-    }
-    WeekRow {
-        height: root.row-height;
-        wide: root.wide;
-        text: root.wide ? "S+3" : "+3 sem.";
-        week: AlarmWeeks.week-at(3);
+        text: WeekDates.label(offset, root.wide);
+        week: AlarmWeeks.week-at(offset);
+        current: offset == 0;
     }
 }
 
@@ -224,7 +237,7 @@ export component AlarmPeriod inherits Rectangle {
                     clicked => { root.choose(1); }
                 }
             }
-            if root.biweekly: TextSmall { text: "Cette semaine est :"; color: Theme.galet; }
+            if root.biweekly: TextSmall { text: WeekDates.question(); color: Theme.galet; }
             if root.biweekly: Choice {
                 week-a := Option {
                     text: "A";

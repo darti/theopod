@@ -2,7 +2,7 @@
 // mockup 11): full screen over everything while `Pod.alarm-ring` is not
 // idle, no status bar.
 //
-// Ringing: the ring's time, its day in corail, a card with the episode (or
+// Ringing: the clock, the date in corail, a card with the episode (or
 // the built-in tone) and its rising volume, "Encore 5 min" and the "Glisse
 // pour arrêter" track. Focus: Arrêter. BOOT stops, PWR snoozes (the one
 // exception to PWR = back). Snoozed: the snooze end in galet on black;
@@ -20,15 +20,17 @@ import { DayName } from "alarm.slint";
 import { Format } from "common.slint";
 import { Lookup } from "lookup.slint";
 
-// The time a ring started, not read from `clock-*` yet: the next ring
-// as last seen idle (or the snooze end while snoozed). It relies on the
-// contract's order (ui/pod.slint): a ring moves `alarm-next-*` on no earlier
-// than `alarm-ring`. A ring pushed with its next alarm in one update, after
-// a boot for instance, leaves it unknown (-1). MVP: t-353 (the clock
-// replaces it)
-export global RingTime {
-    in-out property <int> minute: -1;
-    in-out property <int> day: -1;
+// The ring screen's face: the wall clock (ADR-0050), "" while unknown.
+export global RingClock {
+    // "7h05".
+    public pure function time() -> string {
+        return Pod.clock-day >= 0 && Pod.clock-minute >= 0 && Pod.clock-minute < 1440
+            ? Format.time(Pod.clock-minute) : "";
+    }
+    // "mardi 15 décembre".
+    public pure function date() -> string {
+        return RingClock.time() == "" ? "" : DayName.date(Pod.clock-day);
+    }
 }
 
 // The episode (or the tone) and its volume rising.
@@ -112,24 +114,25 @@ component KeyHint inherits HorizontalLayout {
     TextLabel { text: "+5 min"; color: Theme.galet; }
 }
 
-// The ring's time and day; "Réveil" when unknown.
+// The clock and the date; "Réveil" without a clock (the firmware today).
 component RingFace inherits VerticalLayout {
     in property <TextHorizontalAlignment> align: center;
 
-    if RingTime.minute >= 0: TextGrand {
+    property <string> time: RingClock.time();
+
+    if root.time != "": TextGrand {
         // Tighter than the face's line height: the portrait column is full.
         height: 92px;
-        text: Format.time(RingTime.minute);
+        text: root.time;
         horizontal-alignment: root.align;
         vertical-alignment: center;
     }
-    if RingTime.minute >= 0: TextBody {
-        // Not dated from `clock-day` yet. MVP: t-353
-        text: RingTime.day >= 0 && RingTime.day <= 6 ? DayName.lower(RingTime.day) : "";
+    if root.time != "": TextBody {
+        text: RingClock.date();
         color: Theme.corail;
         horizontal-alignment: root.align;
     }
-    if RingTime.minute < 0: TextGrandSmall {
+    if root.time == "": TextGrandSmall {
         text: "Réveil";
         color: Theme.corail;
         horizontal-alignment: root.align;
@@ -142,23 +145,6 @@ export component AlarmRinging inherits Rectangle {
     callback stopped(episode: bool);
 
     background: Theme.nuit;
-
-    property <int> next-minute: Pod.alarm-next-minute;
-    property <int> next-day: Pod.alarm-next-day;
-    property <AlarmRing> ring: Pod.alarm-ring;
-    changed next-minute => { root.capture(); }
-    changed next-day => { root.capture(); }
-    changed ring => { root.capture(); }
-    init => { root.capture(); }
-
-    // Idle, the next ring is the one to come; snoozed, the snooze end.
-    // Ringing, it already is the following alarm: keep the last one.
-    function capture() {
-        if (Pod.alarm-ring != AlarmRing.ringing) {
-            RingTime.minute = Pod.alarm-next-minute;
-            RingTime.day = Pod.alarm-next-day;
-        }
-    }
 
     // Arrêter (BOOT, the track's end, BOOT while snoozed).
     public function stop() {

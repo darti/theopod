@@ -51,11 +51,9 @@
 //   `alarm-current-week` is the week of today (`a` when every week).
 // - `alarm-next-day` / `alarm-next-minute`: the next ring, -1 when none (master
 //   switch off, every day off). While snoozed it is the end of the snooze.
-//   A ring moves it to the following alarm in the same update as
-//   `alarm-ring`, or later, never before: the ring screen shows the value
-//   last seen idle as the ring's time (t-337, until t-353). While
-//   `clock-synced` is false both are -1 and nothing rings; the schedule
-//   stays editable (t-338).
+//   A ring moves it to the following alarm (the ring screen shows the
+//   wall clock, `clock-*`, t-353). While `clock-synced` is false both are
+//   -1 and nothing rings; the schedule stays editable (t-338).
 // - `alarm-ring`: `ringing` plays the Wake episode (`now-playing`, volume
 //   ramping up in `volume`) or, with `now-playing` -1, the built-in tone;
 //   `snoozed` waits 5 minutes then rings again (a scheduled alarm inside

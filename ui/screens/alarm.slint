@@ -30,6 +30,18 @@ export global DayName {
     public pure function title(day: int) -> string {
         return ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"][day];
     }
+    // "mardi 15 décembre", "vendredi 1er janvier" for a day since
+    // 1970-01-01 (`Pod.clock-day`); empty when unknown (-1).
+    public pure function date(day: int) -> string {
+        if (day < 0) {
+            return "";
+        }
+        let civil = Format.civil(day);
+        return DayName.lower(Format.weekday(day)) + " "
+            + (civil.day == 1 ? "1er" : "" + civil.day) + " "
+            + ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+               "septembre", "octobre", "novembre", "décembre"][civil.month - 1];
+    }
 }
 
 // The 7 days of a week (`Pod.alarm-week-a` or `-b`).

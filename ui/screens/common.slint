@@ -68,6 +68,20 @@ export global Format {
     public pure function weekday(day: int) -> int {
         return Math.mod(day + 3, 7);
     }
+    // The month (1 = January) and day of the month of a day since
+    // 1970-01-01, proleptic Gregorian (Hinnant's `civil_from_days`).
+    public pure function civil(day: int) -> { month: int, day: int } {
+        let z = day + 719468;
+        let doe = z - Math.floor(z / 146097) * 146097;
+        let yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524)
+            - Math.floor(doe / 146096)) / 365);
+        let doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+        let mp = Math.floor((5 * doy + 2) / 153);
+        return {
+            month: mp < 10 ? mp + 3 : mp - 9,
+            day: doy - Math.floor((153 * mp + 2) / 5) + 1,
+        };
+    }
     // "7h05" for a minute of the day.
     public pure function time(minute: int) -> string {
         let m = Math.mod(minute, 60);

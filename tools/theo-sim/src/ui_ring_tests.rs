@@ -6,7 +6,7 @@
 use i_slint_backend_testing::ElementHandle;
 
 use super::*;
-use crate::{Lookup, RingTime};
+use crate::{Lookup, RingClock};
 
 /// The Wake episode the rings play.
 const WAKE: i32 = 101;
@@ -82,18 +82,17 @@ impl Ui {
         self.window.global::<Pod>().get_alarm_ring()
     }
 
-    /// The ring's time as the screen shows it: minute and day, -1 unknown.
-    fn ring_time(&self) -> (i32, i32) {
-        slint::platform::update_timers_and_animations();
-        let time = self.window.global::<RingTime>();
-        (time.get_minute(), time.get_day())
+    /// The ring's time and date as the screen shows them, "" unknown.
+    fn ring_face(&self) -> (String, String) {
+        let face = self.window.global::<RingClock>();
+        (face.invoke_time().into(), face.invoke_date().into())
     }
 
-    /// Sets the next ring (`alarm-next-day`, then `alarm-next-minute`).
-    fn ring_next(&self, day: i32, minute: i32) {
+    /// Sets the wall clock (`clock-day`, `clock-minute`).
+    fn set_clock(&self, day: i32, minute: i32) {
         let pod = self.window.global::<Pod>();
-        pod.set_alarm_next_day(day);
-        pod.set_alarm_next_minute(minute);
+        pod.set_clock_day(day);
+        pod.set_clock_minute(minute);
     }
 }
 
@@ -250,39 +249,36 @@ fn ui_ring_covers_the_screen_below_until_it_stops() {
 }
 
 #[test]
-fn ui_ring_time_is_the_ring_seen_idle() {
-    let ui = Ui::new(vec![episode(WAKE, DownloadState::Downloaded)], &[WAKE]);
-    ui.ring_next(1, 7 * 60 + 5);
-    assert_that!(ui.ring_time()).is_equal_to((7 * 60 + 5, 1));
-
-    // The ring and the following alarm arrive in one update.
-    ui.ring_next(2, 7 * 60 + 30);
-    ui.window.global::<Pod>().set_alarm_ring(AlarmRing::Ringing);
-
-    assert_that!(ui.ring_time()).is_equal_to((7 * 60 + 5, 1));
-}
-
-#[test]
-fn ui_ring_time_after_a_snooze_is_its_end() {
+fn ui_ring_face_is_the_wall_clock() {
     let ui = Ui::ringing(WAKE, PORTRAIT);
-    ui.pwr(); // Snoozed: the next ring is the snooze end.
-    ui.ring_next(1, 7 * 60 + 10);
-    assert_that!(ui.ring_time()).is_equal_to((7 * 60 + 10, 1));
+    ui.set_clock(20_802, 7 * 60 + 5);
 
-    ui.ring_next(2, 7 * 60 + 30);
-    ui.window.global::<Pod>().set_alarm_ring(AlarmRing::Ringing);
-
-    assert_that!(ui.ring_time()).is_equal_to((7 * 60 + 10, 1));
+    assert_that!(ui.ring_face()).is_equal_to(("7h05".to_owned(), "mardi 15 décembre".to_owned()));
 }
 
 #[test]
-fn ui_ring_time_pushed_with_the_ring_is_unknown() {
-    let ui = Ui::new(vec![episode(WAKE, DownloadState::Downloaded)], &[WAKE]);
-    let pod = ui.window.global::<Pod>();
-    pod.set_alarm_ring(AlarmRing::Ringing);
-    ui.ring_next(2, 7 * 60 + 30);
+fn ui_ring_face_follows_the_clock_while_ringing() {
+    let ui = Ui::ringing(WAKE, PORTRAIT);
+    ui.set_clock(20_802, 23 * 60 + 59);
+    ui.set_clock(20_803, 0);
 
-    assert_that!(ui.ring_time()).is_equal_to((-1, -1));
+    assert_that!(ui.ring_face())
+        .is_equal_to(("0h00".to_owned(), "mercredi 16 décembre".to_owned()));
+}
+
+#[test]
+fn ui_ring_face_without_a_clock_is_unknown() {
+    let ui = Ui::ringing(WAKE, PORTRAIT);
+    let unknown = (String::new(), String::new());
+
+    for (day, minute) in [(-1, -1), (20_802, -1), (-1, 7 * 60 + 5), (20_802, 1440)] {
+        ui.set_clock(20_802, 7 * 60 + 5);
+        ui.set_clock(day, minute);
+
+        assert_that!(ui.ring_face())
+            .named(&format!("{day} {minute}"))
+            .is_equal_to(&unknown);
+    }
 }
 
 #[test]

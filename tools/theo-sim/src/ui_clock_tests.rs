@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::{AlarmPeriodicity, AlarmWeek, AlarmWeeks, Format};
+use crate::{AlarmPeriodicity, AlarmWeek, AlarmWeeks, DayName, Format};
 
 impl Ui {
     /// The status bar's clock text for these `Pod` clock members.
@@ -154,4 +154,37 @@ fn ui_today_tile_is_on_week_a_every_week() {
     ui.set_today(MONDAY + 2, AlarmPeriodicity::EveryWeek, AlarmWeek::B);
 
     assert_that!(ui.today_tile(AlarmWeek::A)).is_equal_to(2);
+}
+
+#[test]
+fn ui_date_names_weekday_day_and_month() {
+    let ui = Ui::new(vec![], &[]);
+    let names = ui.window.global::<DayName>();
+    let cases = [
+        (0, "jeudi 1er janvier"),
+        (MONDAY, "lundi 14 décembre"),
+        (MONDAY + 1, "mardi 15 décembre"),
+        (MONDAY + 17, "jeudi 31 décembre"),
+        (MONDAY + 18, "vendredi 1er janvier"),
+        (MONDAY - 14, "lundi 30 novembre"),
+        (MONDAY - 13, "mardi 1er décembre"),
+        // Leap days: 2024 (every 4 years), 2000 (every 400), none in 2100.
+        (19_782, "jeudi 29 février"),
+        (11_017, "mercredi 1er mars"),
+        (47_540, "dimanche 28 février"),
+        (47_541, "lundi 1er mars"),
+    ];
+
+    for (day, expected) in cases {
+        assert_that!(names.invoke_date(day).as_str())
+            .named(&day.to_string())
+            .is_equal_to(expected);
+    }
+}
+
+#[test]
+fn ui_date_is_empty_without_a_day() {
+    let ui = Ui::new(vec![], &[]);
+
+    assert_that!(ui.window.global::<DayName>().invoke_date(-1).as_str()).is_equal_to("");
 }

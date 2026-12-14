@@ -127,8 +127,10 @@ fn wake_row(id: i32) -> WakeEpisode {
     WakeEpisode {
         id,
         title: SharedString::from(format!("Épisode {id}")),
+        show_title: SharedString::from(format!("Émission {SHOW}")),
         played: false,
-        downloaded: false,
+        download: DownloadState::Queued,
+        download_percent: 0,
         next: false,
     }
 }

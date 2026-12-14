@@ -3,12 +3,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use slint::{Model, ModelRc, VecModel};
+use slint::{Model, ModelRc, SharedString, VecModel};
 use theo_alarm::Ring;
 use theo_alarm::{AlarmTime, LocalTime, Periodicity, Week, WeekId, Weekday};
 use theo_sim::backend as fake;
 
-use crate::bind::sync;
+use crate::bind::{download_state, sync};
 use crate::{AlarmDay, AlarmPeriodicity, AlarmRing, AlarmWeek, Pod, WakeEpisode};
 
 /// An alarm request raised by the UI through a `Pod` callback.
@@ -113,19 +113,27 @@ pub fn day_rows(week: &Week) -> Vec<AlarmDay> {
         .collect()
 }
 
-/// Builds the Wake playlist rows, marking the one the next ring plays.
+/// Builds the Wake playlist rows with their show and download, marking the
+/// one the next ring plays.
 #[must_use]
 pub fn wake_rows(backend: &fake::Backend) -> Vec<WakeEpisode> {
     let next = backend.wake_next();
+    let shows = backend.shows();
     backend
         .wake_playlist()
         .into_iter()
-        .map(|e| WakeEpisode {
-            id: i32::try_from(e.id).unwrap_or(i32::MAX),
-            title: e.title.as_str().into(),
-            played: e.played,
-            downloaded: e.download == fake::Download::Downloaded,
-            next: next == Some(e.id),
+        .map(|e| {
+            let (download, download_percent) = download_state(&e.download);
+            let show = shows.iter().find(|s| s.id == e.show_id);
+            WakeEpisode {
+                id: i32::try_from(e.id).unwrap_or(i32::MAX),
+                title: e.title.as_str().into(),
+                show_title: show.map_or_else(SharedString::new, |s| s.title.as_str().into()),
+                played: e.played,
+                download,
+                download_percent,
+                next: next == Some(e.id),
+            }
         })
         .collect()
 }

@@ -297,7 +297,7 @@ fn ui_ring_place_is_the_episode_rank_in_the_playlist() {
 
     assert_that!(indexes).is_equal_to(vec![0, 9, 10, 25, 49, -1]);
     assert_that!(lookup.invoke_wake_place(2).to_string())
-        .is_equal_to("n°2 de la playlist".to_owned());
+        .is_equal_to("Émission 1 · n°2 de la playlist".to_owned());
     assert_that!(lookup.invoke_wake_place(51).to_string()).is_empty();
     assert_that!(lookup.invoke_in_wake(50)).is_true();
     assert_that!(lookup.invoke_in_wake(51)).is_false();
@@ -341,4 +341,24 @@ fn ui_ring_tone_card_fits_the_landscape_column() {
     assert_that!(reason.size().height).is_equal_to(2.0 * 27.0);
     assert_that!(reason.absolute_position().y + reason.size().height)
         .is_less_than_or_equal_to(LANDSCAPE.height as f32);
+}
+
+#[test]
+fn ui_ring_place_without_a_show_is_the_rank_alone() {
+    let ui = Ui::new(vec![], &[1, 2]);
+    ui.wake.set_row_data(
+        1,
+        WakeEpisode {
+            show_title: SharedString::new(),
+            ..wake_row(2)
+        },
+    );
+
+    assert_that!(
+        ui.window
+            .global::<Lookup>()
+            .invoke_wake_place(2)
+            .to_string()
+    )
+    .is_equal_to("n°2 de la playlist".to_owned());
 }

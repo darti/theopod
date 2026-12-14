@@ -322,3 +322,6 @@ fn ui_wake_overview_of_an_empty_playlist_warns_of_the_tone() {
     assert_that!(ui.window.global::<Lookup>().invoke_wake_tone()).is_true();
     assert_that!(ui.playlist_subtitle(false).as_str()).is_equal_to("Vide : son intégré");
 }
+
+#[path = "ui_wake_rows_tests.rs"]
+mod rows;

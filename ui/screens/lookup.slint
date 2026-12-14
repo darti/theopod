@@ -22,12 +22,17 @@ export global Lookup {
         return a >= 0 ? a : b >= 0 ? b : c >= 0 ? c : d >= 0 ? d : e;
     }
 
-    // The ringing episode's line under its title: its place in the Wake
-    // playlist ("n°2 de la playlist"), empty outside it. The contract gives
-    // no show title for it. MVP: t-345
+    // The ringing episode's line under its title: its show and place in the
+    // Wake playlist ("Les Odyssées · n°2 de la playlist", the place alone
+    // without a show title), empty outside it.
     public pure function wake-place(id: int) -> string {
         let i = self.wake-index(id);
-        return i < 0 ? "" : "n°" + (i + 1) + " de la playlist";
+        if (i < 0) {
+            return "";
+        }
+        let place = "n°" + (i + 1) + " de la playlist";
+        let show = Pod.wake-playlist[i].show-title;
+        return show != "" ? show + " · " + place : place;
     }
 
     // Index of the first unplayed, downloaded episode, -1 when none: the

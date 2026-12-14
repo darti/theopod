@@ -64,7 +64,9 @@
 //   the first unplayed downloaded episode after the one the last ring
 //   played, wrapping; `WakeEpisode.next` marks it. All played: the first
 //   downloaded one, still continuing after the last ring's; nothing
-//   downloaded or empty: the tone (then no row is `next`).
+//   downloaded or empty: the tone (then no row is `next`). A row carries
+//   its show's title (empty when unknown; a title, not `Episode`'s
+//   `show-id`, ADR-0048) and its download with `Episode`'s ranges (t-345).
 // - Callbacks ignore invalid days, minutes and ids. `wake-add` ignores an id
 //   already listed or a full playlist; `wake-move(id, index)` clamps the
 //   index to the playlist; `alarm-set-periodicity(p, current)` makes today's
@@ -99,8 +101,10 @@ export struct AlarmDay { enabled: bool, minute: int }
 export struct WakeEpisode {
     id: int,
     title: string,
+    show-title: string,
     played: bool,
-    downloaded: bool,
+    download: DownloadState,
+    download-percent: int,
     next: bool,
 }
 

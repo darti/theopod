@@ -11,31 +11,46 @@
 import { Theme } from "../theme.slint";
 import { TextBody, TextLabel, TextMeta, TextSmall } from "../text.slint";
 import { Icons } from "../icons.slint";
-import { Pod, WakeEpisode } from "../pod.slint";
+import { Pod, WakeEpisode, DownloadState, NetworkState } from "../pod.slint";
 import { Icon, Button, ButtonKind, RoundButton } from "../components.slint";
-import { Header } from "common.slint";
+import { Header, Format } from "common.slint";
 
-// The state under a title: the next ring's episode (corail, the alarm icon
-// for the mockup's ▶, which the embedded fonts lack), played, downloaded or
-// not yet. The contract gives no show title nor download
-// progress for a Wake episode. MVP: t-345
+// The line under a title (mockup 10): the state, then the show in galet
+// ("prochain · Les Odyssées"). The next ring's episode is corail with the
+// alarm icon (for the mockup's ▶, which the embedded fonts lack); played
+// has a check, a download to come the download icon, a failed one corail
+// without an icon. The state keeps its width: a long show elides first.
 component WakeState inherits HorizontalLayout {
     in property <WakeEpisode> ep;
 
+    // Shown as "Échec": `Format.wake-meta` puts next and played first.
+    property <bool> failed: !root.ep.next && !root.ep.played
+        && root.ep.download == DownloadState.failed;
+    property <bool> pending: root.ep.download == DownloadState.queued
+        || root.ep.download == DownloadState.downloading;
+
     spacing: Theme.s1;
-    if root.ep.next || root.ep.played || !root.ep.downloaded: VerticalLayout {
+    if root.ep.next || root.ep.played || root.pending: VerticalLayout {
         alignment: center;
         Icon {
             source: root.ep.next ? Icons.alarm : root.ep.played ? Icons.check : Icons.download;
             color: root.ep.next ? Theme.corail : Theme.galet;
         }
     }
-    TextMeta {
-        text: root.ep.next ? "prochain" : root.ep.played ? "Écouté"
-            : root.ep.downloaded ? "Prêt" : "Pas téléchargé";
-        color: root.ep.next ? Theme.corail : Theme.galet;
+    state := TextMeta {
+        horizontal-stretch: 0;
+        min-width: self.preferred-width;
+        text: Format.wake-meta(root.ep, Pod.network == NetworkState.offline);
+        color: root.ep.next || root.failed ? Theme.corail : Theme.galet;
         vertical-alignment: center;
     }
+    if root.ep.show-title != "": show := TextMeta {
+        horizontal-stretch: 1;
+        text: "· " + root.ep.show-title;
+        color: Theme.galet;
+        vertical-alignment: center;
+    }
+    if root.ep.show-title == "": Rectangle { horizontal-stretch: 1; }
 }
 
 // An entry: its number, title and state; while editing ↑ ↓, the title on two

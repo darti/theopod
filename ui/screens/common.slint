@@ -5,7 +5,7 @@ import { Theme } from "../theme.slint";
 import { TextHeadline, TextTitle } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Icon, PressArea } from "../components.slint";
-import { Pod, PlaybackState, Episode, DownloadState } from "../pod.slint";
+import { Pod, PlaybackState, Episode, DownloadState, WakeEpisode } from "../pod.slint";
 
 export global Format {
     // "12:34" (minutes may pass 59: "75:00").
@@ -31,6 +31,19 @@ export global Format {
             : ep.position-s > 0 && ep.duration-s > 0
                 ? Format.length(ep) + " · reste " + Format.minutes(ep.duration-s - ep.position-s)
             : Format.length(ep);
+    }
+    // A Playlist Réveil row's state (t-345, mockup 10): "prochain",
+    // "Écouté", "Échec", "40 %", "En attente" or "Prêt"; offline, a
+    // download waits for the network, as on an episode row.
+    public pure function wake-meta(ep: WakeEpisode, offline: bool) -> string {
+        return ep.next ? "prochain"
+            : ep.played ? "Écouté"
+            : ep.download == DownloadState.failed ? "Échec"
+            : offline && ep.download == DownloadState.queued ? "Attend le réseau"
+            : offline && ep.download == DownloadState.downloading ? "Attend le réseau · " + ep.download-percent + " %"
+            : ep.download == DownloadState.queued ? "En attente"
+            : ep.download == DownloadState.downloading ? ep.download-percent + " %"
+            : "Prêt";
     }
     // "30 min", or "" without a duration.
     pure function length(ep: Episode) -> string {

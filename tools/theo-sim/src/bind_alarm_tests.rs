@@ -3,6 +3,7 @@ use theo_alarm::{LocalTime, Weekday};
 use theo_sim::alarm::START;
 
 use super::*;
+use crate::DownloadState;
 
 fn backend() -> fake::Backend {
     fake::Backend::new(fake::Scenario::Normal)
@@ -34,7 +35,27 @@ fn wake_rows_mark_next_and_download() {
     assert_that!(ids).is_equal_to(vec![102, 201, 401, 103]);
     assert_that!(rows[0].next).is_true();
     assert_that!(rows.iter().filter(|r| r.next).count()).is_equal_to(1);
-    assert_that!(rows[3].downloaded).is_false();
+    assert_that!(rows[3].download).is_equal_to(DownloadState::Downloading);
+}
+
+#[test]
+fn wake_rows_carry_the_show_and_download_progress() {
+    let rows = wake_rows(&backend());
+    let shows: Vec<String> = rows.iter().map(|r| r.show_title.to_string()).collect();
+    assert_that!(shows).is_equal_to(
+        [
+            "Le Rendez-vous Tech",
+            "Histoires de Science",
+            "Le Journal du Soir",
+            "Le Rendez-vous Tech",
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
+    assert_that!((rows[0].download, rows[0].download_percent))
+        .is_equal_to((DownloadState::Downloaded, 100));
+    assert_that!((rows[3].download, rows[3].download_percent))
+        .is_equal_to((DownloadState::Downloading, 10));
 }
 
 #[test]

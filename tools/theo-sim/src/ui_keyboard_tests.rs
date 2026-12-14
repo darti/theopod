@@ -10,6 +10,7 @@ use speculoos::prelude::*;
 
 use super::find::{centre, element, tap_at};
 use super::{LANDSCAPE, PORTRAIT, install_backend};
+use crate::keys::KEYBOARD_PAGE;
 use crate::{GalleryWindow, bind_keyboard};
 
 const LETTERS: &str = "abcdefghijklmnopqrstuvwxyz";
@@ -32,7 +33,7 @@ impl Gallery {
         let window = GalleryWindow::new().expect("create the gallery");
         window.window().set_size(size);
         bind_keyboard::connect(&window);
-        window.set_page(3);
+        window.set_page(KEYBOARD_PAGE);
         window.show().expect("show the gallery");
         Self { window }
     }
@@ -224,12 +225,13 @@ fn keyboard_held_backspace_repeats() {
         position,
         button: PointerEventButton::Left,
     });
+    // 4 repeats in 1 s (one every 250 ms), none more on release.
     gallery.hold(1000);
     window.dispatch_event(WindowEvent::PointerReleased {
         position,
         button: PointerEventButton::Left,
     });
-    assert_that!(gallery.text().chars().count()).is_less_than_or_equal_to(3);
+    assert_that!(gallery.text()).is_equal_to("ab".to_string());
 }
 
 #[test]
@@ -271,6 +273,7 @@ fn keyboard_long_text_shows_its_end() {
     let shown = gallery.rect("shown", 0);
     let viewport = gallery.rect("viewport", 0);
     assert_that!(shown.2).is_less_than_or_equal_to(viewport.2 + 0.5);
+    assert_that!(shown.2).is_greater_than_or_equal_to(viewport.2 - 0.5);
     assert_that!(shown.0).is_less_than(viewport.0);
 }
 
@@ -301,7 +304,7 @@ fn keyboard_reset_on_entry_unmasks() {
     gallery.window.invoke_next_page();
     gallery.window.invoke_next_page();
     gallery.window.invoke_next_page();
-    assert_that!(gallery.window.get_page()).is_equal_to(3);
+    assert_that!(gallery.window.get_page()).is_equal_to(KEYBOARD_PAGE);
     assert_that!(gallery.count("dot")).is_equal_to(0);
 }
 
@@ -330,4 +333,34 @@ fn keyboard_boot_accepts_and_pwr_cancels() {
     assert_that!(gallery.window.get_accepted_count()).is_equal_to(1);
     gallery.window.invoke_pwr();
     assert_that!(gallery.window.get_cancelled_count()).is_equal_to(1);
+}
+
+#[test]
+fn keyboard_page_is_the_one_the_simulator_routes() {
+    let gallery = Gallery::new(PORTRAIT);
+    assert_that!(gallery.window.get_keyboard_page()).is_equal_to(KEYBOARD_PAGE);
+}
+
+#[test]
+fn keyboard_ok_key_accepts() {
+    let gallery = Gallery::new(PORTRAIT);
+    gallery.tap("ok", 0);
+    assert_that!(gallery.window.get_accepted_count()).is_equal_to(1);
+    assert_that!(gallery.window.get_cancelled_count()).is_equal_to(0);
+}
+
+/// Left on `#+=` with ⇧ locked, the page comes back on lowercase letters.
+#[test]
+fn keyboard_reset_on_entry_returns_to_lowercase_letters() {
+    let gallery = Gallery::new(PORTRAIT);
+    gallery.tap("shift", 0);
+    gallery.tap("shift", 0);
+    gallery.tap("page", 0);
+    gallery.tap("shift", 0);
+    gallery.window.invoke_next_page();
+    while gallery.window.get_page() != KEYBOARD_PAGE {
+        gallery.window.invoke_next_page();
+    }
+    gallery.letter('a');
+    assert_that!(gallery.text()).is_equal_to("a".to_string());
 }

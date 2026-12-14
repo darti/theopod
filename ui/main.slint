@@ -151,7 +151,8 @@ export component MainWindow inherits Window {
         } else if (root.screen == Screen.alarm-playlist) {
             alarm-playlist.activate();
         } else if (root.screen == Screen.settings) {
-            // Every row is disabled (t-341): nothing to activate.
+            // Its own branch, or BOOT would reach Lecture's play/pause.
+            // MVP: t-342, t-343, t-344 activate the focused row here.
         } else {
             player.activate();
         }

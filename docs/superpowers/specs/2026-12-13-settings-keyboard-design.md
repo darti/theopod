@@ -134,3 +134,10 @@ Décidés pendant le plan et l'exécution (ADR-0048) :
    56 px laissaient les 4 rangées de touches à 46 px.
 9. Slint 1.18 génère du Rust invalide pour un `for` sur `character-count` :
    le clavier passe par `max(0, …)`.
+10. `masked` s'appelle `secret` : le champ *peut* être masqué (l'œil),
+    il ne l'est pas par défaut ; l'état masqué reste interne.
+11. Le titre des écrans racine (`ui/screens/common.slint`) n'est plus
+    élidé (`min-width: preferred-width`) : la roue et la puce se serrent
+    à sa place.
+12. Le clavier expose `reset()` (minuscules, ⇧ levé, texte visible) : le
+    propriétaire l'appelle à chaque entrée dans l'écran.

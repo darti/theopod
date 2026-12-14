@@ -20,7 +20,9 @@ literals and `Charset`.
   character, or a space), `erased()`, `accepted()` and `cancelled()`. The
   screen that owns the text applies the edits and feeds the text back.
 - **Edits in `theo-text`.** A `no_std`, allocation-free crate counts in
-  `char`s: `accepts(text, key, max)` (length limit, empty key refused),
+  `char`s: `accepts(text, key, max_chars, max_bytes)` (length limit, empty key
+  refused, and the owner's UTF-8 capacity: a `heapless::String<N>` holds
+  `N` bytes, an SSID 32, an accent takes 2),
   `erase_point(text)` (byte index that drops the last `char`, so `é` erases
   whole) and `max_chars(i32)` (a Slint `int` to a count, negative as zero).
   The simulator uses it now, the firmware with t-342: one rule set.
@@ -34,7 +36,9 @@ literals and `Charset`.
   gallery's budget).
 - **Masking.** With `secret`, the text shows by default (a child typing
   alone must see the mistakes); the eye hides it until `reset()`. Hidden,
-  the field draws one dot per `char` and the text is in no `Text` element.
+  the field draws one dot per character (Slint's `character-count`, grapheme clusters: the
+  keys only type single-`char` ones; a pre-filled text in t-342 must be
+  NFC) and the text is in no `Text` element.
 - **Buttons.** BOOT is OK (`boot()`), PWR is Retour (`pwr()`).
 - **Not in the firmware yet.** `ui/main.slint` does not use the keyboard
   until t-342; the theo-sim gallery (page 4) demonstrates it (ADR-0034:
@@ -44,6 +48,9 @@ literals and `Charset`.
 
 - Every owner must route `typed` and `erased` through `theo-text`; a
   screen that appends directly loses the length limit.
+- Every owner calls `reset()` when its screen opens (lowercase letters, ⇧
+  lifted, text shown) and edits `text` within the callback: a deferred
+  edit would let a fast second key read the old text.
 - Tests cannot read accessible labels (ADR-0039): they find keys by element
   id and geometry.
 - Adding uppercase accents or another layout means another page and more

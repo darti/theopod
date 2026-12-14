@@ -30,7 +30,9 @@ size of the current orientation, the control window its zoom (`control_fit`,
 from the native scale factor). It undoes live-reload and manual resizes. `g` (or
 *Galerie*) shows or hides the gallery; closing it only hides it. Its page 4
 (« Clavier », t-341) shows the on-screen keyboard: while it is shown, BOOT
-(on release) and PWR go to it (`keys::button_target`), not to the device.
+(on release) and PWR go to it (`keys::button_target`), not to the device,
+unless the device sleeps (BOOT then wakes it). A BOOT release goes where
+its press went (`keys::BootRouter`).
 
 ## Alarm
 

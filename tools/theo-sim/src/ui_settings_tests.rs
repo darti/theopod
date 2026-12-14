@@ -30,7 +30,8 @@ fn ui_settings_gear_opens_settings_in_landscape() {
     gear_opens_settings(LANDSCAPE);
 }
 
-/// On the Library, BOOT would open the show: on Paramètres it does nothing.
+/// On the Library, BOOT would open the show (a gear that did nothing would
+/// fail here): on Paramètres it does nothing.
 fn gear_opens_settings(size: PhysicalSize) {
     let ui = settings_ui(size);
     ui.open_settings();
@@ -49,12 +50,14 @@ fn ui_settings_pwr_goes_back_to_the_library() {
     assert_that!(ui.calls()).is_equal_to(vec!["select-show 1".to_owned()]);
 }
 
+// Regression (t-341): PWR on Paramètres opened from the Library went back
+// to Episodes, the screen Lecture was last opened from.
 #[test]
 fn ui_settings_pwr_ignores_player_from() {
     let ui = settings_ui(PORTRAIT);
     ui.boot(); // Episodes.
     ui.boot(); // Expand.
-    ui.boot(); // Lire: Lecture, back to Episodes.
+    ui.boot(); // Lire: Lecture.
     ui.pwr(); // Lecture back to Episodes.
     ui.pwr(); // Collapse.
     ui.pwr(); // Library.
@@ -69,6 +72,8 @@ fn ui_settings_pwr_ignores_player_from() {
     ]);
 }
 
+// Regression (t-341): without its own branch in `activate`, BOOT on
+// Paramètres reached Lecture's play/pause.
 #[test]
 fn ui_settings_boot_does_not_touch_playback() {
     let ui = settings_ui(PORTRAIT);

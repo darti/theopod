@@ -15,7 +15,8 @@ pub fn connect(gallery: &GalleryWindow) {
         };
         let text = gallery.get_keyboard_text();
         let max = theo_text::max_chars(gallery.get_keyboard_max());
-        if theo_text::accepts(&text, &key, max) {
+        // A growable `String`: no byte capacity.
+        if theo_text::accepts(&text, &key, max, usize::MAX) {
             let mut edited = text.to_string();
             edited.push_str(&key);
             gallery.set_keyboard_text(edited.into());

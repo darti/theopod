@@ -1,12 +1,14 @@
-//! Text edits of the on-screen keyboard (t-341, ADR-0046).
+//! Text edits of the on-screen keyboard (t-341, ADR-0048).
 //!
 //! Pure and `no_std`, no allocation: the owner keeps the text (`String` or
 //! `heapless::String`) and asks these functions where to cut and whether a
-//! key fits. Lengths count `char`s, so an accent is one key and one erase.
+//! key fits. Lengths count `char`s, so an accent is one key and one erase;
+//! a byte capacity bounds the UTF-8 size too (`heapless::String<N>` holds
+//! `N` bytes, an SSID 32, and every accent takes 2).
 //!
 //! ```
 //! let mut text = String::from("caf");
-//! if theo_text::accepts(&text, "é", theo_text::max_chars(4)) {
+//! if theo_text::accepts(&text, "é", theo_text::max_chars(4), usize::MAX) {
 //!     text.push_str("é");
 //! }
 //! text.truncate(theo_text::erase_point(&text));
@@ -17,11 +19,14 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
-/// Whether typing `key` after `text` keeps it within `max_chars` `char`s.
+/// Whether `text` + `key` stays within `max_chars` chars and `max_bytes`.
 ///
-/// An empty `key` is refused: it would type nothing.
-pub fn accepts(text: &str, key: &str, max_chars: usize) -> bool {
-    !key.is_empty() && text.chars().count() + key.chars().count() <= max_chars
+/// An empty `key` is refused: it would type nothing. `max_bytes` is the
+/// owner's UTF-8 capacity (`usize::MAX` for a growable `String`).
+pub fn accepts(text: &str, key: &str, max_chars: usize, max_bytes: usize) -> bool {
+    !key.is_empty()
+        && text.chars().count().saturating_add(key.chars().count()) <= max_chars
+        && text.len().saturating_add(key.len()) <= max_bytes
 }
 
 /// The byte index to truncate `text` at to erase its last `char`.

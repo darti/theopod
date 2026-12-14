@@ -1,5 +1,5 @@
 //! The on-screen keyboard (t-341) on the gallery's Clavier page, edited
-//! through `bind_keyboard` like the firmware will (ADR-0048).
+//! through `bind_keyboard` like the firmware will (ADR-0049).
 
 use std::time::Duration;
 

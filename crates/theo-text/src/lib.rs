@@ -1,4 +1,4 @@
-//! Text edits of the on-screen keyboard (t-341, ADR-0048).
+//! Text edits of the on-screen keyboard (t-341, ADR-0049).
 //!
 //! Pure and `no_std`, no allocation: the owner keeps the text (`String` or
 //! `heapless::String`) and asks these functions where to cut and whether a

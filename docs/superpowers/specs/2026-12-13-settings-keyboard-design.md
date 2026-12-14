@@ -111,7 +111,7 @@ Paramètres en simulation seulement, pour l'essayer en live reload.
 
 ## Écarts retenus
 
-Décidés pendant le plan et l'exécution (ADR-0048) :
+Décidés pendant le plan et l'exécution (ADR-0049) :
 
 1. `text` est `in`, pas `in-out` ; le clavier émet `typed(string)` et
    `erased()`, et `accepted()` n'a pas d'argument : le propriétaire a déjà

@@ -1,5 +1,5 @@
 //! Edits the gallery keyboard's text (t-341) with `theo_text`, as the
-//! firmware will edit its fields (ADR-0048): the keyboard reports keys, the
+//! firmware will edit its fields (ADR-0049): the keyboard reports keys, the
 //! owner keeps the text and its maximum length.
 
 use slint::ComponentHandle;

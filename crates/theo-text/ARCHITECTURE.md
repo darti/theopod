@@ -1,7 +1,7 @@
 # theo-text architecture
 
 `no_std` crate, no allocation, no dependency: the text edits behind the
-on-screen keyboard (t-341, ADR-0048). The keyboard (`ui/components/keyboard.slint`)
+on-screen keyboard (t-341, ADR-0049). The keyboard (`ui/components/keyboard.slint`)
 only reports keys (`typed`, `erased`); its owner keeps the text and edits it
 with these functions, because Slint has no substring.
 

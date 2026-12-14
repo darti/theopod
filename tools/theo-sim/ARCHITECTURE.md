@@ -13,7 +13,7 @@ design-system gallery (ADR-0037).
 - The binary is the Slint glue: `main.rs` (windows, timers, winit events),
   `bind.rs`/`bind_alarm.rs` (backend onto the `Pod` global),
   `bind_keyboard.rs` (the gallery keyboard's text, edited with `theo-text`
-  like the firmware will, ADR-0048), `keys.rs` (keys to actions), `zoom.rs`
+  like the firmware will, ADR-0049), `keys.rs` (keys to actions), `zoom.rs`
   (window sizes, pure and tested).
 
 ## Data flow

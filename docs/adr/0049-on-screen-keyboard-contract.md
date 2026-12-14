@@ -1,4 +1,4 @@
-# ADR-0048: On-screen keyboard contract
+# ADR-0049: On-screen keyboard contract
 
 - Status: Accepted
 - Date: 2026-12-14

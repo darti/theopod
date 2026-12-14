@@ -220,7 +220,7 @@ export component GalleryWindow inherits Window {
     property <bool> wide: root.width > root.height;
 
     // Page 4, the keyboard (t-341): its text is edited in Rust by
-    // `bind_keyboard` (ADR-0048); OK and Retour only count.
+    // `bind_keyboard` (ADR-0049); OK and Retour only count.
     in-out property <string> keyboard-text;
     in property <int> keyboard-max: 32;
     in-out property <int> accepted-count: 0;

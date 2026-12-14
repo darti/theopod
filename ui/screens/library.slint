@@ -1,5 +1,6 @@
-// Bibliothèque (t-243), the root screen: one 80 px row per show, the next
-// alarm chip, and the mini-player while something plays.
+// Bibliothèque (t-243), the root screen: one 80 px row per show, the
+// Paramètres gear (t-341), the next alarm chip, and the mini-player while
+// something plays.
 //
 // Focus: a show row (default the first visible one; scrolling moves it to
 // the first fully visible row) or the mini-player button (-1).
@@ -159,6 +160,7 @@ export component Library inherits Rectangle {
     callback open-player();
     callback toggle-playback();
     callback open-alarm();
+    callback open-settings();
 
     property <bool> playing: Pod.playback != PlaybackState.stopped;
     property <bool> empty: !Pod.storage-ready || Pod.shows.length == 0;
@@ -184,11 +186,33 @@ export component Library inherits Rectangle {
             title: "Bibliothèque";
             root-screen: true;
             has-back: false;
+            // Paramètres: touch only, like the chip (BOOT stays on the shows).
+            VerticalLayout {
+                alignment: center;
+                settings-button := Rectangle {
+                    width: Theme.touch-min;
+                    height: Theme.touch-min;
+                    border-radius: self.height / 2;
+                    background: settings-touch.inside ? Theme.galet : Theme.abysse;
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        source: Icons.settings;
+                        color: settings-touch.inside ? Theme.nuit : Theme.ecume;
+                    }
+                    settings-touch := PressArea {
+                        activated => { root.open-settings(); }
+                    }
+                }
+            }
             // Next alarm ("off" without one, §5f states); opens Réveil.
+            // Portrait has no room for its time beside the title and the
+            // gear: icon only.
             VerticalLayout {
                 alignment: center;
                 alarm-chip := NextAlarmChip {
                     touchable: true;
+                    compact: !root.wide;
                     activated => { root.open-alarm(); }
                 }
             }

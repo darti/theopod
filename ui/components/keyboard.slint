@@ -1,0 +1,288 @@
+// On-screen keyboard (t-341, ADR-0049): an alphabetical grid of big keys
+// under a one-line field, for a child typing a Wi-Fi password or a show
+// name. 6 columns in portrait, 8 in landscape.
+//
+// The keyboard does not own the text (Slint has no substring): it reports
+// each key with `typed` and `erased`, and the owner edits its text with
+// `theo_text` (maximum length included) and feeds it back through `text`.
+//
+// Pages: lowercase letters, uppercase letters (⇧), `123` (digits and
+// punctuation), `#+=` (the other ASCII symbols and the accented letters).
+// ⇧ types one capital; a second tap locks it (lagon outline), a third lifts it. A page
+// change lifts an unlocked ⇧.
+//
+// Keys act on release and turn écume while the finger is down (PressArea).
+// ⌫ repeats while held, faster after 1.5 s, like the time picker.
+//
+// MVP: t-342 is its first user; until then only the theo-sim gallery
+// draws it, so the firmware does not compile it.
+
+import { Theme } from "../theme.slint";
+import { TextTitle, TextBody, TextLabel } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Icon, PressArea } from "base.slint";
+
+// One key: a label or an icon, inverted while pressed.
+component KeyCap inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    // Small label (the page keys) instead of the 26 px character.
+    in property <bool> small: false;
+    in property <color> fill: Theme.abysse;
+    in property <color> ink: Theme.ecume;
+    in property <color> outline: transparent;
+    in property <bool> accelerate: false;
+    callback activated();
+
+    property <bool> down: touch.inside;
+    property <color> fg: root.down ? Theme.nuit : root.ink;
+
+    border-radius: Theme.radius-banner;
+    background: root.down ? Theme.ecume : root.fill;
+    border-width: root.outline != transparent ? Theme.focus-ring : 0px;
+    border-color: root.outline;
+
+    if !root.has-icon && !root.small: TextTitle {
+        text: root.label;
+        color: root.fg;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if !root.has-icon && root.small: TextLabel {
+        text: root.label;
+        color: root.fg;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.has-icon: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        color: root.fg;
+    }
+
+    touch := PressArea {
+        accelerate: root.accelerate;
+        activated => { root.activated(); }
+    }
+}
+
+export component Keyboard inherits Rectangle {
+    // 8 columns instead of 6 (landscape).
+    in property <bool> wide;
+    in property <string> text;
+    in property <string> placeholder;
+    // A password: the eye hides it behind dots (shown by default, so a
+    // child typing alone sees the mistakes).
+    in property <bool> secret;
+    // One character, or " ".
+    callback typed(string);
+    callback erased();
+    callback accepted();
+    callback cancelled();
+
+    // BOOT is Entrée.
+    public function boot() {
+        root.accepted();
+    }
+
+    // PWR is Retour.
+    public function pwr() {
+        root.cancelled();
+    }
+
+    // Back to lowercase letters, ⇧ lifted, the text shown.
+    public function reset() {
+        root.sheet = 0;
+        root.caps = 0;
+        root.hidden = false;
+    }
+
+    // 0 letters, 1 `123`, 2 `#+=`.
+    property <int> sheet: 0;
+    // 0 lifted, 1 one capital, 2 locked.
+    property <int> caps: 0;
+    property <bool> hidden: false;
+    property <bool> masked: root.secret && root.hidden;
+    property <bool> upper: root.sheet == 0 && root.caps > 0;
+    // The text's length in characters. Wrapped in `max`: a `for` over a
+    // bare `character-count` (even through a property, which the compiler
+    // inlines) makes Slint 1.18 generate Rust that does not compile.
+    property <int> length: max(0, root.text.character-count);
+
+    property <[string]> letters: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];
+    // With the letters, every printable ASCII character has a key (a WPA
+    // password may use any): 26 per page at most, 5 rows in portrait.
+    property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", ",", "-", "_", "@", "!", "?", "'", "#", "&", "*", "+", "/", ":", ";", "="];
+    property <[string]> symbols: ["$", "%", "(", ")", "~", "^", "\\", "|", "[", "]", "{", "}", "<", ">", "\"", "`", "é", "è", "ê", "à", "ç", "ù", "ô", "î"];
+    property <[string]> keys: root.sheet == 0 ? root.letters : root.sheet == 1 ? root.digits : root.symbols;
+
+    // The grid: the character keys, then ⇧ (or the other symbol page), the
+    // page key, the space bar and OK; the space bar takes the cells left
+    // over on the last row. The key height fits the tallest page of the
+    // orientation, so it does not jump between pages.
+    property <int> cols: root.wide ? 8 : 6;
+    property <int> max-rows: root.wide ? 4 : 5;
+    property <int> cells: root.keys.length + 4;
+    property <int> rows: Math.ceil(root.cells / root.cols);
+    property <int> space-span: 1 + root.rows * root.cols - root.cells;
+    // 48 px in landscape: 56 px would leave the 4 key rows under 48 px.
+    property <length> field-height: root.wide ? Theme.touch-min : 56px;
+    property <length> grid-top: root.field-height + Theme.s2;
+    property <length> key-w: (root.width - 2 * Theme.list-margin - (root.cols - 1) * Theme.s1) / root.cols;
+    property <length> key-h: min(64px, (root.height - root.grid-top - (root.max-rows - 1) * Theme.s1) / root.max-rows);
+
+    function cell-x(i: int) -> length {
+        Theme.list-margin + Math.mod(i, root.cols) * (root.key-w + Theme.s1)
+    }
+    function cell-y(i: int) -> length {
+        root.grid-top + Math.floor(i / root.cols) * (root.key-h + Theme.s1)
+    }
+    function go(sheet: int) {
+        root.sheet = sheet;
+        if (root.caps == 1) {
+            root.caps = 0;
+        }
+    }
+    function press(key: string) {
+        root.typed(key);
+        if (root.caps == 1) {
+            root.caps = 0;
+        }
+    }
+
+    // The field: the end of the text stays visible (the text slides left
+    // past the edge), then the eye and ⌫.
+    field := Rectangle {
+        x: Theme.list-margin;
+        y: 0px;
+        width: root.width - 2 * Theme.list-margin;
+        height: root.field-height;
+        border-radius: Theme.radius-banner;
+        background: Theme.abysse;
+
+        property <length> buttons: (root.secret ? 2 : 1) * Theme.touch-min;
+
+        viewport := Rectangle {
+            x: Theme.s4;
+            width: parent.width - Theme.s4 - parent.buttons - Theme.s1;
+            clip: true;
+            shown := TextBody {
+                x: min(0px, parent.width - self.width);
+                width: self.preferred-width;
+                height: parent.height;
+                overflow: clip;
+                vertical-alignment: center;
+                // Masked, the text is in no `Text`: only the dots below.
+                text: root.masked ? "" : root.text;
+            }
+            if root.masked: Rectangle {
+                property <length> pitch: 10px + Theme.s1;
+                x: min(0px, parent.width - root.length * self.pitch);
+                width: root.length * self.pitch;
+                for i in root.length: dot := Rectangle {
+                    x: i * parent.pitch;
+                    y: (parent.height - self.height) / 2;
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    background: Theme.ecume;
+                }
+            }
+            if root.text.is-empty: placeholder := TextBody {
+                x: 0px;
+                height: parent.height;
+                text: root.placeholder;
+                color: Theme.galet;
+                vertical-alignment: center;
+            }
+        }
+        if root.secret: eye := KeyCap {
+            x: parent.width - 2 * Theme.touch-min;
+            y: (parent.height - self.height) / 2;
+            width: Theme.touch-min;
+            height: Theme.touch-min;
+            fill: transparent;
+            has-icon: true;
+            icon: root.hidden ? Icons.eye : Icons.eye-off;
+            activated => { root.hidden = !root.hidden; }
+        }
+        backspace := KeyCap {
+            x: parent.width - Theme.touch-min;
+            y: (parent.height - self.height) / 2;
+            width: Theme.touch-min;
+            height: Theme.touch-min;
+            fill: transparent;
+            has-icon: true;
+            icon: Icons.backspace;
+            accelerate: true;
+            activated => { root.erased(); }
+        }
+    }
+
+    for k[i] in root.keys: key := KeyCap {
+        x: root.cell-x(i);
+        y: root.cell-y(i);
+        width: root.key-w;
+        height: root.key-h;
+        label: root.upper ? k.to-uppercase() : k;
+        activated => { root.press(self.label); }
+    }
+
+    // ⇧ on the letters; on the other pages, the other symbol page.
+    shift := KeyCap {
+        x: root.cell-x(root.keys.length);
+        y: root.cell-y(root.keys.length);
+        width: root.key-w;
+        height: root.key-h;
+        has-icon: root.sheet == 0;
+        icon: Icons.arrow-up;
+        small: true;
+        label: root.sheet == 1 ? "#+=" : "123";
+        ink: root.sheet == 0 && root.caps > 0 ? Theme.lagon : Theme.ecume;
+        outline: root.sheet == 0 && root.caps == 2 ? Theme.lagon : transparent;
+        activated => {
+            if (root.sheet == 0) {
+                root.caps = Math.mod(root.caps + 1, 3);
+            } else {
+                root.go(root.sheet == 1 ? 2 : 1);
+            }
+        }
+    }
+    page := KeyCap {
+        x: root.cell-x(root.keys.length + 1);
+        y: root.cell-y(root.keys.length + 1);
+        width: root.key-w;
+        height: root.key-h;
+        small: true;
+        label: root.sheet == 0 ? "123" : "abc";
+        activated => { root.go(root.sheet == 0 ? 1 : 0); }
+    }
+    space := KeyCap {
+        x: root.cell-x(root.keys.length + 2);
+        y: root.cell-y(root.keys.length + 2);
+        width: root.space-span * root.key-w + (root.space-span - 1) * Theme.s1;
+        height: root.key-h;
+        activated => { root.press(" "); }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - Theme.s4 - self.height;
+            width: min(parent.width - 2 * Theme.s3, 48px);
+            height: 3px;
+            border-radius: 1.5px;
+            background: Theme.galet;
+        }
+    }
+    ok := KeyCap {
+        x: root.cell-x(root.rows * root.cols - 1);
+        y: root.cell-y(root.rows * root.cols - 1);
+        width: root.key-w;
+        height: root.key-h;
+        small: true;
+        label: "OK";
+        fill: Theme.lagon;
+        ink: Theme.nuit;
+        activated => { root.accepted(); }
+    }
+}

@@ -5,7 +5,7 @@
 import { Theme } from "../../../ui/theme.slint";
 import { TextGrand, TextGrandSmall, TextHeadline, TextTitle, TextBody, TextSmall, TextLabel, TextMeta, TextCaption, Charset } from "../../../ui/text.slint";
 import { Icons } from "../../../ui/icons.slint";
-import { Icon, Button, ButtonKind, RoundButton, Row, Badge, Toggle, Banner, ProgressBar, DotRing, StatusBar } from "../../../ui/components.slint";
+import { Icon, Button, ButtonKind, RoundButton, Row, Badge, Toggle, Banner, ProgressBar, DotRing, StatusBar, Keyboard } from "../../../ui/components.slint";
 import { NetworkState } from "../../../ui/pod.slint";
 
 // Page 1: buttons, round buttons, badges, switches.
@@ -191,7 +191,7 @@ component Type inherits VerticalLayout {
     HorizontalLayout {
         spacing: Theme.s1;
         alignment: start;
-        for icon in [Icons.playlist, Icons.copy, Icons.headphones]: Icon {
+        for icon in [Icons.playlist, Icons.copy, Icons.headphones, Icons.settings, Icons.backspace, Icons.eye, Icons.eye-off]: Icon {
             source: icon;
         }
         Icon { source: Icons.alarm; color: Theme.corail; }
@@ -215,7 +215,35 @@ export component GalleryWindow inherits Window {
     default-font-family: "Nunito";
 
     in-out property <int> page: 0;
+    // The Clavier page, the last one; `keys::KEYBOARD_PAGE` in the simulator.
+    out property <int> keyboard-page: 3;
     property <bool> wide: root.width > root.height;
+
+    // Page 4, the keyboard (t-341): its text is edited in Rust by
+    // `bind_keyboard` (ADR-0049); OK and Retour only count.
+    in-out property <string> keyboard-text;
+    in property <int> keyboard-max: 32;
+    in-out property <int> accepted-count: 0;
+    in-out property <int> cancelled-count: 0;
+    callback keyboard-typed(string);
+    callback keyboard-erased();
+
+    // The header button: the next page, the keyboard reset on entry.
+    public function next-page() {
+        root.page = Math.mod(root.page + 1, root.keyboard-page + 1);
+        pages.content-y = 0px;
+        if (root.page == root.keyboard-page) {
+            keyboard.reset();
+        }
+    }
+
+    // BOOT and PWR, routed here by the simulator on page 4 only.
+    public function boot() {
+        keyboard.boot();
+    }
+    public function pwr() {
+        keyboard.pwr();
+    }
 
     Charset { }
 
@@ -234,7 +262,7 @@ export component GalleryWindow inherits Window {
             spacing: Theme.s2;
             height: Theme.header-height;
             TextTitle {
-                text: ["Contrôles", "Surfaces", "Typographie & icônes"][root.page];
+                text: ["Contrôles", "Surfaces", "Typographie & icônes", "Clavier"][root.page];
                 vertical-alignment: center;
             }
             VerticalLayout {
@@ -242,40 +270,57 @@ export component GalleryWindow inherits Window {
                 Button {
                     width: 104px;
                     height: 48px;
-                    text: (root.page + 1) + "/3";
+                    text: (root.page + 1) + "/" + (root.keyboard-page + 1);
                     has-icon: true;
                     icon-after: true;
                     icon: Icons.chevron-right;
-                    clicked => {
-                        root.page = Math.mod(root.page + 1, 3);
-                        pages.content-y = 0px;
-                    }
+                    clicked => { root.next-page(); }
                 }
             }
         }
-        // Pages taller than the screen scroll (drag or wheel).
-        pages := Flickable {
+        Rectangle {
             vertical-stretch: 1;
-            content-height: Theme.s2 + Theme.screen-margin + (root.page == 0 ? controls.preferred-height
-                : root.page == 1 ? surfaces.preferred-height : type.preferred-height);
-            controls := Controls {
-                x: Theme.screen-margin;
+            // Pages taller than the screen scroll (drag or wheel).
+            pages := Flickable {
+                width: parent.width;
+                height: parent.height;
+                visible: root.page != root.keyboard-page;
+                content-height: Theme.s2 + Theme.screen-margin + (root.page == 0 ? controls.preferred-height
+                    : root.page == 1 ? surfaces.preferred-height : root.page == 2 ? type.preferred-height : 0px);
+                controls := Controls {
+                    x: Theme.screen-margin;
+                    y: Theme.s2;
+                    width: parent.width - 2 * Theme.screen-margin;
+                    wide: root.wide;
+                    visible: root.page == 0;
+                }
+                surfaces := Surfaces {
+                    x: Theme.screen-margin;
+                    y: Theme.s2;
+                    width: parent.width - 2 * Theme.screen-margin;
+                    visible: root.page == 1;
+                }
+                type := Type {
+                    x: Theme.screen-margin;
+                    y: Theme.s2;
+                    width: parent.width - 2 * Theme.screen-margin;
+                    visible: root.page == 2;
+                }
+            }
+            // Page 4 fills the screen below the header: no scrolling under keys.
+            keyboard := Keyboard {
+                visible: root.page == root.keyboard-page;
                 y: Theme.s2;
-                width: parent.width - 2 * Theme.screen-margin;
+                width: parent.width;
+                height: parent.height - Theme.s2 - Theme.list-margin;
                 wide: root.wide;
-                visible: root.page == 0;
-            }
-            surfaces := Surfaces {
-                x: Theme.screen-margin;
-                y: Theme.s2;
-                width: parent.width - 2 * Theme.screen-margin;
-                visible: root.page == 1;
-            }
-            type := Type {
-                x: Theme.screen-margin;
-                y: Theme.s2;
-                width: parent.width - 2 * Theme.screen-margin;
-                visible: root.page == 2;
+                secret: true;
+                placeholder: "Nom du réseau";
+                text: root.keyboard-text;
+                typed(key) => { root.keyboard-typed(key); }
+                erased => { root.keyboard-erased(); }
+                accepted => { root.accepted-count += 1; }
+                cancelled => { root.cancelled-count += 1; }
             }
         }
     }

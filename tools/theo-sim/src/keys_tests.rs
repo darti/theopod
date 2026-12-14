@@ -118,3 +118,64 @@ fn keys_return_and_escape_match_slint_key_text() {
     assert_that!(ret.as_str()).is_equal_to(RETURN);
     assert_that!(esc.as_str()).is_equal_to(ESCAPE);
 }
+
+#[test]
+fn button_target_is_the_gallery_on_its_keyboard_page() {
+    assert_that!(button_target(true, true, KEYBOARD_PAGE)).is_equal_to(ButtonTarget::Gallery);
+}
+
+#[test]
+fn button_target_is_the_device_when_the_gallery_is_hidden() {
+    assert_that!(button_target(true, false, KEYBOARD_PAGE)).is_equal_to(ButtonTarget::Device);
+}
+
+#[test]
+fn button_target_is_the_device_on_other_gallery_pages() {
+    assert_that!(button_target(true, true, 0)).is_equal_to(ButtonTarget::Device);
+    assert_that!(button_target(true, true, 2)).is_equal_to(ButtonTarget::Device);
+}
+
+// Regression (t-341): asleep, BOOT must reach the device to wake it, even
+// with the gallery on its keyboard page.
+#[test]
+fn button_target_is_the_device_while_asleep() {
+    assert_that!(button_target(false, true, KEYBOARD_PAGE)).is_equal_to(ButtonTarget::Device);
+}
+
+// Regression (t-341): a BOOT press on the device released after the
+// gallery's keyboard page appeared must still be released on the device.
+#[test]
+fn boot_release_goes_where_the_press_went() {
+    let mut router = BootRouter::default();
+    assert_that!(router.press(ButtonTarget::Device)).is_equal_to(ButtonTarget::Device);
+    assert_that!(router.release(ButtonTarget::Gallery)).is_equal_to(ButtonTarget::Device);
+}
+
+#[test]
+fn boot_release_without_a_press_goes_to_the_current_target() {
+    let mut router = BootRouter::default();
+    assert_that!(router.release(ButtonTarget::Gallery)).is_equal_to(ButtonTarget::Gallery);
+}
+
+#[test]
+fn boot_router_forgets_the_press_after_its_release() {
+    let mut router = BootRouter::default();
+    router.press(ButtonTarget::Gallery);
+    router.release(ButtonTarget::Device);
+    assert_that!(router.release(ButtonTarget::Device)).is_equal_to(ButtonTarget::Device);
+}
+
+#[test]
+fn boot_release_of_a_gallery_press_stays_on_the_gallery() {
+    let mut router = BootRouter::default();
+    router.press(ButtonTarget::Gallery);
+    assert_that!(router.release(ButtonTarget::Device)).is_equal_to(ButtonTarget::Gallery);
+}
+
+#[test]
+fn boot_router_clear_forgets_the_press() {
+    let mut router = BootRouter::default();
+    router.press(ButtonTarget::Gallery);
+    router.clear();
+    assert_that!(router.release(ButtonTarget::Device)).is_equal_to(ButtonTarget::Device);
+}

@@ -2,6 +2,7 @@
 
 mod bind;
 mod bind_alarm;
+mod bind_keyboard;
 mod keys;
 mod zoom;
 
@@ -20,7 +21,7 @@ use theo_sim::{
 
 use bind::PodModels;
 use bind_alarm::AlarmModels;
-use keys::Action;
+use keys::{Action, ButtonTarget};
 
 slint::include_modules!();
 
@@ -55,6 +56,8 @@ struct Sim {
     clock: RefCell<Clock>,
     rotation: RefCell<Rotation>,
     boot: RefCell<Boot>,
+    /// Where the BOOT press went, for its release.
+    boot_router: RefCell<keys::BootRouter>,
     started: Instant,
     /// Error shown in the summary until the next user action.
     notice: RefCell<Option<String>>,
@@ -223,6 +226,7 @@ impl Sim {
 
     /// Focus left a window: the BOOT key-up will never arrive.
     fn boot_focus_lost(&self) {
+        self.boot_router.borrow_mut().clear();
         let action = self.boot.borrow_mut().reset();
         self.boot_action(action);
     }
@@ -251,6 +255,31 @@ impl Sim {
                 eprintln!("{message}");
                 *self.notice.borrow_mut() = Some(message);
             }
+        }
+    }
+
+    /// Whether BOOT and PWR go to the device or to the gallery's keyboard.
+    fn button_target(&self) -> ButtonTarget {
+        self.gallery
+            .upgrade()
+            .map_or(ButtonTarget::Device, |gallery| {
+                keys::button_target(
+                    self.boot.borrow().is_awake(),
+                    gallery.window().is_visible(),
+                    gallery.get_page(),
+                )
+            })
+    }
+
+    /// BOOT (on release) and PWR on the gallery's keyboard page.
+    fn gallery_button(&self, action: Action) {
+        let Some(gallery) = self.gallery.upgrade() else {
+            return;
+        };
+        match action {
+            Action::BootRelease => gallery.invoke_boot(),
+            Action::Pwr => gallery.invoke_pwr(),
+            _ => {}
         }
     }
 
@@ -323,13 +352,25 @@ impl Sim {
                 let charging = backend.charging();
                 backend.set_charging(!charging);
             }
+            // The gallery acts on the release; its press only latches.
             Action::BootPress => {
-                let boot = self.boot.borrow_mut().pressed(self.now_ms(Instant::now()));
-                self.boot_action(boot);
+                let target = self.boot_router.borrow_mut().press(self.button_target());
+                if target == ButtonTarget::Device {
+                    let boot = self.boot.borrow_mut().pressed(self.now_ms(Instant::now()));
+                    self.boot_action(boot);
+                }
             }
             Action::BootRelease => {
-                let boot = self.boot.borrow_mut().released(self.now_ms(Instant::now()));
-                self.boot_action(boot);
+                let target = self.boot_router.borrow_mut().release(self.button_target());
+                if target == ButtonTarget::Gallery {
+                    self.gallery_button(action);
+                } else {
+                    let boot = self.boot.borrow_mut().released(self.now_ms(Instant::now()));
+                    self.boot_action(boot);
+                }
+            }
+            Action::Pwr if self.button_target() == ButtonTarget::Gallery => {
+                self.gallery_button(action);
             }
             Action::Snapshot => self.snapshot(),
             Action::JumpToAlarm => {
@@ -410,6 +451,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let device = MainWindow::new()?;
     let control = ControlWindow::new()?;
     let gallery = GalleryWindow::new()?;
+    bind_keyboard::connect(&gallery);
 
     let (width, height) = Orientation::Portrait.size();
     device.window().set_size(PhysicalSize::new(width, height));
@@ -429,6 +471,7 @@ fn main() -> Result<(), slint::PlatformError> {
         clock: RefCell::new(Clock::new(started)),
         rotation: RefCell::new(Rotation::new()),
         boot: RefCell::new(Boot::new(LONG_PRESS_MS)),
+        boot_router: RefCell::new(keys::BootRouter::default()),
         started,
         notice: RefCell::new(None),
         device_focused: Cell::new(false),

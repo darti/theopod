@@ -93,6 +93,52 @@ pub fn allowed_while_asleep(action: Action) -> bool {
     )
 }
 
+/// The gallery's « Clavier » page (0-based): `GalleryWindow.keyboard-page`.
+pub const KEYBOARD_PAGE: i32 = 3;
+
+/// Who receives the BOOT and PWR buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonTarget {
+    /// The device window (the firmware UI).
+    Device,
+    /// The gallery's keyboard page (t-341): BOOT is Entrée, PWR is Retour.
+    Gallery,
+}
+
+/// The gallery takes the buttons only while it shows its keyboard page and
+/// the device is awake (asleep, BOOT wakes the device).
+pub fn button_target(awake: bool, gallery_shown: bool, gallery_page: i32) -> ButtonTarget {
+    if awake && gallery_shown && gallery_page == KEYBOARD_PAGE {
+        ButtonTarget::Gallery
+    } else {
+        ButtonTarget::Device
+    }
+}
+
+/// Sends a BOOT release where its press went, whatever shows meanwhile.
+#[derive(Debug, Default)]
+pub struct BootRouter {
+    pressed: Option<ButtonTarget>,
+}
+
+impl BootRouter {
+    /// Remembers the press's target and returns it.
+    pub fn press(&mut self, target: ButtonTarget) -> ButtonTarget {
+        self.pressed = Some(target);
+        target
+    }
+
+    /// The press's target, or `current` without a press.
+    pub fn release(&mut self, current: ButtonTarget) -> ButtonTarget {
+        self.pressed.take().unwrap_or(current)
+    }
+
+    /// Forgets the press (the window lost focus: no release will come).
+    pub fn clear(&mut self) {
+        self.pressed = None;
+    }
+}
+
 #[cfg(test)]
 #[path = "keys_tests.rs"]
 mod keys_tests;

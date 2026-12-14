@@ -1,0 +1,82 @@
+// Paramètres (t-341), opened from the Library's gear: Wi-Fi, adding a show
+// and erasing the episodes. The rows are not active yet; their actions come
+// with t-342 to t-344, which extend `ui/pod.slint`.
+//
+// Focus: none. BOOT does nothing while every row is disabled; PWR and the
+// header go back to the Library.
+
+import { Theme } from "../theme.slint";
+import { TextBody } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Icon, Row } from "../components.slint";
+import { Header } from "common.slint";
+import { Notice, Notices, NoticeKind } from "notice.slint";
+
+// One 80 px row: an icon, its label and a chevron, disabled for now.
+component SettingsRow inherits Row {
+    in property <image> icon;
+    in property <string> label;
+
+    height: Theme.show-row-height;
+
+    HorizontalLayout {
+        padding-left: Theme.s4;
+        padding-right: Theme.s3;
+        spacing: Theme.s3;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; color: root.ink; }
+        }
+        TextBody {
+            text: root.label;
+            color: root.ink;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.chevron-right; color: Theme.galet; }
+        }
+    }
+}
+
+export component Settings inherits Rectangle {
+    in property <bool> wide;
+    callback back();
+
+    VerticalLayout {
+        header := Header {
+            title: "Paramètres";
+            back => { root.back(); }
+        }
+
+        if root.visible && Notices.kind != NoticeKind.none: Notice { }
+
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: start;
+            padding-left: Theme.list-margin;
+            padding-right: Theme.list-margin;
+            padding-top: Theme.s2;
+            spacing: Theme.s2;
+            // MVP: t-342
+            wifi := SettingsRow {
+                icon: Icons.wifi;
+                label: "Wi-Fi";
+                enabled: false;
+            }
+            // MVP: t-343
+            add-show := SettingsRow {
+                icon: Icons.plus;
+                label: "Ajouter une émission";
+                enabled: false;
+            }
+            // MVP: t-344
+            erase := SettingsRow {
+                icon: Icons.close;
+                label: "Effacer les épisodes";
+                enabled: false;
+            }
+        }
+    }
+}

@@ -6133,6 +6133,7 @@ dependencies = [
  "speculoos",
  "theo-alarm",
  "theo-drivers",
+ "theo-text",
 ]
 
 [[package]]
@@ -6153,6 +6154,13 @@ dependencies = [
  "futures",
  "littlefs-rust",
  "redb",
+]
+
+[[package]]
+name = "theo-text"
+version = "0.1.0"
+dependencies = [
+ "speculoos",
 ]
 
 [[package]]

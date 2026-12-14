@@ -17,7 +17,7 @@ import { Pod, AlarmRing } from "pod.slint";
 import { Theme } from "theme.slint";
 import { Charset } from "text.slint";
 import { StatusBar } from "components.slint";
-import { Transport } from "screens/common.slint";
+import { Transport, Format } from "screens/common.slint";
 import { Lookup } from "screens/lookup.slint";
 import { Library } from "screens/library.slint";
 import { Episodes } from "screens/episodes.slint";
@@ -239,9 +239,8 @@ export component MainWindow inherits Window {
     VerticalLayout {
         StatusBar {
             network: Pod.network;
-            // The time itself is not in the contract yet: empty once set,
-            // "--h--" in corail until then (t-338). MVP: t-261
-            clock: Pod.clock-synced ? "" : "--h--";
+            // "--h--" in corail until synced (t-338, t-351).
+            clock: Format.status-clock(Pod.clock-synced, Pod.clock-minute);
             clock-known: Pod.clock-synced;
             battery-percent: Pod.battery-percent;
             charging: Pod.charging;

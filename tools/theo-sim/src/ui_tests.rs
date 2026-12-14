@@ -40,6 +40,9 @@ mod settings;
 #[path = "ui_keyboard_tests.rs"]
 mod keyboard;
 
+#[path = "ui_clock_tests.rs"]
+mod clock;
+
 const SHOW: i32 = 1;
 
 /// Portrait, the default device orientation.
@@ -158,6 +161,16 @@ fn wake_row(id: i32) -> WakeEpisode {
 }
 
 impl Ui {
+    /// Pushes the state of a simulator `backend` into the UI, as the sim does.
+    fn push_backend(&self, backend: &theo_sim::Backend) {
+        let pod = self.window.global::<Pod>();
+        let models = crate::bind::PodModels::install(&pod);
+        let alarm = crate::bind_alarm::AlarmModels::install(&pod);
+        crate::bind::push(backend, &models, &pod);
+        crate::bind_alarm::push(backend, &alarm, &pod);
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::ZERO);
+    }
+
     /// Shows the Library of one show holding `episodes`, `wake` in the Wake
     /// playlist. The callbacks update the models like the backend does and
     /// are recorded.

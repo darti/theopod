@@ -204,16 +204,6 @@ fn ui_edge_low_battery_risk_cleared_by_the_backend_leaves_the_banner() {
     assert_that!(ui.window.global::<Notices>().get_kind()).is_equal_to(NoticeKind::None);
 }
 
-/// Pushes the state of a simulator `backend` into the UI, as the sim does.
-fn push_backend(ui: &Ui, backend: &theo_sim::Backend) {
-    let pod = ui.window.global::<Pod>();
-    let models = crate::bind::PodModels::install(&pod);
-    let alarm = crate::bind_alarm::AlarmModels::install(&pod);
-    crate::bind::push(backend, &models, &pod);
-    crate::bind_alarm::push(backend, &alarm, &pod);
-    settle_edge();
-}
-
 // Regression (t-338): the backend's risk reaches the banner through `Pod`.
 #[test]
 fn ui_edge_backend_low_battery_risk_reaches_the_banner() {
@@ -221,7 +211,7 @@ fn ui_edge_backend_low_battery_risk_reaches_the_banner() {
     let mut backend = theo_sim::Backend::new(theo_sim::Scenario::LowBattery);
     // Monday 16:00 + 3 h: 12 h before Tuesday 7:00.
     backend.tick(Duration::from_secs(3 * 3600));
-    push_backend(&ui, &backend);
+    ui.push_backend(&backend);
 
     assert_that!(ui.window.global::<Pod>().get_alarm_low_battery_risk()).is_true();
     assert_that!(ui.window.global::<Notices>().get_kind()).is_equal_to(NoticeKind::AlarmRisk);
@@ -232,11 +222,11 @@ fn ui_edge_backend_low_battery_risk_reaches_the_banner() {
 fn ui_edge_backend_clock_sync_reaches_the_chip() {
     let ui = edge_ui(PORTRAIT, true);
     let mut backend = theo_sim::Backend::new(theo_sim::Scenario::NoWifi);
-    push_backend(&ui, &backend);
+    ui.push_backend(&backend);
     let waiting = ui.window.global::<NextAlarm>().get_waiting();
     backend.set_wifi(true);
     backend.tick(Duration::from_secs(3));
-    push_backend(&ui, &backend);
+    ui.push_backend(&backend);
 
     assert_that!(waiting).is_true();
     assert_that!(ui.window.global::<Pod>().get_clock_synced()).is_true();

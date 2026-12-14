@@ -20,12 +20,12 @@ import { DayName } from "alarm.slint";
 import { Format } from "common.slint";
 import { Lookup } from "lookup.slint";
 
-// The time a ring started, which the contract does not give: the next ring
+// The time a ring started, not read from `clock-*` yet: the next ring
 // as last seen idle (or the snooze end while snoozed). It relies on the
 // contract's order (ui/pod.slint): a ring moves `alarm-next-*` on no earlier
 // than `alarm-ring`. A ring pushed with its next alarm in one update, after
-// a boot for instance, leaves it unknown (-1). MVP: t-261 (the contract's
-// clock, or the ring's own time, replaces it)
+// a boot for instance, leaves it unknown (-1). MVP: t-353 (the clock
+// replaces it)
 export global RingTime {
     in-out property <int> minute: -1;
     in-out property <int> day: -1;
@@ -124,7 +124,7 @@ component RingFace inherits VerticalLayout {
         vertical-alignment: center;
     }
     if RingTime.minute >= 0: TextBody {
-        // The contract has no date. MVP: t-261
+        // Not dated from `clock-day` yet. MVP: t-353
         text: RingTime.day >= 0 && RingTime.day <= 6 ? DayName.lower(RingTime.day) : "";
         color: Theme.corail;
         horizontal-alignment: root.align;

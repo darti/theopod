@@ -128,8 +128,8 @@ component WeekRow inherits Rectangle {
     }
 }
 
-// The 4 weeks from this one, named from this week: the contract has no
-// date. MVP: t-261
+// The 4 weeks from this one, named from this week, not dated from
+// `clock-day` yet. MVP: t-354
 component Preview inherits VerticalLayout {
     in property <bool> wide;
 

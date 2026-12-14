@@ -28,12 +28,18 @@
 //   for downloaded.
 //
 // Firmware binding: src/pod.rs (t-266). No firmware source yet for
-// `battery-percent` and `charging` (t-272), `clock-synced` (t-261) nor for
+// `battery-percent` and `charging` (t-272), `clock-*` (t-233) nor for
 // any `alarm-*` / `wake-*` member (t-273); the simulator drives them (t-232,
 // t-338).
 //
 // - `clock-synced`: the wall time is set (from the network, ADR-0035). The
 //   simulator sets it once online; it does not go back.
+// - `clock-day` / `clock-minute` (t-351, ADR-0050): the local wall time,
+//   days since 1970-01-01 and minute of the day (0..=1439); -1 while
+//   unknown, always while `clock-synced` is false. Both change in the same
+//   update, on the minute boundary. Synced with -1 means a backend without
+//   a clock (the firmware today): screens gate on `clock-day >= 0`, not on
+//   `clock-synced` alone.
 //
 // Alarm (t-232, ADR-0036). Times are local wall time; the rules live in
 // `crates/theo-alarm`, the UI only shows them.
@@ -47,7 +53,7 @@
 //   switch off, every day off). While snoozed it is the end of the snooze.
 //   A ring moves it to the following alarm in the same update as
 //   `alarm-ring`, or later, never before: the ring screen shows the value
-//   last seen idle as the ring's time (t-337, until t-261). While
+//   last seen idle as the ring's time (t-337, until t-353). While
 //   `clock-synced` is false both are -1 and nothing rings; the schedule
 //   stays editable (t-338).
 // - `alarm-ring`: `ringing` plays the Wake episode (`now-playing`, volume
@@ -130,8 +136,10 @@ export global Pod {
     in property <NetworkState> network;
     in property <int> battery-percent: 100;
     in property <bool> charging;
-    // MVP: t-261 (firmware leaves the default: synced).
+    // MVP: t-233 (firmware leaves the defaults: synced, time unknown).
     in property <bool> clock-synced: true;
+    in property <int> clock-day: -1;
+    in property <int> clock-minute: -1;
     callback select-show(int);
     callback select-year(int);
     callback select-month(int);

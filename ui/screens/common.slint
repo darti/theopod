@@ -57,6 +57,12 @@ export global Format {
     public pure function alarm(day: int, minute: int) -> string {
         return ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"][day] + " " + Format.time(minute);
     }
+    // The status bar's clock (t-351): "7h05", "--h--" until synced, empty
+    // when synced without a time (a backend without a clock) or out of
+    // 0..=1439.
+    public pure function status-clock(synced: bool, minute: int) -> string {
+        return !synced ? "--h--" : minute >= 0 && minute < 1440 ? Format.time(minute) : "";
+    }
     // "7h05" for a minute of the day.
     public pure function time(minute: int) -> string {
         let m = Math.mod(minute, 60);

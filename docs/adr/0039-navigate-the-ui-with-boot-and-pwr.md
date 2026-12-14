@@ -61,7 +61,7 @@ no screen-off callback.
   the bound lives in `ui/pod.slint` and both must change together (a
   test pinning it, and the per-row lookup cost: t-263).
 - Missing data stays out of the UI and is reported: the status-bar clock
-  (empty, t-261), the cover (placeholder tile), screen-off (overlay only), the
+  (empty, t-261; the contract carries it since ADR-0050), the cover (placeholder tile), screen-off (overlay only), the
   alarm chip's target (Réveil screens, a later step).
 - Navigation has headless tests in theo-sim (`ui_tests.rs`, Slint testing
   backend with the software renderer): BOOT and PWR drive `MainWindow` and

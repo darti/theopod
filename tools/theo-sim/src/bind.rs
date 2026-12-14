@@ -123,6 +123,22 @@ pub fn download_state(download: &fake::Download) -> (DownloadState, i32) {
     }
 }
 
+/// The wall clock as (day, minute of the day), or (-1, -1) until synced.
+///
+/// The day counts from 1970-01-01. One out of `i32` (beyond any real date)
+/// is unknown too, so both stay -1 together as the contract says.
+#[must_use]
+pub fn clock(backend: &fake::Backend) -> (i32, i32) {
+    let now = backend.now();
+    let Ok(day) = i32::try_from(now.day()) else {
+        return (-1, -1);
+    };
+    if !backend.clock_synced() {
+        return (-1, -1);
+    }
+    (day, i32::from(now.minute_of_day()))
+}
+
 /// One-line status shown in the control window.
 #[must_use]
 pub fn summary(backend: &fake::Backend, speed: u32) -> String {
@@ -270,6 +286,9 @@ pub fn push(backend: &fake::Backend, models: &PodModels, pod: &Pod<'_>) {
     pod.set_battery_percent(i32::from(backend.battery_percent()));
     pod.set_charging(backend.charging());
     pod.set_clock_synced(backend.clock_synced());
+    let (day, minute) = clock(backend);
+    pod.set_clock_day(day);
+    pod.set_clock_minute(minute);
 
     let shows = backend
         .shows()

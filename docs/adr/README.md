@@ -51,3 +51,4 @@
 | [0047](0047-copy-a-day-to-the-school-days-in-the-backend.md) | Copy a day to the school days in the backend | Accepted; firmware binding pending (t-273) |
 | [0048](0048-wake-rows-carry-their-show-and-download.md) | Wake rows carry their show and download | Accepted; firmware source pending (t-273) |
 | [0049](0049-on-screen-keyboard-contract.md) | On-screen keyboard contract | Accepted; firmware use pending (t-342) |
+| [0050](0050-the-contract-carries-the-wall-clock.md) | The contract carries the wall clock | Accepted; firmware source pending (t-233) |

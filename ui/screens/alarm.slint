@@ -6,8 +6,8 @@
 // Focus: a day tile, by default the next day that rings (Monday without
 // one). Tapping a tile, or BOOT, opens that day for the displayed week.
 //
-// No tile is marked as today yet (`clock-day`).
-// MVP: t-352
+// Today's tile names its day in corail, on the current week only, once
+// the wall clock is known (t-352).
 
 import { Theme } from "../theme.slint";
 import { TextTitle, TextBody, TextSmall, TextLabel, TextCaption, TextMeta } from "../text.slint";
@@ -38,6 +38,15 @@ export global AlarmWeeks {
         return week == AlarmWeek.a ? Pod.alarm-week-a : Pod.alarm-week-b;
     }
 
+    // The tile of today on the overview showing `week`: -1 without a clock
+    // (ADR-0050), or when `week` is not the current one.
+    public pure function today(week: AlarmWeek) -> int {
+        if (Pod.clock-day < 0 || (AlarmWeeks.biweekly() && week != Pod.alarm-current-week)) {
+            return -1;
+        }
+        return Format.weekday(Pod.clock-day);
+    }
+
     public pure function biweekly() -> bool {
         return Pod.alarm-periodicity == AlarmPeriodicity.every-other-week;
     }
@@ -60,9 +69,11 @@ export global AlarmWeeks {
 }
 
 // A day: "MAR" over "7h05", or "off" with a contour outline. Galet while
-// the master switch is off (the programme is kept).
+// the master switch is off (the programme is kept); the day in corail on
+// today's tile.
 component DayTile inherits Rectangle {
     in property <int> day;
+    in property <bool> today;
     in property <AlarmDay> alarm;
     in property <bool> master;
     in property <bool> focused;
@@ -80,7 +91,7 @@ component DayTile inherits Rectangle {
         alignment: center;
         TextCaption {
             text: DayName.tile(root.day);
-            color: touch.inside ? Theme.nuit : Theme.galet;
+            color: touch.inside ? Theme.nuit : root.today ? Theme.corail : Theme.galet;
             horizontal-alignment: center;
         }
         TextMeta {
@@ -278,6 +289,7 @@ export component AlarmOverview inherits Rectangle {
     // Every week rings week A's days.
     property <AlarmWeek> shown: root.biweekly ? root.week : AlarmWeek.a;
     property <[AlarmDay]> days: AlarmWeeks.days(root.shown);
+    property <int> today: AlarmWeeks.today(root.shown);
     property <bool> has-next: NextAlarm.set;
     property <bool> waiting: NextAlarm.waiting;
     property <length> tile-width: root.wide ? 56px : 78px;
@@ -406,6 +418,7 @@ export component AlarmOverview inherits Rectangle {
                         width: root.tile-width;
                         height: root.tile-height;
                         day: day;
+                        today: day == root.today;
                         alarm: alarm;
                         master: Pod.alarm-enabled;
                         focused: root.cursor == day;

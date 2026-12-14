@@ -63,6 +63,11 @@ export global Format {
     public pure function status-clock(synced: bool, minute: int) -> string {
         return !synced ? "--h--" : minute >= 0 && minute < 1440 ? Format.time(minute) : "";
     }
+    // The weekday of a day since 1970-01-01 (`Pod.clock-day`), 0 = Monday:
+    // 1970-01-01 was a Thursday.
+    public pure function weekday(day: int) -> int {
+        return Math.mod(day + 3, 7);
+    }
     // "7h05" for a minute of the day.
     public pure function time(minute: int) -> string {
         let m = Math.mod(minute, 60);

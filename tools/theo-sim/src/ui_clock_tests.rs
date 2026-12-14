@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::Format;
+use crate::{AlarmPeriodicity, AlarmWeek, AlarmWeeks, Format};
 
 impl Ui {
     /// The status bar's clock text for these `Pod` clock members.
@@ -90,4 +90,68 @@ fn ui_clock_backend_reset_drops_the_time() {
     let pod = ui.window.global::<Pod>();
 
     assert_that!((pod.get_clock_day(), pod.get_clock_minute())).is_equal_to((-1, -1));
+}
+
+/// Monday 14 December 2026, days since 1970-01-01.
+const MONDAY: i32 = 20_801;
+
+impl Ui {
+    /// The tile marked as today on the overview showing `week`, or -1.
+    fn today_tile(&self, week: AlarmWeek) -> i32 {
+        self.window.global::<AlarmWeeks>().invoke_today(week)
+    }
+
+    /// Sets the wall clock to `day` and the weeks to `periodicity`, current
+    /// week `current`.
+    fn set_today(&self, day: i32, periodicity: AlarmPeriodicity, current: AlarmWeek) {
+        let pod = self.window.global::<Pod>();
+        pod.set_clock_day(day);
+        pod.set_alarm_periodicity(periodicity);
+        pod.set_alarm_current_week(current);
+    }
+}
+
+#[test]
+fn ui_weekday_counts_from_monday() {
+    let ui = Ui::new(vec![], &[]);
+    let format = ui.window.global::<Format>();
+
+    // 1970-01-01 was a Thursday.
+    assert_that!(format.invoke_weekday(0)).is_equal_to(3);
+    assert_that!(format.invoke_weekday(MONDAY)).is_equal_to(0);
+    assert_that!(format.invoke_weekday(MONDAY + 6)).is_equal_to(6);
+    assert_that!(format.invoke_weekday(MONDAY + 7)).is_equal_to(0);
+}
+
+#[test]
+fn ui_today_tile_is_the_weekday_of_the_clock() {
+    let ui = Ui::new(vec![], &[]);
+    ui.set_today(MONDAY + 1, AlarmPeriodicity::EveryWeek, AlarmWeek::A);
+
+    assert_that!(ui.today_tile(AlarmWeek::A)).is_equal_to(1);
+}
+
+#[test]
+fn ui_today_tile_is_none_without_a_clock() {
+    let ui = Ui::new(vec![], &[]);
+    ui.set_today(-1, AlarmPeriodicity::EveryWeek, AlarmWeek::A);
+
+    assert_that!(ui.today_tile(AlarmWeek::A)).is_equal_to(-1);
+}
+
+#[test]
+fn ui_today_tile_is_only_on_the_current_week() {
+    let ui = Ui::new(vec![], &[]);
+    ui.set_today(MONDAY + 4, AlarmPeriodicity::EveryOtherWeek, AlarmWeek::B);
+
+    assert_that!(ui.today_tile(AlarmWeek::B)).is_equal_to(4);
+    assert_that!(ui.today_tile(AlarmWeek::A)).is_equal_to(-1);
+}
+
+#[test]
+fn ui_today_tile_is_on_week_a_every_week() {
+    let ui = Ui::new(vec![], &[]);
+    ui.set_today(MONDAY + 2, AlarmPeriodicity::EveryWeek, AlarmWeek::B);
+
+    assert_that!(ui.today_tile(AlarmWeek::A)).is_equal_to(2);
 }

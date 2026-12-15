@@ -20,6 +20,7 @@ use theo_podcasts::{
 use crate::{
     DownloadState, Episode, MainWindow, NetworkState, Period, PlaybackState, Pod, Show, TextEdit,
     device::{
+        battery,
         library::{self, Action, Selection, Snapshot},
         network::{self, Link},
         player::{self, Request},
@@ -367,9 +368,9 @@ fn push(pod: &Pod<'_>, state: &Rc<RefCell<State>>, models: &Models) {
         Link::Connecting => NetworkState::Connecting,
         Link::Online => NetworkState::Online,
     });
-    // MVP: #t-272 no battery source yet: report full and not charging.
-    pod.set_battery_percent(100);
-    pod.set_charging(false);
+    let battery = battery::state();
+    pod.set_battery_percent(i32::from(battery.percent));
+    pod.set_charging(battery.usb_power);
 
     let cover = library::cover_generation();
     if state.cover != Some(cover) {

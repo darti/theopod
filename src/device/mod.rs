@@ -12,7 +12,10 @@
 //! - [`Imu`], [`IMU_AXES`]: the QMI8658 accelerometer, and how its axes lie
 //!   on the panel.
 //! - [`I2cBus`], [`I2cDevice`]: the async I2C bus shared by the TCA9554
-//!   expander and the touch controller, and one device's handle on it.
+//!   expander, the touch controller, the IMU and the AXP2101 PMIC, and one
+//!   device's handle on it.
+//! - [`battery`]: the AXP2101 battery level and USB power, for the status
+//!   bar.
 //! - [`log_heap_usage`]: logs internal RAM and PSRAM heap usage.
 //! - [`Watchdog`], [`WATCHDOG_TIMEOUT_MS`]: the main watchdog the UI loop
 //!   feeds; [`log_start_cause`]: logs the reset or wake cause.
@@ -38,6 +41,7 @@ pub(crate) mod audio_bench;
 mod audio_out;
 #[cfg(feature = "audio-bench")]
 pub(crate) mod audio_tone;
+pub mod battery;
 mod es8311;
 mod esp_qspi;
 mod expander;
@@ -225,6 +229,8 @@ pub struct Board {
     pub sd_status: SdStatus,
     /// Armed main watchdog: the UI loop must feed it.
     pub watchdog: Watchdog,
+    /// Battery and USB power, for [`battery::start`] (t-272).
+    pub pmic: battery::Pmic,
     pub wifi: esp_hal::peripherals::WIFI<'static>,
     /// Internal flash: the network task keeps the known networks on it.
     pub flash: esp_hal::peripherals::FLASH<'static>,
@@ -547,6 +553,7 @@ impl Board {
             sd,
             sd_status,
             watchdog,
+            pmic: battery::Pmic::new(I2cDevice::new(i2c)),
             wifi: peripherals.WIFI,
             flash: peripherals.FLASH,
             usb: peripherals.USB_DEVICE,

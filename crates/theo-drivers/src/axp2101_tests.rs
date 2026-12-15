@@ -3,8 +3,8 @@ use speculoos::prelude::*;
 
 use crate::{
     axp2101::{
-        ADDRESS, Axp2101, ChargerState, CurrentDirection, Error, IrqLevel, KeyLevels, OffLevel,
-        OnLevel, PowerKeyPress, PowerOffCause, PowerOffConfig, PowerOnCause, PowerStatus,
+        ADDRESS, Axp2101, BatteryState, ChargerState, CurrentDirection, Error, IrqLevel, KeyLevels,
+        OffLevel, OnLevel, PowerKeyPress, PowerOffCause, PowerOffConfig, PowerOnCause, PowerStatus,
     },
     test_support::{FakeAxp2101, block_on},
 };
@@ -563,6 +563,114 @@ fn battery_percent_reads_gauge() {
     let percent = block_on(pmic.battery_percent());
 
     assert_that!(percent).is_equal_to(Ok(87));
+}
+
+/// STATUS1 with VBUS good (bit 5) and a battery present (bit 3).
+const BATTERY_ON_USB: u8 = 0x28;
+/// STATUS1 with a battery present and no VBUS.
+const BATTERY_ONLY: u8 = 0x08;
+/// STATUS1 with VBUS good and no battery.
+const USB_ONLY: u8 = 0x20;
+
+// Regression (t-272): the status bar showed a hard-coded 100 %, not
+// charging; it now shows the gauge and USB power.
+#[test]
+fn battery_state_battery_on_usb_reports_gauge_and_usb_power() {
+    let mut fake = fake();
+    fake.set(STATUS1, BATTERY_ON_USB);
+    fake.set(PERCENT, 65);
+    let mut pmic = pmic(fake);
+
+    let state = block_on(pmic.battery_state());
+
+    assert_that!(state).is_equal_to(Ok(BatteryState {
+        percent: Some(65),
+        usb_power: true,
+    }));
+}
+
+#[test]
+fn battery_state_battery_only_reports_no_usb_power() {
+    let mut fake = fake();
+    fake.set(STATUS1, BATTERY_ONLY);
+    fake.set(PERCENT, 12);
+    let mut pmic = pmic(fake);
+
+    let state = block_on(pmic.battery_state());
+
+    assert_that!(state).is_equal_to(Ok(BatteryState {
+        percent: Some(12),
+        usb_power: false,
+    }));
+}
+
+#[test]
+fn battery_state_no_battery_skips_gauge() {
+    let mut fake = fake();
+    fake.set(STATUS1, USB_ONLY);
+    fake.set(PERCENT, 41);
+    let mut pmic = pmic(fake);
+
+    let state = block_on(pmic.battery_state());
+
+    assert_that!(state).is_equal_to(Ok(BatteryState {
+        percent: None,
+        usb_power: true,
+    }));
+    assert_that!(pmic.release().reads).does_not_contain(PERCENT);
+}
+
+#[test]
+fn battery_state_gauge_passes_up_to_100_and_clamps_above() {
+    for (gauge, shown) in [(0, 0), (100, 100), (101, 100), (0xFF, 100)] {
+        let mut fake = fake();
+        fake.set(STATUS1, BATTERY_ONLY);
+        fake.set(PERCENT, gauge);
+        let mut pmic = pmic(fake);
+
+        let state = block_on(pmic.battery_state());
+
+        assert_that!(state.map(|s| s.percent)).is_equal_to(Ok(Some(shown)));
+    }
+}
+
+#[test]
+fn battery_state_no_supply_reports_neither() {
+    let mut fake = fake();
+    fake.set(STATUS1, 0x00);
+    let mut pmic = pmic(fake);
+
+    let state = block_on(pmic.battery_state());
+
+    assert_that!(state).is_equal_to(Ok(BatteryState {
+        percent: None,
+        usb_power: false,
+    }));
+}
+
+#[test]
+fn battery_state_status_failure_returns_bus_error_without_gauge() {
+    let mut fake = fake();
+    fake.set(STATUS1, BATTERY_ONLY);
+    fake.failing_register = Some(STATUS1);
+    let mut pmic = pmic(fake);
+
+    let state = block_on(pmic.battery_state());
+
+    assert_that!(state).is_equal_to(Err(Error::Bus(ErrorKind::Bus)));
+    assert_that!(pmic.release().reads).does_not_contain(PERCENT);
+}
+
+#[test]
+fn battery_state_gauge_failure_returns_bus_error() {
+    let mut fake = fake();
+    fake.set(STATUS1, BATTERY_ONLY);
+    fake.failing_register = Some(PERCENT);
+    let mut pmic = pmic(fake);
+
+    let state = block_on(pmic.battery_state());
+
+    assert_that!(state).is_equal_to(Err(Error::Bus(ErrorKind::Bus)));
 }
 
 #[test]

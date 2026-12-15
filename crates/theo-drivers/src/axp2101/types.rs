@@ -305,3 +305,12 @@ impl PowerStatus {
         }
     }
 }
+
+/// Battery level and USB power, as a status bar shows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BatteryState {
+    /// Gauge percentage, at most 100; `None` without a battery.
+    pub percent: Option<u8>,
+    /// VBUS (USB) is present and good, so the battery is not draining.
+    pub usb_power: bool,
+}

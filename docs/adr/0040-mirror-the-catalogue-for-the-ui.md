@@ -48,5 +48,5 @@ feed URL and validators only.
   board; ADR-0041 replaces that scan with a per-show index.
 - Paused state lives in the UI binding: the player only plays, resumes
   with a shift, or stops.
-- Battery, charging and alarm members keep placeholder values until their
-  sources exist (t-272, t-273).
+- Battery and charging come from the AXP2101 since t-272; the alarm
+  members keep placeholder values until their source exists (t-273).

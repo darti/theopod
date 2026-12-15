@@ -1,4 +1,5 @@
-//! The async I2C bus shared by the expander, the touch controller and the IMU.
+//! The async I2C bus shared by the expander, the touch controller, the IMU
+//! and the AXP2101 PMIC.
 //!
 //! - [`I2cBus`], [`I2cDevice`]: the bus, locked per transaction, and one
 //!   device's handle on it (ADR-0005).
@@ -26,7 +27,8 @@ const TIMEOUT: BusTimeout = BusTimeout::BusCycles(1000);
 
 /// I2C0 on GPIO15 (SDA) / GPIO14 (SCL), locked per transaction.
 ///
-/// The TCA9554 expander (0x20), the touch controller and the IMU share it.
+/// The TCA9554 expander (0x20), the touch controller, the IMU and the
+/// AXP2101 PMIC (0x34) share it.
 pub type I2cBus = Mutex<CriticalSectionRawMutex, I2c<'static, Async>>;
 
 /// One device's handle on [`I2cBus`]; implements `embedded-hal-async` I2C.

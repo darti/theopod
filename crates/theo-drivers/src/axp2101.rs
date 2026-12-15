@@ -8,7 +8,7 @@
 //! - [`PowerOffConfig`], [`PowerOnCause`], [`PowerOffCause`]: hardware
 //!   power-off and what last powered the PMIC on and off.
 //! - [`PowerStatus`], [`CurrentDirection`], [`ChargerState`]: USB, battery
-//!   and charger state.
+//!   and charger state; [`BatteryState`]: level and USB power, for display.
 //! - [`Error`]: bus failures.
 //!
 //! The PMIC debounces the key itself and latches presses in IRQ status 1
@@ -27,8 +27,8 @@ use embedded_hal_async::i2c::I2c;
 mod types;
 
 pub use types::{
-    ChargerState, CurrentDirection, IrqLevel, KeyLevels, OffLevel, OnLevel, PowerKeyPress,
-    PowerOffCause, PowerOffConfig, PowerOnCause, PowerStatus,
+    BatteryState, ChargerState, CurrentDirection, IrqLevel, KeyLevels, OffLevel, OnLevel,
+    PowerKeyPress, PowerOffCause, PowerOffConfig, PowerOnCause, PowerStatus,
 };
 
 /// 7-bit I2C address of the AXP2101.
@@ -66,6 +66,9 @@ const POWER_OFF_RESTART: u8 = 1 << 0;
 
 const ADC_VBAT_ENABLE: u8 = 1 << 0;
 const GAUGE_ENABLE: u8 = 1 << 3;
+
+/// Highest gauge percentage; the register holds a full byte.
+const MAX_PERCENT: u8 = 100;
 
 /// `vbat[13:8]` in `0x34` bits 5:0.
 const VBAT_HIGH_MASK: u8 = 0x3F;
@@ -262,6 +265,27 @@ impl<I: I2c> Axp2101<I> {
     /// Returns [`Error::Bus`] if the read fails.
     pub async fn battery_percent(&mut self) -> Result<u8, Error<I::Error>> {
         self.read(REGISTER_BATTERY_PERCENT).await
+    }
+
+    /// Reads the battery level and whether USB powers the board.
+    ///
+    /// The gauge is read only with a battery present, as it is garbage
+    /// without one (ADR-0035 board check 8), and clamped to 100.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Bus`] if a read fails.
+    pub async fn battery_state(&mut self) -> Result<BatteryState, Error<I::Error>> {
+        let status = self.status().await?;
+        let percent = if status.battery_present {
+            Some(self.battery_percent().await?.min(MAX_PERCENT))
+        } else {
+            None
+        };
+        Ok(BatteryState {
+            percent,
+            usb_power: status.vbus_good,
+        })
     }
 
     /// Enables the battery voltage ADC and the gauge, on by default, if

@@ -28,9 +28,12 @@
 //   for downloaded.
 //
 // Firmware binding: src/pod.rs (t-266). No firmware source yet for
-// `battery-percent` and `charging` (t-272), `clock-*` (t-233) nor for
-// any `alarm-*` / `wake-*` member (t-273); the simulator drives them (t-232,
-// t-338).
+// `clock-*` (t-233) nor for any `alarm-*` / `wake-*` member (t-273); the
+// simulator drives them (t-232, t-338).
+//
+// - `battery-percent` / `charging` (t-272): the AXP2101 gauge, read every
+//   5 s from boot; 100 without a battery (MVP: t-368). `charging`
+//   means USB powers the pod (charging or full), i.e. the cable is plugged.
 //
 // - `clock-synced`: the wall time is set (from the network, ADR-0035). The
 //   simulator sets it once online; it does not go back.

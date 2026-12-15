@@ -538,5 +538,39 @@ fn preview_fits(size: PhysicalSize) {
     assert_that!(bottom).is_less_than_or_equal_to(size.height as f32 - 8.0);
 }
 
+// Regression (t-355): "22h22" spilled out of the 48 px time column onto
+// the day squares, and the squares stretched over the label (90 px in
+// portrait, 13 in landscape). The testing backend's text metrics are fake,
+// so the columns are checked against widths measured with the fonts:
+// "22h22" takes 58 px (Fredoka 20), "31 juil–6 août" 107 (portrait) and
+// "S+3" 30 (landscape, Fredoka 18).
+#[test]
+fn ui_alarm_period_columns_fit_the_widest_texts_in_portrait() {
+    columns_fit_the_widest_texts(PORTRAIT, 108.0);
+}
+
+#[test]
+fn ui_alarm_period_columns_fit_the_widest_texts_in_landscape() {
+    columns_fit_the_widest_texts(LANDSCAPE, 30.0);
+}
+
+fn columns_fit_the_widest_texts(size: PhysicalSize, label: f32) {
+    let ui = alarm_ui(size, 1);
+    ui.open_period(size);
+    let widths = |id: &str| -> Vec<f32> {
+        ElementHandle::find_by_element_id(&ui.window, id)
+            .map(|e| e.size().width)
+            .collect()
+    };
+
+    assert_that!(widths("WeekRow::time")).is_equal_to(vec![58.0; 4]);
+    assert_that!(widths("WeekRow::squares")).is_equal_to(vec![108.0; 4]);
+    let labels = widths("WeekRow::label");
+    assert_that!(labels).has_length(4);
+    for width in labels {
+        assert_that!(width).is_greater_than_or_equal_to(label);
+    }
+}
+
 #[path = "ui_copy_tests.rs"]
 mod copy;

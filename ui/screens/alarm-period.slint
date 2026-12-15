@@ -17,7 +17,7 @@ import { AlarmWeeks, DayName } from "alarm.slint";
 
 // The preview's week names, dated from the wall clock (`clock-day`,
 // ADR-0050; t-354): "7–13 déc", "28 déc–3 jan"; in landscape Monday's day
-// alone, "28" (the label has 44 px there: "28 août" takes 62). Counted from
+// alone, "28" (the label has 34 px there: "28 août" takes 62). Counted from
 // this week without a clock: "Cette sem.", "+1 sem." ("S", "S+1").
 export global WeekDates {
     public pure function label(offset: int, wide: bool) -> string {
@@ -101,7 +101,8 @@ component WeekRow inherits Rectangle {
     property <[AlarmDay]> days: AlarmWeeks.days(root.week);
     property <length> chip: 28px;
     property <length> square: 12px;
-    property <length> time-width: 48px;
+    // Fredoka 20: "22h22", the widest time, takes 58 px (t-355).
+    property <length> time-width: 58px;
 
     border-radius: Theme.radius-banner;
     background: root.current ? Theme.abysse : transparent;
@@ -109,10 +110,10 @@ component WeekRow inherits Rectangle {
     HorizontalLayout {
         padding-left: Theme.s2;
         padding-right: Theme.s2;
-        spacing: root.wide ? Theme.s1 : Theme.s2;
-        // Fredoka 18: "31 juil–6 août" (107 px) fits the 112 px left in
-        // portrait.
-        TextCaption {
+        // 4 px: in portrait the label keeps 114 px, room for "31 juil–6 août"
+        // (Fredoka 18, 107 px); in landscape 34 px, room for "S+3" (30).
+        spacing: Theme.s1;
+        label := TextCaption {
             horizontal-stretch: 1;
             text: root.text;
             color: root.current ? Theme.ecume : Theme.galet;
@@ -135,8 +136,10 @@ component WeekRow inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout {
-            alignment: center;
+        // 7 squares and 6 gaps, 108 px; without stretch 0 they took the
+        // label's room (t-355).
+        squares := HorizontalLayout {
+            horizontal-stretch: 0;
             spacing: Theme.s1;
             for day in root.days: VerticalLayout {
                 alignment: center;
@@ -150,7 +153,7 @@ component WeekRow inherits Rectangle {
                 }
             }
         }
-        TextMeta {
+        time := TextMeta {
             width: root.time-width;
             text: Format.time(root.days[0].minute);
             color: root.days[0].enabled && Pod.alarm-enabled ? Theme.ecume : Theme.galet;

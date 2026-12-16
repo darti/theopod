@@ -46,20 +46,20 @@
 
 **Files:** a throwaway branch `342-spike/wifi-hw` off this branch; findings go into `docs/superpowers/plans/2026-12-15-wifi-settings.md` (this file, "Spike findings" below) on the real branch.
 
-- [ ] **Step 1:** Read `docs/agents/serial-and-flash.md`. Check the image's partition table: `just build`, then `espflash partition-table` on the generated table (or the default one espflash uses for this chip and flash size). Record the `nvs` entry (offset, size) or its absence.
-- [ ] **Step 2:** Spike code (no tests, `stack-watch`-style log only):
+- [x] **Step 1:** Read `docs/agents/serial-and-flash.md`. Check the image's partition table: `just build`, then `espflash partition-table` on the generated table (or the default one espflash uses for this chip and flash size). Record the `nvs` entry (offset, size) or its absence.
+- [x] **Step 2:** Spike code (no tests, `stack-watch`-style log only):
   - a. at boot+30 s, while a podcast plays from the SD card and a download runs, write and erase one 4 KB sector in the `nvs` range with `FlashStorage::new(..).multicore_auto_park()`; log the stall duration and any `OtherCoreRunning` / audio underrun / SD error.
   - b. connect to a WPA2 network with a wrong password (compiled into the spike only, never committed); log the `DisconnectReason` and the `ConnectionError` variant `connect_async` returns. Repeat on a WPA3/transition network if one is at hand.
   - c. connect to network A, then switch to B with `set_config` + `connect_async`; log whether `wait_config_up` returns before B's DHCP (stale lease).
-- [ ] **Step 3:** Ask the user to flash; run with `perl -e 'setpgrp(0,0); exec @ARGV' just … &` and `kill -- -PID` (CLAUDE.local.md). Capture the log.
-- [ ] **Step 4:** Write the findings below (nvs range; stall and underrun; wrong-password reasons; stale lease yes/no), delete the spike branch, commit `docs(plan): Wi-Fi hardware spike findings (t-342)`.
+- [x] **Step 3:** Ask the user to flash; run with `perl -e 'setpgrp(0,0); exec @ARGV' just … &` and `kill -- -PID` (CLAUDE.local.md). Capture the log.
+- [x] **Step 4:** Write the findings below (nvs range; stall and underrun; wrong-password reasons; stale lease yes/no), delete the spike branch, commit `docs(plan): Wi-Fi hardware spike findings (t-342)`.
 
-**Spike findings:** _(filled by Task 0; Tasks 3, 7 and 9 read them)_
+**Spike findings** (run on 2026-12-16, after the merge; t-365):
 
-- nvs partition: …
-- Flash write during playback + download: … (if any underrun or SD error: `Session` defers `Save` while busy; else the deferral stays but `busy` is always false)
-- Wrong password reasons: … (feeds `disconnect_failure` in Task 9; default if not observed: 2, 15, 202, 204, 205 → `AuthFailed`)
-- Stale lease on switch: … (Task 9 waits for the link down either way)
+- nvs partition: 0x9000, 0x6000 (24 KB), from the bootloader's partition table.
+- Flash write: erasing, writing (16 × 256 B) and reading back the last `nvs` sector took 21.9-23.0 ms in total over 4 rounds (erase 16-17 ms, write 4.5 ms with the longest page 339 µs, read 0.9-1.2 ms), with every byte read back intact and no underrun. No round ran during playback and a download, so the audio impact is **not measured**: `Session` keeps deferring a `Save` while playback runs.
+- Wrong password reasons: on WPA2, 3 attempts out of 3 failed with `ConnectionError::Failed` after 6.1-7.9 s, reason 15 (`FourWayHandshakeTimeout`), still 15 three seconds later (the driver does not retry). 15 is in the `AuthFailed` set; WPA3 not tested.
+- Stale lease on switch: not measured (no second network). Task 9 waits for the link down either way.
 
 ### Task 1: `theo-wifi` crate: credentials, known networks, scan list
 

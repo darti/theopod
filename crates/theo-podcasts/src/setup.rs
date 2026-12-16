@@ -1,5 +1,8 @@
 //! Local USB setup grammar; never used for remotely supplied input.
-use crate::{catalogue::EpisodeId, radio_france::FeedUrl};
+use crate::{
+    catalogue::{EpisodeId, SubscriptionId},
+    radio_france::FeedUrl,
+};
 use theo_wifi::{Passphrase, Ssid};
 use zeroize::Zeroize;
 // Keep local setup parsing allocation-free and explicitly bounded.
@@ -8,6 +11,9 @@ use zeroize::Zeroize;
 pub enum SetupCommand {
     Time(u32),
     Follow(heapless::String<256>),
+    /// `UNFOLLOW <show id>`: stop following, then forget its episodes
+    /// (ADR-0052).
+    Unfollow(SubscriptionId),
     Read(EpisodeId),
     /// `PLAY` (the first downloaded episode) or `PLAY <id>`.
     Play(Option<EpisodeId>),
@@ -42,6 +48,12 @@ pub fn parse(line: &str) -> Result<SetupCommand, InvalidSetup> {
             return Err(InvalidSetup);
         }
         SetupCommand::Follow(feed.try_into().map_err(|_| InvalidSetup)?)
+    } else if let Some(id) = line.strip_prefix("UNFOLLOW ") {
+        let id = id.parse().map_err(|_| InvalidSetup)?;
+        if id == 0 {
+            return Err(InvalidSetup);
+        }
+        SetupCommand::Unfollow(SubscriptionId(id))
     } else if let Some(id) = line.strip_prefix("READ ") {
         let id = id.parse().map_err(|_| InvalidSetup)?;
         if id == 0 {

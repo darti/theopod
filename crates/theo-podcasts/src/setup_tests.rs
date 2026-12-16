@@ -158,3 +158,14 @@ fn setup_invalid_wifi_line_reply_does_not_echo_passphrase() {
     assert!(!shown.contains("secret123"), "{shown}");
     assert!(!shown.contains("ssss"), "{shown}");
 }
+
+#[test]
+fn setup_parse_unfollow_takes_a_nonzero_show_id() {
+    assert!(matches!(
+        parse("UNFOLLOW 3"),
+        Ok(SetupCommand::Unfollow(crate::catalogue::SubscriptionId(3)))
+    ));
+    assert!(parse("UNFOLLOW 0").is_err());
+    assert!(parse("UNFOLLOW x").is_err());
+    assert!(parse("UNFOLLOW").is_err());
+}

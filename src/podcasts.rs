@@ -7,6 +7,7 @@ use esp_hal::{
     usb::usb_serial_jtag::UsbSerialJtag,
 };
 use theo_podcasts::{
+    catalogue::SubscriptionId,
     runtime::{Command, Reply},
     setup::{SetupCommand, SetupInput},
 };
@@ -43,6 +44,27 @@ pub async fn follow(feed: heapless::String<256>) -> Result<(), ()> {
     network::sync();
     Ok(())
 }
+/// Stops following `show`; the library task then forgets its episodes in
+/// background steps (ADR-0052).
+pub async fn unfollow(show: SubscriptionId) -> Result<(), ()> {
+    match storage::command(Command::Unfollow(show)).await {
+        Ok(Reply::Done) => {
+            log::info!("podcasts: show {} unfollowed", show.0);
+            // The bench has no library task: the next normal boot purges.
+            #[cfg(not(feature = "audio-bench"))]
+            crate::device::library::purge();
+            Ok(())
+        }
+        Ok(other) => {
+            log::warn!("podcasts: UNFOLLOW {} answered {}", show.0, other.name());
+            Err(())
+        }
+        Err(()) => {
+            log::warn!("podcasts: UNFOLLOW {} storage request failed", show.0);
+            Err(())
+        }
+    }
+}
 #[embassy_executor::task]
 async fn setup(usb: USB_DEVICE<'static>) {
     // Receive only. Serial log transmission stays with the existing logger.
@@ -61,6 +83,7 @@ async fn setup(usb: USB_DEVICE<'static>) {
                         Ok(())
                     }
                     Ok(SetupCommand::Follow(feed)) => follow(feed).await,
+                    Ok(SetupCommand::Unfollow(show)) => unfollow(show).await,
                     Ok(SetupCommand::Read(id)) => network::mark_read(id).await,
                     Ok(SetupCommand::Sync) => {
                         network::sync();

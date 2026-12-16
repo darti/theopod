@@ -80,7 +80,7 @@ where
 {
     for steps in 1..10_000 {
         let commits = cat.commits();
-        let step = block_on(purge_step(cat, media)).unwrap();
+        let step = block_on(purge_step(cat, media, None)).unwrap();
         assert!(cat.commits() - commits <= 1, "one commit per step");
         match step {
             PurgeStep::Done => return steps,
@@ -179,7 +179,7 @@ fn purge_forgets_every_episode_of_the_show_and_keeps_the_others() {
     assert_eq!(shown, 3);
     let commits = cat.commits();
     assert!(matches!(
-        block_on(purge_step(&mut cat, &mut media)),
+        block_on(purge_step(&mut cat, &mut media, None)),
         Ok(PurgeStep::Done)
     ));
     assert_eq!(cat.commits(), commits);
@@ -248,12 +248,43 @@ fn purge_waits_while_an_episode_of_the_show_is_leased() {
     cat.unfollow(a).unwrap();
     let commits = cat.commits();
     assert!(matches!(
-        block_on(purge_step(&mut cat, &mut media)),
+        block_on(purge_step(&mut cat, &mut media, None)),
         Ok(PurgeStep::Busy)
     ));
     assert_eq!(cat.commits(), commits);
     assert!(media.path(id, false).exists());
     media.lease(None);
+    purge_all(&mut cat, &mut media);
+    assert!(!media.path(id, false).exists());
+    assert_eq!(cat.subscription_rows(a), 0);
+}
+
+// Regression (t-373): a purge step must not unlink the temp file of the
+// download in flight; it waits like for a lease.
+#[test]
+fn purge_waits_while_an_episode_of_the_show_is_downloading() {
+    let image = Image::new();
+    let mut cat = image.create();
+    let mut media = HostMedia::new(root_for(&image));
+    let a = follow(&mut cat, 1);
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    let id = available(
+        &mut cat,
+        &mut media,
+        "d",
+        Some(1),
+        false,
+        b"part",
+        &mut scratch,
+    );
+    cat.unfollow(a).unwrap();
+    let commits = cat.commits();
+    assert!(matches!(
+        block_on(purge_step(&mut cat, &mut media, Some(id))),
+        Ok(PurgeStep::Busy)
+    ));
+    assert_eq!(cat.commits(), commits);
+    assert!(media.path(id, false).exists());
     purge_all(&mut cat, &mut media);
     assert!(!media.path(id, false).exists());
     assert_eq!(cat.subscription_rows(a), 0);
@@ -271,7 +302,7 @@ fn purge_resumes_after_a_reboot() {
     }
     cat.unfollow(a).unwrap();
     assert!(matches!(
-        block_on(purge_step(&mut cat, &mut media)),
+        block_on(purge_step(&mut cat, &mut media, None)),
         Ok(PurgeStep::Pending)
     ));
     drop(cat);
@@ -365,7 +396,7 @@ fn unfollow_steps_stay_within_the_io_budget() {
         let cold = steps < 3 || steps.is_multiple_of(64);
         let mut cat = if cold { chill(&image) } else { image.reopen() };
         image.disk.reset_counters();
-        let step = block_on(purge_step(&mut cat, &mut media)).unwrap();
+        let step = block_on(purge_step(&mut cat, &mut media, None)).unwrap();
         if cold {
             within_budget(&format!("purge step {steps}"), &image);
         }
@@ -455,7 +486,7 @@ fn purge_of_a_show_followed_again_keeps_the_new_follow() {
     }
     cat.unfollow(a).unwrap();
     assert!(matches!(
-        block_on(purge_step(&mut cat, &mut media)),
+        block_on(purge_step(&mut cat, &mut media, None)),
         Ok(PurgeStep::Pending)
     ));
     let again = cat.follow(&feed(1)).unwrap();
@@ -493,7 +524,7 @@ fn purge_forgets_the_rest_of_the_show_before_waiting_on_a_lease() {
     media.lease(Some(leased));
     cat.unfollow(a).unwrap();
     loop {
-        match block_on(purge_step(&mut cat, &mut media)).unwrap() {
+        match block_on(purge_step(&mut cat, &mut media, None)).unwrap() {
             PurgeStep::Pending => {}
             PurgeStep::Busy => break,
             PurgeStep::Done => panic!("done while an episode is leased"),

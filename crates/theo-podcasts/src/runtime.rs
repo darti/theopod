@@ -11,6 +11,7 @@ use crate::{
     resume::Resume,
     subscriptions::Subscription,
     sync::*,
+    unfollow::{PurgeStep, purge_step},
 };
 use allocator_api2::alloc::Allocator;
 use heapless::{String, Vec};
@@ -136,6 +137,13 @@ pub enum Command {
         show: SubscriptionId,
         index: u8,
     },
+    /// Stop following the show, in one commit: `Done`, `Invalid` when it
+    /// is not followed. Its episodes go through `PurgeStep` (ADR-0052).
+    Unfollow(SubscriptionId),
+    /// One bounded step forgetting an unfollowed show: `Pending` (send
+    /// again), `Busy` (its next episode is playing or downloading: send
+    /// again later) or `Done` once none is left (ADR-0052).
+    PurgeStep,
 }
 #[derive(strum::IntoStaticStr)]
 pub enum Reply {
@@ -166,9 +174,10 @@ pub enum Reply {
     Downloaded(DownloadOutcome),
     /// `SyncChunk`: bytes consumed; send the rest again.
     Consumed(usize),
-    /// `DownloadStart`, `DownloadChunk`, `SyncEnd` or `IndexShows` made one
-    /// bounded step (a commit, a reclaim scan, a tombstone sweep step or a
-    /// show index step): send the same command again.
+    /// `DownloadStart`, `DownloadChunk`, `SyncEnd`, `IndexShows` or
+    /// `PurgeStep` made one bounded step (a commit, a reclaim scan, a
+    /// tombstone sweep, show index or purge step): send the same command
+    /// again.
     Pending,
     /// `PlayStart`: the leased episode, its length and saved position (0
     /// when none).
@@ -193,6 +202,8 @@ pub enum Reply {
     /// line like `Audio`: an inline 4 KiB here grew every task frame that
     /// passes a `Reply` by 15 KB (t-265).
     CoverChunk(Option<AudioChunk>),
+    /// `PurgeStep`: the next episode is in use; nothing was committed.
+    Busy,
 }
 impl Command {
     /// The variant name, for logs.
@@ -628,6 +639,27 @@ impl<M: MediaStore> Runtime<M> {
                 .await
             }
             Command::PlayStart(id) => apart(self.play_start(*id, scratch)).await,
+            Command::Unfollow(show) => {
+                apart(async move {
+                    self.catalogue.unfollow(*show).map_err(cat_error)?;
+                    Ok(Reply::Done)
+                })
+                .await
+            }
+            Command::PurgeStep => {
+                apart(async move {
+                    let downloading = self.download.as_ref().map(DownloadSession::episode);
+                    let step = purge_step(&mut self.catalogue, &mut self.media, downloading)
+                        .await
+                        .map_err(media_error::<M>)?;
+                    Ok(match step {
+                        PurgeStep::Done => Reply::Done,
+                        PurgeStep::Pending => Reply::Pending,
+                        PurgeStep::Busy => Reply::Busy,
+                    })
+                })
+                .await
+            }
             Command::IndexShows => {
                 apart(async move {
                     let done = self.catalogue.index_shows(scratch).map_err(cat_error)?;
@@ -867,3 +899,6 @@ mod shows_tests;
 #[cfg(test)]
 #[path = "runtime_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "runtime_unfollow_tests.rs"]
+mod unfollow_tests;

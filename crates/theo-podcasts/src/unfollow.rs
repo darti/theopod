@@ -7,7 +7,7 @@
 //! goes alone, its unlink in the same batch, like a reclaim step (ADR-0022). The marker survives a
 //! reboot, so the owner repeats the step until [`PurgeStep::Done`].
 use crate::{
-    catalogue::{Catalogue, Purge},
+    catalogue::{Catalogue, EpisodeId, Purge},
     media::{MediaError, MediaStore, end_batch},
 };
 
@@ -18,18 +18,22 @@ pub enum PurgeStep {
     Done,
     /// One commit made: repeat the step.
     Pending,
-    /// The next episode's audio is leased for playback; nothing was
-    /// committed. Repeat once the lease is released.
+    /// The next episode's audio is leased for playback, or it is being
+    /// downloaded; nothing was committed. Repeat once that ends.
     Busy,
 }
 
 /// Forget the next part of the first unfollowed show, in at most one commit.
+///
+/// `downloading` is the episode of the download in flight, if any: like a
+/// leased one, its temp file is in use, so reaching it is `Busy`.
 pub async fn purge_step<M: MediaStore>(
     cat: &mut Catalogue,
     media: &mut M,
+    downloading: Option<EpisodeId>,
 ) -> Result<PurgeStep, MediaError<M::Error>> {
     match cat
-        .purge_plan(|id| media.active(id))
+        .purge_plan(|id| media.active(id) || downloading == Some(id))
         .map_err(MediaError::Catalogue)?
     {
         Purge::Done => Ok(PurgeStep::Done),

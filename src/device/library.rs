@@ -83,6 +83,9 @@ static STORAGE_READY: AtomicBool = AtomicBool::new(true);
 /// True once the show index is complete; it stays so until reboot, so later
 /// listings skip asking (ADR-0041).
 static INDEXED: AtomicBool = AtomicBool::new(false);
+/// Bumped by each unfollow: the purge runs until a `Done` asked after the
+/// last bump, and once at boot to resume an interrupted one (ADR-0052).
+static UNFOLLOWS: AtomicU32 = AtomicU32::new(0);
 
 /// Re-lists at least this often, for downloads progressing.
 const PERIOD: Duration = Duration::from_secs(30);
@@ -94,6 +97,9 @@ const POLL: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(5);
 /// Pause between storage commands, leaving turns to the player.
 const GAP: Duration = Duration::from_millis(5);
+/// Pause between purge steps while an episode plays: each step may take
+/// hundreds of sector commands (ADR-0052).
+const PURGE_GAP_PLAYING: Duration = Duration::from_millis(100);
 /// Most episode pages one listing reads; stale index entries can leave a
 /// page short or empty (ADR-0041).
 const MAX_EPISODE_PAGES: u32 = 16;
@@ -104,6 +110,13 @@ const MAX_PERIOD_PAGES: u32 = 8;
 /// Queues `action`; false when the queue is full (the UI drops it).
 pub fn send(action: Action) -> bool {
     ACTIONS.try_send(action).is_ok()
+}
+
+/// Forgets the unfollowed shows' episodes from now on, one step per turn of
+/// the mirror task (ADR-0052).
+pub fn purge() {
+    UNFOLLOWS.fetch_add(1, Ordering::Release);
+    let _ = send(Action::Refresh);
 }
 
 /// Lists `selection` from now on; the next poll picks it up even when the
@@ -196,7 +209,9 @@ async fn run() {
     let mut listed_at: Option<Instant> = None;
     let mut index_steps = 0u32;
     let mut covered: Option<(CoverRead, Instant)> = None;
+    let mut purge = PurgeDriver::default();
     loop {
+        let purging = purge.due();
         let mut due = listed_at.is_none_or(|at| {
             let period = if player::status().episode.is_some() {
                 PERIOD_PLAYING
@@ -206,7 +221,13 @@ async fn run() {
             at.elapsed() >= if failures > 0 { RETRY } else { period }
         });
         if !due {
-            if let Ok(action) = with_timeout(POLL, ACTIONS.receive()).await {
+            // A purge step per turn: wait only the gap it leaves the player.
+            let wait = match (purging, player::status().episode.is_some()) {
+                (false, _) => POLL,
+                (true, false) => GAP,
+                (true, true) => PURGE_GAP_PLAYING,
+            };
+            if let Ok(action) = with_timeout(wait, ACTIONS.receive()).await {
                 due = true;
                 act(action).await;
             }
@@ -247,6 +268,9 @@ async fn run() {
                     COVER_GENERATION.fetch_add(1, Ordering::Release);
                 }
             }
+        }
+        if purging {
+            purge.step().await;
         }
         let selected = selected();
         due |= listed_for != Some(selected);
@@ -296,6 +320,76 @@ async fn run() {
                 }
             }
         }
+    }
+}
+
+/// Drives the purge of unfollowed shows (ADR-0052).
+#[derive(Default)]
+struct PurgeDriver {
+    /// [`UNFOLLOWS`] when the last `Done` was asked; `None` until the first,
+    /// so a purge interrupted by a reboot resumes.
+    done_at: Option<u32>,
+    /// No step before this instant after `Busy` or a failure, unless
+    /// [`UNFOLLOWS`] moves past the value it holds: a new unfollow.
+    paused: Option<(Instant, u32)>,
+    /// `Pending` steps since the last `Done`, for its log line.
+    steps: u32,
+    /// The last step failed: the next failures stay quiet.
+    failing: bool,
+}
+
+impl PurgeDriver {
+    /// Whether a step is due: an unfollow not yet purged, no pause running,
+    /// and storage that lists (no card, no purge either).
+    fn due(&self) -> bool {
+        let unfollows = UNFOLLOWS.load(Ordering::Acquire);
+        self.done_at != Some(unfollows)
+            && self
+                .paused
+                .is_none_or(|(until, at)| at != unfollows || Instant::now() >= until)
+            && storage_ready()
+    }
+
+    /// One bounded step; a playing or downloading episode of the show
+    /// pauses it for [`POLL`], a failure for [`RETRY`].
+    async fn step(&mut self) {
+        // Read before asking: an unfollow committed after this step's
+        // `Done` bumps it again, so the purge runs once more.
+        let asked = UNFOLLOWS.load(Ordering::Acquire);
+        self.paused = None;
+        let pause = match storage::command(Command::PurgeStep).await {
+            Ok(Reply::Pending) => {
+                self.steps = self.steps.saturating_add(1);
+                None
+            }
+            Ok(Reply::Done) => {
+                if self.steps > 0 {
+                    log::info!("library: unfollowed shows purged in {} steps", self.steps);
+                    self.steps = 0;
+                }
+                self.done_at = Some(asked);
+                None
+            }
+            Ok(Reply::Busy) => Some(POLL),
+            Ok(other) => {
+                if !self.failing {
+                    log::warn!("library: purge step answered {}", other.name());
+                }
+                self.failing = true;
+                self.paused = Some((Instant::now() + RETRY, asked));
+                return;
+            }
+            Err(()) => {
+                if !self.failing {
+                    log::warn!("library: purge step failed");
+                }
+                self.failing = true;
+                self.paused = Some((Instant::now() + RETRY, asked));
+                return;
+            }
+        };
+        self.failing = false;
+        self.paused = pause.map(|pause| (Instant::now() + pause, asked));
     }
 }
 

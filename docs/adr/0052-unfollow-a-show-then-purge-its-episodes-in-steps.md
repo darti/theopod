@@ -1,8 +1,8 @@
 # ADR-0052: Unfollow a show, then purge its episodes in steps
 
-- Status: Accepted; runtime, contract and UI pending (t-373 to t-375)
+- Status: Accepted; contract and UI pending (t-374, t-375)
 - Date: 2026-12-16
-- Related: t-371, t-372 (parent t-370); ADR-0022 (bounded catalogue work),
+- Related: t-371 to t-373 (parent t-370); ADR-0022 (bounded catalogue work),
   ADR-0030/ADR-0045 (media leases and unlinks), ADR-0041 (show index)
 
 ## Context
@@ -42,9 +42,11 @@ while its backfill runs.
   any stale index entries of the show, 16 per index per commit. The last
   step, finding no identity and no entry, removes the counts and the
   `UNFOLLOWED` marker.
-- **A leased episode blocks the purge.** If the next episode's audio is
-  leased for playback, the step returns `Busy` and commits nothing. The
-  firmware stops playback of the show before unfollowing it (t-374).
+- **An episode in use blocks the purge.** If the next episode's audio is
+  leased for playback, or it is the download in flight, the step returns
+  `Busy` and commits nothing: unlinking would pull the file from under
+  the player or the writer. The firmware stops playback of the show
+  before unfollowing it (t-374).
 - **A removed show takes no new rows (t-372).** An id the catalogue
   allocated (ids are monotonic) and no longer follows is removed.
   Episode upserts, sync checkpoints, tombstone sweeps, cover writes and
@@ -57,8 +59,20 @@ while its backfill runs.
   `Corrupt`, so the guard never fails open. Reading or an audio
   transition may still recount a removed show: the purge's last step
   forgets its counts again.
-- **Resumable.** The marker is durable, so after a reboot the owner keeps
-  calling `purge_step` until it returns `Done`.
+- **Driven by the library mirror task (t-373).** `Command::Unfollow`
+  commits the unfollow; `Command::PurgeStep` runs one step and answers
+  `Pending`, `Busy` or `Done`. The library task (which needs only the
+  card, not the network) sends one step per turn, 5 ms apart or 100 ms
+  while an episode plays, and pauses 2 s after `Busy` (a new unfollow
+  ends the pause). It waits while storage does not list. Each unfollow
+  wakes it; the serial `UNFOLLOW <show id>` sends one.
+- **Resumable.** The marker is durable, and the library task steps once
+  at boot, so an interrupted purge resumes until `Done`.
+- **A sync refused by an unfollow skips the show.** On a protocol error
+  the network task asks the subscription cursor again: when the show is
+  gone, it aborts the refused session and goes on with the next show
+  instead of failing the pass with a backoff. Any other case keeps the
+  original error.
 - `UNFOLLOWED` is created by the first unfollow. `validate` does not open
   it, so the schema version is unchanged.
 
@@ -66,10 +80,8 @@ while its backfill runs.
 
 - The show disappears from the UI immediately. Its storage is freed over
   minutes of background steps (2,502 at the scale target).
-- Running the steps in the podcast runtime and resuming them at boot is
-  t-373. A sync refused mid-pass now fails the whole pass with a
-  backoff (the network task sees a protocol error); t-373 should end
-  that show quietly instead.
+- A download of the show in flight at the unfollow runs to its end
+  before the purge reaches its episode; it is not published (t-372).
 - Two unfollowed shows are purged one after the other, in id order, so
   a show left `Busy` holds back every later one. The lease is checked
   when the step is planned; `purge_step` holds the media store and the

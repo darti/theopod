@@ -332,6 +332,8 @@ USB Serial/JTAG connection. The local, newline-terminated setup commands are:
   and unauthenticated network time never bootstrap TLS trust.
 - `FOLLOW https://rss-rf.aerion.me/rss/<show-uuid>`: persist a Radio France follow
   before requesting its full available history. Other feed providers are rejected.
+- `UNFOLLOW <local-show-id>`: stop following a show; it leaves the library at
+  once, and its episodes, audio and cover are deleted in background steps.
 - `READ <local-episode-id>`: persist read state; available audio stays available.
 - `SYNC`: reconcile followed shows now. Reconnects and six hours awake also
   trigger sync; there is only one network transfer at a time.

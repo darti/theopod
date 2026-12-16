@@ -277,6 +277,10 @@ impl DownloadSession {
             capacity,
         })
     }
+    /// The episode being downloaded.
+    pub fn episode(&self) -> EpisodeId {
+        self.job.id
+    }
     /// Where the request's `Range` starts: 0 asks for the whole body.
     pub fn from(&self) -> u64 {
         self.from

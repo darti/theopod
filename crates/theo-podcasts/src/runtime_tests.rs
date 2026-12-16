@@ -947,6 +947,8 @@ fn command_name_each_variant_returns_its_variant_name() {
         ),
         (Command::SyncEnd, "SyncEnd"),
         (Command::IndexShows, "IndexShows"),
+        (Command::Unfollow(SubscriptionId(1)), "Unfollow"),
+        (Command::PurgeStep, "PurgeStep"),
         (Command::Shows(None), "Shows"),
         (
             Command::Periods {
@@ -1061,6 +1063,7 @@ fn reply_name_each_variant_returns_its_variant_name() {
         (Reply::Shows(Default::default()), "Shows"),
         (Reply::Periods(Default::default()), "Periods"),
         (Reply::ShowEpisodes(Default::default()), "ShowEpisodes"),
+        (Reply::Busy, "Busy"),
     ];
     for (reply, name) in replies {
         assert_eq!(reply.name(), name);

@@ -14,12 +14,12 @@ use futures::executor::block_on;
 use heapless::String as HString;
 use std::{format, string::String, vec::Vec};
 
-fn feed(n: u64) -> String {
+pub(super) fn feed(n: u64) -> String {
     format!("https://rss-rf.aerion.me/rss/00000000-0000-0000-0000-{n:012}")
 }
 
 /// Follow show `n` with a sync checkpoint and a stored cover.
-fn follow(cat: &mut Catalogue, n: u64) -> SubscriptionId {
+pub(super) fn follow(cat: &mut Catalogue, n: u64) -> SubscriptionId {
     let feed = feed(n);
     let id = cat.follow(&feed).unwrap();
     let checkpoint = Checkpoint {
@@ -74,7 +74,7 @@ fn episode(cat: &mut Catalogue, sub: SubscriptionId, n: u64, read: bool) -> Epis
 }
 
 /// Run purge steps until done, each at most one commit; returns the steps.
-fn purge_all<M: MediaStore>(cat: &mut Catalogue, media: &mut M) -> usize
+pub(super) fn purge_all<M: MediaStore>(cat: &mut Catalogue, media: &mut M) -> usize
 where
     M::Error: core::fmt::Debug,
 {

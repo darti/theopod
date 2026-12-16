@@ -67,5 +67,8 @@ pub async fn purge_step<M: MediaStore>(
 }
 
 #[cfg(test)]
+#[path = "unfollow_guards_tests.rs"]
+mod guards_tests;
+#[cfg(test)]
 #[path = "unfollow_tests.rs"]
 mod tests;

@@ -152,6 +152,7 @@ impl Catalogue {
     }
 
     fn begin_cover_inner(&mut self, show: u64) -> Result<(), Error> {
+        self.ensure_not_removed(show)?;
         clear(self.write()?, show)?;
         self.done()
     }
@@ -174,6 +175,7 @@ impl Catalogue {
     }
 
     fn put_chunk_inner(&mut self, show: u64, index: u8, bytes: &[u8]) -> Result<(), Error> {
+        self.ensure_not_removed(show)?;
         let tx = self.write()?;
         tx.open_table(COVER_PIXELS)
             .map_err(db_error)?
@@ -194,6 +196,7 @@ impl Catalogue {
     }
 
     fn finish_cover_inner(&mut self, show: u64, url: &str) -> Result<(), Error> {
+        self.ensure_not_removed(show)?;
         let tx = self.write()?;
         let pixels = tx.open_table(COVER_PIXELS).map_err(db_error)?;
         let mut total = 0;

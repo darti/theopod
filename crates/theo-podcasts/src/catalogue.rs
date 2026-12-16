@@ -507,6 +507,8 @@ impl Catalogue {
         if episode.state.audio != AudioState::Downloading {
             return Err(Error::InvalidState);
         }
+        // Its show was unfollowed mid-download: the purge takes the temp.
+        self.ensure_not_removed(episode.subscription.0)?;
         let (before, published) = (episode.state, episode.metadata.published);
         let subscription = episode.subscription;
         let after = EpisodeState {
@@ -565,13 +567,16 @@ impl Catalogue {
         }
         let n = checkpoint.encode(scratch).ok_or(Error::InvalidMetadata)?;
         self.begin()?;
-        let result = self.write().and_then(|tx| {
-            tx.open_table(SYNC)
-                .map_err(db_error)?
-                .insert(id.0, &scratch[..n])
-                .map_err(db_error)?;
-            Ok(())
-        });
+        let result = self
+            .ensure_not_removed(id.0)
+            .and_then(|()| self.write())
+            .and_then(|tx| {
+                tx.open_table(SYNC)
+                    .map_err(db_error)?
+                    .insert(id.0, &scratch[..n])
+                    .map_err(db_error)?;
+                Ok(())
+            });
         let result = result.and_then(|()| self.done());
         self.finish(result)
     }
@@ -625,6 +630,7 @@ impl Catalogue {
         metadata: EpisodeMetadata<'_>,
         scratch: &mut [u8],
     ) -> Result<UpsertOutcome, Error> {
+        self.ensure_not_removed(subscription.0)?;
         let index = identity(subscription, metadata);
         let existing = self.view()?.number(EPISODE_IDENTITY, index)?.map(EpisodeId);
         let mut old = None;

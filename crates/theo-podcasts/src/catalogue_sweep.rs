@@ -30,7 +30,9 @@ impl Catalogue {
             return Err(Error::InvalidState);
         }
         self.begin()?;
-        let result = self.sweep_step(subscription.0, after, seen);
+        let result = self
+            .ensure_not_removed(subscription.0)
+            .and_then(|()| self.sweep_step(subscription.0, after, seen));
         self.finish(result)
     }
 

@@ -9,14 +9,14 @@
 //! episode has (tombstones included), so a show index the backfill has not
 //! finished cannot hide one.
 use super::{
-    AudioState, Catalogue, EpisodeId, Error, IdentityKey, MAX_SCAN_RECORDS, SubscriptionId, covers,
-    db_error, decode, evict_key, number, prune::prune_key, shows::show_key,
+    AudioState, Catalogue, EpisodeId, Error, IdentityKey, MAX_SCAN_RECORDS, SubscriptionId, View,
+    covers, db_error, decode, evict_key, number, prune::prune_key, shows::show_key,
 };
 use crate::{
     radio_france::FeedUrl,
     tables::{
         AUDIO, COUNTERS, EPISODE_IDENTITY, EPISODES, EVICTABLE, LEGACY_SHOW_EPISODES,
-        LEGACY_SHOW_INDEX, PLAYBACK, PRUNABLE, SHOW_INDEX, SHOW_UNPLAYED, SHOWS,
+        LEGACY_SHOW_INDEX, NEXT_SUBSCRIPTION, PLAYBACK, PRUNABLE, SHOW_INDEX, SHOW_UNPLAYED, SHOWS,
         SUBSCRIPTION_EPISODES, SUBSCRIPTION_SIZES, SUBSCRIPTIONS, SYNC, UNFOLLOWED,
     },
 };
@@ -88,6 +88,29 @@ fn holds_media(audio: AudioState) -> bool {
 }
 
 impl Catalogue {
+    /// `NotFound` when `subscription` was unfollowed (ADR-0052).
+    ///
+    /// A sync, download or cover in flight must not write rows the purge has
+    /// passed. Never inserts; call it inside an operation, through the open
+    /// transaction. Ids never allocated pass.
+    pub(crate) fn ensure_not_removed(&self, subscription: u64) -> Result<(), Error> {
+        if self.view()?.removed(subscription)? {
+            Err(Error::NotFound)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Whether `subscription` was unfollowed.
+    ///
+    /// An operation of its own, for callers outside one (a download's admit
+    /// and finish); inside an operation use [`Self::ensure_not_removed`].
+    pub(crate) fn show_removed(&mut self, subscription: SubscriptionId) -> Result<bool, Error> {
+        self.begin()?;
+        let result = self.view().and_then(|view| view.removed(subscription.0));
+        self.finish(result)
+    }
+
     /// Stop following `subscription`, in one commit: it leaves every
     /// listing, and its episodes are left for `crate::unfollow::purge_step`.
     /// `NotFound` when it is not followed (also after an earlier unfollow).
@@ -114,8 +137,6 @@ impl Catalogue {
                 .ok()
                 .and_then(|parsed| parsed.show.as_bytes().try_into().ok())
         };
-        // MVP: t-372 guards in-flight sync, download and cover writes, which
-        // could otherwise count episodes of the removed show again.
         tx.open_table(SUBSCRIPTIONS)
             .map_err(db_error)?
             .remove(sub)
@@ -336,6 +357,39 @@ impl Catalogue {
         }
         self.done()
     }
+}
+
+impl View<'_> {
+    /// Whether `subscription` was followed, then unfollowed (ADR-0052):
+    /// allocated (ids are monotonic) but no longer in `SUBSCRIPTIONS`.
+    pub(crate) fn removed(&self, subscription: u64) -> Result<bool, Error> {
+        match self {
+            Self::Read(tx) => allocated_and_absent(
+                &tx.open_table(SUBSCRIPTIONS).map_err(db_error)?,
+                &tx.open_table(COUNTERS).map_err(db_error)?,
+                subscription,
+            ),
+            Self::Write(tx) => allocated_and_absent(
+                &tx.open_table(SUBSCRIPTIONS).map_err(db_error)?,
+                &tx.open_table(COUNTERS).map_err(db_error)?,
+                subscription,
+            ),
+        }
+    }
+}
+
+/// See [`View::removed`]. Id 0 is never allocated, so it reads as removed.
+/// A missing counter is `Corrupt`: the guard must not fail open.
+fn allocated_and_absent(
+    subscriptions: &impl ReadableTable<u64, &'static str>,
+    counters: &impl ReadableTable<&'static str, u64>,
+    subscription: u64,
+) -> Result<bool, Error> {
+    if subscriptions.get(subscription).map_err(db_error)?.is_some() {
+        return Ok(false);
+    }
+    let next = number(counters, NEXT_SUBSCRIPTION)?.ok_or(Error::Corrupt)?;
+    Ok(subscription < next)
 }
 
 /// Remove `sub`'s episode and unplayed counts.

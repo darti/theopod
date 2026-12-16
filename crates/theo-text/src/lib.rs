@@ -8,10 +8,9 @@
 //!
 //! ```
 //! let mut text = String::from("caf");
-//! if theo_text::accepts(&text, "é", theo_text::max_chars(4), usize::MAX) {
-//!     text.push_str("é");
-//! }
-//! text.truncate(theo_text::erase_point(&text));
+//! text.push_str(theo_text::fitting_key(&text, "é", theo_text::max_chars(4), usize::MAX));
+//! assert_eq!(text, "café");
+//! let text = String::from(theo_text::erased(&text));
 //! assert_eq!(text, "caf");
 //! ```
 
@@ -34,6 +33,22 @@ pub fn accepts(text: &str, key: &str, max_chars: usize, max_bytes: usize) -> boo
 /// Zero for an empty text.
 pub fn erase_point(text: &str) -> usize {
     text.char_indices().last().map_or(0, |(at, _)| at)
+}
+
+/// What typing `key` appends to `text`: `key`, or "" when it does not fit.
+///
+/// The owner appends the result, so every keyboard edits text alike.
+pub fn fitting_key<'k>(text: &str, key: &'k str, max_chars: usize, max_bytes: usize) -> &'k str {
+    if accepts(text, key, max_chars, max_bytes) {
+        key
+    } else {
+        ""
+    }
+}
+
+/// `text` without its last `char`; empty for an empty text.
+pub fn erased(text: &str) -> &str {
+    text.get(..erase_point(text)).unwrap_or_default()
 }
 
 /// A Slint `int` maximum as a `char` count, a negative one as zero.

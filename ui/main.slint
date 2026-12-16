@@ -1,8 +1,9 @@
 // Device window (t-243): status bar, then the Library, a show (its Années,
 // Mois or Épisodes, t-286), Lecture, or Réveil with its day editor (t-333),
 // Périodicité (t-335) and Playlist (t-336), with Ça sonne over everything
-// while the alarm rings or is snoozed (t-337), in portrait (368x448) or
-// landscape (448x368), the layout chosen by `width > height`.
+// while the alarm rings or is snoozed (t-337), and Paramètres with its
+// Wi-Fi screen (t-341, t-342), in portrait (368x448) or landscape
+// (448x368), the layout chosen by `width > height`.
 //
 // Keys (docs/design/README.md, "Focus et boutons"): the firmware forwards
 // BOOT as Return; short PWR arrives as Escape, from the simulator's PWR
@@ -11,7 +12,7 @@
 // (ADR-0008). Navigation is presentation state, kept here; `Pod` holds the
 // domain state (ADR-0034).
 
-export { Pod, Show, Period, Episode, DownloadState, PlaybackState, NetworkState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing } from "pod.slint";
+export { Pod, Show, Period, Episode, DownloadState, PlaybackState, NetworkState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing, WifiState, WifiNetwork, TextEdit } from "pod.slint";
 
 import { Pod, AlarmRing } from "pod.slint";
 import { Theme } from "theme.slint";
@@ -30,9 +31,10 @@ import { AlarmPeriod } from "screens/alarm-period.slint";
 import { AlarmPlaylist } from "screens/alarm-playlist.slint";
 import { AlarmRinging } from "screens/alarm-ring.slint";
 import { Settings } from "screens/settings.slint";
+import { Wifi } from "screens/wifi.slint";
 
 // `episodes` is an opened show, at the level `Pod` selected (`level`).
-enum Screen { library, episodes, player, alarm, alarm-day, alarm-period, alarm-playlist, settings }
+enum Screen { library, episodes, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi }
 enum Level { years, months, episodes }
 
 export component MainWindow inherits Window {
@@ -152,7 +154,9 @@ export component MainWindow inherits Window {
             alarm-playlist.activate();
         } else if (root.screen == Screen.settings) {
             // Its own branch, or BOOT would reach Lecture's play/pause.
-            // MVP: t-342, t-343, t-344 activate the focused row here.
+            // MVP: t-343, t-344 activate the focused row here.
+        } else if (root.screen == Screen.wifi) {
+            wifi.boot();
         } else {
             player.activate();
         }
@@ -173,6 +177,8 @@ export component MainWindow inherits Window {
             }
         } else if (root.screen == Screen.alarm || root.screen == Screen.settings) {
             root.screen = Screen.library;
+        } else if (root.screen == Screen.wifi) {
+            wifi.pwr();
         } else if (root.screen == Screen.alarm-day || root.screen == Screen.alarm-period) {
             root.screen = Screen.alarm;
         } else if (root.screen == Screen.alarm-playlist) {
@@ -364,6 +370,25 @@ export component MainWindow inherits Window {
                 visible: root.screen == Screen.settings;
                 wide: root.wide;
                 back => { root.screen = Screen.library; }
+                wifi => {
+                    wifi.open();
+                    root.screen = Screen.wifi;
+                }
+            }
+            wifi := Wifi {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.wifi;
+                wide: root.wide;
+                back => { root.screen = Screen.settings; }
             }
             alarm := AlarmOverview {
                 // Explicit bounds: a screen's layout constraints must not reach

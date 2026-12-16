@@ -12,6 +12,8 @@ embedded-io-async.workspace = true
 heapless = { version = "0.9", default-features = false }
 redb.workspace = true
 theo-storage.workspace = true
+theo-wifi.workspace = true
+zeroize.workspace = true
 allocator-api2.workspace = true
 sha2.workspace = true
 zune-jpeg.workspace = true

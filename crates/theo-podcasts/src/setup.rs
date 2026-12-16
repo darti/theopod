@@ -1,7 +1,10 @@
 //! Local USB setup grammar; never used for remotely supplied input.
 use crate::{catalogue::EpisodeId, radio_france::FeedUrl};
+use theo_wifi::{Passphrase, Ssid};
+use zeroize::Zeroize;
 // Keep local setup parsing allocation-free and explicitly bounded.
 #[allow(clippy::large_enum_variant)]
+#[derive(Debug)]
 pub enum SetupCommand {
     Time(u32),
     Follow(heapless::String<256>),
@@ -15,6 +18,14 @@ pub enum SetupCommand {
     Sync,
     Retry,
     Status,
+    /// `WIFI <ssid> <passphrase>`: remember and join a network (t-342).
+    ///
+    /// Split at the last space, so an SSID may hold spaces; a passphrase
+    /// with spaces goes through the screen. Open networks are not settable.
+    Wifi {
+        ssid: Ssid,
+        passphrase: Passphrase,
+    },
 }
 #[derive(Debug)]
 pub struct InvalidSetup;
@@ -49,6 +60,13 @@ pub fn parse(line: &str) -> Result<SetupCommand, InvalidSetup> {
             return Err(InvalidSetup);
         }
         SetupCommand::Volume(percent)
+    } else if let Some(rest) = line.strip_prefix("WIFI ") {
+        // The error never carries the line: it holds a passphrase.
+        let (ssid, passphrase) = rest.rsplit_once(' ').ok_or(InvalidSetup)?;
+        SetupCommand::Wifi {
+            ssid: Ssid::new(ssid).map_err(|_| InvalidSetup)?,
+            passphrase: Passphrase::new(passphrase).map_err(|_| InvalidSetup)?,
+        }
     } else {
         match line {
             "PLAY" => SetupCommand::Play(None),
@@ -78,6 +96,8 @@ impl SetupInput {
                     .map_err(|_| InvalidSetup)
                     .and_then(parse)
             };
+            // The line may hold a passphrase: wipe it, whatever the outcome.
+            self.line.as_mut_slice().zeroize();
             self.line.clear();
             self.overflow = false;
             Some(result)

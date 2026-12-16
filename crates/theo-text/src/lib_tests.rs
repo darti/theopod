@@ -44,3 +44,24 @@ fn accepts_refuses_past_the_byte_capacity() {
     assert_that!(accepts("é", "é", 8, 3)).is_false();
     assert_that!(accepts("é", "a", 8, 3)).is_true();
 }
+
+#[test]
+fn fitting_key_within_limit_is_the_key() {
+    assert_that!(fitting_key("ab", "é", 3, usize::MAX)).is_equal_to("é");
+}
+
+#[test]
+fn fitting_key_past_a_limit_is_empty() {
+    assert_that!(fitting_key("abc", "d", 3, usize::MAX)).is_equal_to("");
+    assert_that!(fitting_key("ab", "é", 8, 3)).is_equal_to("");
+}
+
+#[test]
+fn erased_drops_a_whole_accent() {
+    assert_that!(erased("café")).is_equal_to("caf");
+}
+
+#[test]
+fn erased_empty_text_stays_empty() {
+    assert_that!(erased("")).is_equal_to("");
+}

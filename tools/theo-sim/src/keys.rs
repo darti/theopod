@@ -94,6 +94,8 @@ pub fn allowed_while_asleep(action: Action) -> bool {
 }
 
 /// The gallery's « Clavier » page (0-based): `GalleryWindow.keyboard-page`.
+///
+/// Only this page takes BOOT and PWR; the Wi-Fi pages after it are a view.
 pub const KEYBOARD_PAGE: i32 = 3;
 
 /// Who receives the BOOT and PWR buttons.

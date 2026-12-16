@@ -225,7 +225,7 @@ fn ui_edge_backend_clock_sync_reaches_the_chip() {
     ui.push_backend(&backend);
     let waiting = ui.window.global::<NextAlarm>().get_waiting();
     backend.set_wifi(true);
-    backend.tick(Duration::from_secs(3));
+    backend.tick(Duration::from_secs(5));
     ui.push_backend(&backend);
 
     assert_that!(waiting).is_true();

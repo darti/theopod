@@ -212,10 +212,9 @@ Unauthenticated SNTP and an HTTP Date header cannot bootstrap certificate trust.
 Until setup supplies time, offline reading works and networking waits. No
 certificate failure falls back to plaintext or unverified TLS.
 
-Define local credentials at `config/wifi.local.toml` (gitignored); t-110 must
-implement its parser/setup path and pass values directly to station config.
-No credentials were needed or read here. Do not log passwords or auto-load
-this file into distributable release images. Cryptographic RNG registration
+Wi-Fi credentials are chosen on the device (Paramètres › Wi-Fi, or the USB
+`WIFI` command) and stored in the internal flash (ADR-0051); no image embeds
+any. No credentials were needed or read here. Never log passwords. Cryptographic RNG registration
 must use a documented ESP entropy source with the required radio/TRNG state;
 checking the generic TLS library does not prove this runtime setup.
 

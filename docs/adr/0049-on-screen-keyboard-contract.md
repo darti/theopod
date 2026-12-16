@@ -1,6 +1,6 @@
 # ADR-0049: On-screen keyboard contract
 
-- Status: Accepted
+- Status: Accepted; used by the firmware Wi-Fi screen (t-342, ADR-0051)
 - Date: 2026-12-14
 - Related: t-341, t-342 (Wi-Fi), t-343 (search), ADR-0034 (UI contract and
   simulator), ADR-0037 (design system), ADR-0039 (accessibility stripped)
@@ -25,7 +25,7 @@ literals and `Charset`.
   `N` bytes, an SSID 32, an accent takes 2),
   `erase_point(text)` (byte index that drops the last `char`, so `é` erases
   whole) and `max_chars(i32)` (a Slint `int` to a count, negative as zero).
-  The simulator uses it now, the firmware with t-342: one rule set.
+  The simulator and the firmware (`src/wifi_ui.rs`) use it: one rule set.
 - **No `max-length` in the keyboard.** The owner checks `accepts` before
   appending; a second limit in Slint could disagree with it.
 - **Pages.** Alphabetical letters (lower, upper via ⇧: once, then locked,
@@ -41,9 +41,24 @@ literals and `Charset`.
   keys only type single-`char` ones; a pre-filled text in t-342 must be
   NFC) and the text is in no `Text` element.
 - **Buttons.** BOOT is OK (`boot()`), PWR is Retour (`pwr()`).
-- **Not in the firmware yet.** `ui/main.slint` does not use the keyboard
-  until t-342; the theo-sim gallery (page 4) demonstrates it (ADR-0034:
-  no simulator code in `ui/main.slint`).
+- **In the firmware since t-342.** `ui/main.slint` opens the keyboard from
+  Paramètres › Wi-Fi (`ui/screens/wifi.slint`); the theo-sim gallery
+  (pages 4 and 6) still demonstrates it (ADR-0034: no simulator code in
+  `ui/main.slint`).
+- Amendment (t-342, 2026-12-16): **`TextEdit` global.** Slint cannot call
+  Rust from a component, so `ui/pod.slint` exports a pure `TextEdit` global
+  the backend binds to `theo-text` and `theo-wifi` (the simulator in
+  `bind_keyboard`, the firmware in `src/wifi_ui.rs`): `append(text, key,
+  max-chars, max-bytes)` returns `text` + `key`, or `text` unchanged past
+  either limit (`accepts`); `erase(text)` drops the last `char`
+  (`erase_point`); `passphrase-valid(text)` says whether `text` is a WPA
+  password (8..=63 printable ASCII characters or 64 hex digits). No state,
+  nothing logged. An owner routes `typed`/`erased` through it.
+- Amendment (t-342, 2026-12-16): **`ready`.** `Keyboard` takes
+  `in property <bool> ready` (default true): while false, OK is dimmed and
+  BOOT does nothing. The Wi-Fi screen binds it to
+  `TextEdit.passphrase-valid`, so only a valid password can be sent; no
+  warning is shown.
 
 ## Consequences
 

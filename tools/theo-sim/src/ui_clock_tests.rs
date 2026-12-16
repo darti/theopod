@@ -72,7 +72,7 @@ fn ui_clock_backend_unsynced_is_unknown_until_online() {
     let pod = ui.window.global::<Pod>();
     let unsynced = (pod.get_clock_day(), pod.get_clock_minute());
     backend.set_wifi(true);
-    backend.tick(Duration::from_secs(3));
+    backend.tick(Duration::from_secs(5));
     ui.push_backend(&backend);
 
     assert_that!(unsynced).is_equal_to((-1, -1));

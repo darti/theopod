@@ -2072,6 +2072,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ef0e785f54e316f64a1e14a7a2f061a2ea0b038b284902ca71e1e1f5574cf47"
 dependencies = [
  "document-features",
+ "embedded-storage",
  "esp-hal",
  "esp-hal-procmacros",
  "esp-metadata-generated",
@@ -5395,6 +5396,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
+name = "sequential-storage"
+version = "8.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1550e4d0c7a6a54e2d7884309dc6bfe206d2d8884cb5498177fd936cb233616d"
+dependencies = [
+ "embedded-storage-async",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6083,6 +6093,7 @@ dependencies = [
  "esp-println",
  "esp-radio",
  "esp-rtos",
+ "esp-storage",
  "heapless 0.9.4",
  "littlefs-rust",
  "log",
@@ -6098,7 +6109,8 @@ dependencies = [
  "theo-podcasts",
  "theo-stack-watch",
  "theo-storage",
- "toml",
+ "theo-text",
+ "theo-wifi",
 ]
 
 [[package]]
@@ -6117,6 +6129,8 @@ dependencies = [
  "speculoos",
  "strum 0.28.0",
  "theo-storage",
+ "theo-wifi",
+ "zeroize",
  "zune-jpeg",
 ]
 
@@ -6124,6 +6138,7 @@ dependencies = [
 name = "theo-sim"
 version = "0.1.0"
 dependencies = [
+ "heapless 0.9.4",
  "i-slint-backend-testing",
  "i-slint-backend-winit",
  "png",
@@ -6134,6 +6149,7 @@ dependencies = [
  "theo-alarm",
  "theo-drivers",
  "theo-text",
+ "theo-wifi",
 ]
 
 [[package]]
@@ -6161,6 +6177,19 @@ name = "theo-text"
 version = "0.1.0"
 dependencies = [
  "speculoos",
+]
+
+[[package]]
+name = "theo-wifi"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embedded-storage-async",
+ "heapless 0.9.4",
+ "sequential-storage",
+ "snafu",
+ "speculoos",
+ "zeroize",
 ]
 
 [[package]]

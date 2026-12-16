@@ -25,10 +25,9 @@ Read before touching IMU axes or the SD logger.
   network task's 64 KB state runs in PSRAM through `run_in`; as a static
   it left 47 KB for a 99 KB TLS/storage chain, t-133).
 - Run `just frame-check` after changing the SD owner, the podcast runtime,
-  the network task or what they call (release network build with the
-  placeholder credentials, then each task's deepest call chain against its
-  stack; `tools/frame-check.py`). Rebuild before flashing: it leaves a
-  placeholder-credential image in `target/`.
+  the network task or what they call (plain release build, which always
+  compiles the radio and sync path, then each task's deepest call chain
+  against its stack; `tools/frame-check.py`).
 - Run `just test-catalogue-bounds` after changing the catalogue, the redb
   backend or sync (release-only sector bounds, under a minute; kept out of
   `just test`, which runs debug).

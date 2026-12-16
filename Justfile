@@ -20,6 +20,8 @@ check: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo check -p theo-podcasts
     RUSTUP_TOOLCHAIN=esp cargo check -p theo-alarm
     RUSTUP_TOOLCHAIN=esp cargo check -p theo-text
+    RUSTUP_TOOLCHAIN=esp cargo check -p theo-wifi
+    RUSTUP_TOOLCHAIN=esp cargo check -p theo-wifi --features store
     RUSTUP_TOOLCHAIN=esp cargo check -p theo-stack-watch
     RUSTUP_TOOLCHAIN=stable cargo check -p theo-sim --target {{host_target}}
 
@@ -36,35 +38,33 @@ lint: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features stack-watch -- -D warnings
     THEO_PMIC_PROBE=set-rtc THEO_PMIC_PROBE_TIME=0 LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features pmic-probe -- -D warnings
     THEO_SD_PROVISION=format LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-provision -- -D warnings
-    RUSTUP_TOOLCHAIN=stable cargo clippy -p theo-alarm -p theo-text -p theo-stack-watch -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}} --all-targets -- -D warnings
+    RUSTUP_TOOLCHAIN=stable cargo clippy -p theo-alarm -p theo-text -p theo-wifi --features theo-wifi/store -p theo-stack-watch -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}} --all-targets -- -D warnings
 
 build: opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo build --release
 
-# Bound each task's deepest call chain (release network build, placeholder
-# credentials): core1's 48 KiB SD owner stack, and core0's main stack (the
-# linker's remainder) less 8 KiB for interrupts and unresolved calls (t-133).
+# Bound each task's deepest call chain (plain release build: the radio and
+# sync path is always compiled in): core1's 48 KiB SD owner stack,
+# and core0's main stack (the linker's remainder) less 8 KiB for interrupts
+# and unresolved calls (t-133).
 # The player shares core1's stack with the owner (one executor: the larger of
 # the two); the I2S feeder interrupts either of them on it, so it adds to both:
 # 43,008 B for each plus 2,048 B for the feeder fill the 45,056 B (ADR-0026). The `.xt.prop` tables of the C++ decoder
 # make objdump print code as data: they are stripped first (t-200).
-frame-check: (build-network "config/wifi.example.toml")
+frame-check: build
     PATH="{{gcc_path}}:${PATH}" xtensa-esp32s3-elf-objcopy -R .xt.prop -R .xt.lit target/xtensa-esp32s3-none-elf/release/theo-pod target/theo-pod.code && PATH="{{gcc_path}}:${PATH}" xtensa-esp32s3-elf-objdump -d --no-show-raw-insn -C target/theo-pod.code > target/theo-pod.dis
     main=$(PATH="{{gcc_path}}:${PATH}" xtensa-esp32s3-elf-size -A target/xtensa-esp32s3-none-elf/release/theo-pod | awk '$1 == ".stack" { print $2 }'); python3 -I tools/frame-check.py target/theo-pod.dis "__worker_task=43008" "player::__run_task=43008" "audio_out::__feed_task=2048" "TaskStorage<=$((main - 8192))"
 
-# Flash a credential-bearing image that logs each new stack high-water
-# mark of both cores, and record the log (t-328). Then sync, fetch covers
-# and download an episode to SD to reach the network task's deepest chain.
-stack-watch log="target/stack-watch.log" config="config/wifi.local.toml" port="": opencore-aacdec
-    THEO_WIFI_CONFIG={{quote(config)}} ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features local-network,stack-watch --monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee {{quote(log)}}
+# Flash an image that logs each new stack high-water mark of both cores,
+# and record the log (t-328). Set up Wi-Fi (screen or USB `WIFI`), then
+# sync, fetch covers and download an episode to SD to reach the network
+# task's deepest chain.
+stack-watch log="target/stack-watch.log" port="": opencore-aacdec
+    ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features stack-watch --monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee {{quote(log)}}
 
-# Compile a credential-bearing local image only with explicit opt-in. No hardware operation.
-build-network config="config/wifi.local.toml": opencore-aacdec
-    THEO_WIFI_CONFIG={{quote(config)}} ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo build --release --features local-network
-
-# Retain a linker map for the fully enabled memory-placement check.
-network-map config="config/wifi.local.toml": opencore-aacdec
-    THEO_WIFI_CONFIG={{quote(config)}} ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo rustc --release --features local-network -- -C link-arg=-Map=/tmp/theopod-network.map
+# Retain a linker map of the release image for the memory-placement check.
+network-map: opencore-aacdec
+    ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo rustc --release -- -C link-arg=-Map=/tmp/theopod-network.map
 
 # Create a NEW regular host image; never accepts an existing card/device path.
 prepare-image path sectors:
@@ -226,12 +226,13 @@ sd-format device sectors="":
 
 # Run the HAL-independent unit tests on the host.
 test: opencore-aacdec
-    RUSTUP_TOOLCHAIN=stable cargo test -p theo-alarm -p theo-text -p theo-stack-watch -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}}
+    RUSTUP_TOOLCHAIN=stable cargo test -p theo-alarm -p theo-text -p theo-wifi --features theo-wifi/store -p theo-stack-watch -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}}
     RUSTUP_TOOLCHAIN=stable cargo test -p theo-podcasts --example prepare_image --target {{host_target}}
     # The vendored esp-radio's TX gate (t-172) is dependency-free: test it alone.
     mkdir -p target/host
     RUSTUP_TOOLCHAIN=stable rustc --edition 2024 -D warnings --test vendor/esp-radio/src/wifi/tx_gate.rs -o target/host/tx_gate_tests
     target/host/tx_gate_tests
+    python3 -I tools/frame_check_tests.py
 
 # Sector-count bounds of the redb catalogue (open, scan, commit and each
 # podcast request at the scale target, ADR-0022; the first open of a fresh

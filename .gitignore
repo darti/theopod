@@ -4,5 +4,6 @@
 CLAUDE.local.md
 __pycache__/
 
-# Local Wi-Fi setup input; never part of a distributable release.
+# Former compiled Wi-Fi credentials (dropped, ADR-0051): a leftover copy
+# holds a real password, so it stays ignored.
 /config/wifi.local.toml

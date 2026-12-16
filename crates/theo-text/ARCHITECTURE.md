@@ -13,5 +13,6 @@ with these functions, because Slint has no substring.
 Lengths count `char`s, not grapheme clusters: the keyboard types only
 precomposed characters, so the two agree on what it types.
 
-Users: `tools/theo-sim` (`bind_keyboard`) now, the firmware from t-342.
+Users: `tools/theo-sim` (`bind_keyboard`) and the firmware (`src/wifi_ui.rs`,
+the `TextEdit` global).
 Tests: `src/lib_tests.rs` and the doctest (`just test`).

@@ -40,6 +40,16 @@ to it.
 - **Fake backend.** It is a UX-only duplicate of the `theo-podcasts` rules
   (scenarios, download states, played marking). It is never copied back into
   the firmware, which stays the source of truth.
+- Amendment (t-342, 2026-12-16): **Wi-Fi members and `TextEdit`.** The
+  contract gains the `wifi-*` members (`wifi-current`, `wifi-attempt`,
+  `wifi-state`, `wifi-scanning`, `wifi-failed-ssid`, `wifi-failure`,
+  `wifi-attempt-id`, `wifi-networks` with `rejected`, `wifi-scan`,
+  `wifi-connect`, `wifi-forget`, `wifi-cancel`; ADR-0051) and the pure `TextEdit` global (`append`, `erase`,
+  `passphrase-valid`; ADR-0049), plus the keyboard's `ready` property.
+  Unlike the podcast rules, the Wi-Fi rules are not duplicated: the
+  simulator's fake radio and the firmware both run `theo_wifi::Session`
+  and map its view with `theo_wifi::Shown`, so they push the same states.
+  The firmware binds them in `src/wifi_ui.rs`.
 
 ## Consequences
 

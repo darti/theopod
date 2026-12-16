@@ -5,6 +5,7 @@ use core::{
     cell::Cell,
     sync::atomic::{AtomicU32, Ordering},
 };
+use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, with_timeout};
 use embedded_io_async::{Read, Write};
 use embedded_tls::{
@@ -391,8 +392,16 @@ impl<B: Read> theo_podcasts::body::BodyRead for Body<'_, B> {
         };
         let t = self.timing;
         let read = Instant::now();
-        let n = with_timeout(BODY_STALL, self.reader.read(&mut buf[..limit]))
-            .await
+        let read_step = with_timeout(BODY_STALL, self.reader.read(&mut buf[..limit]));
+        let step = match select(read_step, super::job::aborted()).await {
+            Either::First(step) => step,
+            Either::Second(()) => {
+                // A radio action cut the job; the partial resumes (ADR-0029).
+                log::info!("network: body cut after {} B for the radio", self.total);
+                return Err(Error::Network);
+            }
+        };
+        let n = step
             .map_err(|_| {
                 log::warn!(
                     "network: body stalled after {} B in {} s, last store {} ms, slowest {} ms, at {} ms, internal heap free {} B",

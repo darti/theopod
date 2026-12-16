@@ -25,9 +25,10 @@ Read before any flash or serial monitoring. Flashing needs an explicit request.
   macOS: no reset observed on open, reattaches after each wake): through
   espflash the wake is replaced by a reset reported as `ChipPowerOn`
   (t-67).
-- `just stack-watch` (feature `stack-watch`, t-328, t-330) flashes a
-  credential-bearing image that paints core0's main stack and core1's SD
-  owner stack at start and logs `stack watch: … high-water U / S B, margin
+- `just stack-watch` (feature `stack-watch`, t-328, t-330) flashes an
+  image that carries no Wi-Fi credentials (set up Wi-Fi on screen or with
+  USB `WIFI` first) and paints core0's main stack and core1's SD owner
+  stack at start and logs `stack watch: … high-water U / S B, margin
   M B` each time a mark grows (scan every 5 s). The network task also logs
   core0's mark `after sync`, `after covers` and `after download` every time,
   grown or not (not after an idle poll); a step's own scan and log frames

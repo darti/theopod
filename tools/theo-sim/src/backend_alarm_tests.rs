@@ -106,7 +106,9 @@ fn asleep_freezes_everything_but_clock_and_alarm() {
     b.sleep();
     secs(&mut b, 10);
     assert_that!(b.now()).is_equal_to(START.plus_seconds(10));
-    assert_that!(b.network()).is_equal_to(crate::backend::Network::Connecting);
+    // Frozen in its boot scan (2 s awake would have ended it).
+    assert_that!(b.network()).is_equal_to(crate::backend::Network::Offline);
+    assert_that!(b.wifi().view().scanning).is_true();
 }
 
 #[test]
@@ -369,7 +371,7 @@ fn unsynced_clock_never_rings() {
 fn going_online_sets_the_time_and_the_next_ring() {
     let mut b = Backend::new(Scenario::NoWifi);
     b.set_wifi(true);
-    secs(&mut b, 3);
+    secs(&mut b, 5);
     assert_that!(b.clock_synced()).is_true();
     assert_that!(b.alarm_next()).is_equal_to(Some(tuesday_seven()));
 }
@@ -377,7 +379,7 @@ fn going_online_sets_the_time_and_the_next_ring() {
 #[test]
 fn going_offline_keeps_the_time() {
     let mut b = Backend::new(Scenario::Normal);
-    secs(&mut b, 3);
+    secs(&mut b, 5);
     b.set_wifi(false);
     assert_that!(b.clock_synced()).is_true();
 }

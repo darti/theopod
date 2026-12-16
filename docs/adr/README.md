@@ -19,7 +19,7 @@
 | [0015](0015-correct-ekv-publication-and-describe-sd-regions.md) | Correct EKV publication and describe checked SD regions | Local correction and descriptor API accepted; ekv parts amended by ADR-0022 |
 | [0016](0016-prove-shared-storage-and-linked-network-feasibility.md) | Prove shared storage and linked network feasibility | Software feasibility verified; firmware activation pending; audio authorities amended by ADR-0033 |
 | [0017](0017-store-bounded-podcast-identity-and-state.md) | Store bounded podcast identity and local state in EKV | Host catalogue implemented; ekv storage amended by ADR-0022, restart-only downloads by ADR-0029 |
-| [0018](0018-integrate-podcast-background-services.md) | Integrate bounded podcast background services | Implemented in software; hardware validation pending; SD HAL ownership amended by ADR-0023, audio authorities by ADR-0033 |
+| [0018](0018-integrate-podcast-background-services.md) | Integrate bounded podcast background services | Implemented in software; hardware validation pending; SD HAL ownership amended by ADR-0023, audio authorities by ADR-0033, Wi-Fi credentials by ADR-0051 |
 | [0019](0019-prepare-littlefs-at-mount-and-cache-sector-reads.md) | Prepare LittleFS at mount and cache sector reads | Implemented; board-verified on a log-only volume |
 | [0020](0020-store-media-in-raw-allocation-units.md) | Store media in raw allocation units and isolate failures per scope | Implemented in software; hardware validation pending |
 | [0021](0021-provision-layout-v2-on-the-device.md) | Provision layout v2 on the device | Amended by ADR-0022 (layout v3) |
@@ -50,5 +50,6 @@
 | [0046](0046-tell-the-ui-the-alarm-edge-cases.md) | Tell the UI the alarm edge cases | Accepted; firmware sources pending (t-261, t-273) |
 | [0047](0047-copy-a-day-to-the-school-days-in-the-backend.md) | Copy a day to the school days in the backend | Accepted; firmware binding pending (t-273) |
 | [0048](0048-wake-rows-carry-their-show-and-download.md) | Wake rows carry their show and download | Accepted; firmware source pending (t-273) |
-| [0049](0049-on-screen-keyboard-contract.md) | On-screen keyboard contract | Accepted; firmware use pending (t-342) |
+| [0049](0049-on-screen-keyboard-contract.md) | On-screen keyboard contract | Accepted; used by the firmware Wi-Fi screen (ADR-0051) |
 | [0050](0050-the-contract-carries-the-wall-clock.md) | The contract carries the wall clock | Accepted; firmware source pending (t-233) |
+| [0051](0051-store-wifi-networks-in-the-internal-flash.md) | Store Wi-Fi networks in the internal flash | Accepted; hardware confirmation pending; amends ADR-0018, ADR-0034, ADR-0049 |

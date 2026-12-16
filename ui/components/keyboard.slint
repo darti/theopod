@@ -14,8 +14,8 @@
 // Keys act on release and turn écume while the finger is down (PressArea).
 // ⌫ repeats while held, faster after 1.5 s, like the time picker.
 //
-// MVP: t-342 is its first user; until then only the theo-sim gallery
-// draws it, so the firmware does not compile it.
+// OK stays dimmed, and BOOT does nothing, until the owner says the text
+// is `ready` (a valid Wi-Fi password, t-342).
 
 import { Theme } from "../theme.slint";
 import { TextTitle, TextBody, TextLabel } from "../text.slint";
@@ -33,9 +33,10 @@ component KeyCap inherits Rectangle {
     in property <color> ink: Theme.ecume;
     in property <color> outline: transparent;
     in property <bool> accelerate: false;
+    in property <bool> enabled: true;
     callback activated();
 
-    property <bool> down: touch.inside;
+    property <bool> down: touch.inside && root.enabled;
     property <color> fg: root.down ? Theme.nuit : root.ink;
 
     border-radius: Theme.radius-banner;
@@ -63,6 +64,7 @@ component KeyCap inherits Rectangle {
     }
 
     touch := PressArea {
+        enabled: root.enabled;
         accelerate: root.accelerate;
         activated => { root.activated(); }
     }
@@ -76,6 +78,8 @@ export component Keyboard inherits Rectangle {
     // A password: the eye hides it behind dots (shown by default, so a
     // child typing alone sees the mistakes).
     in property <bool> secret;
+    // Whether OK accepts the text; dimmed otherwise.
+    in property <bool> ready: true;
     // One character, or " ".
     callback typed(string);
     callback erased();
@@ -84,7 +88,9 @@ export component Keyboard inherits Rectangle {
 
     // BOOT is Entrée.
     public function boot() {
-        root.accepted();
+        if (root.ready) {
+            root.accepted();
+        }
     }
 
     // PWR is Retour.
@@ -281,8 +287,9 @@ export component Keyboard inherits Rectangle {
         height: root.key-h;
         small: true;
         label: "OK";
-        fill: Theme.lagon;
-        ink: Theme.nuit;
+        enabled: root.ready;
+        fill: root.ready ? Theme.lagon : Theme.abysse;
+        ink: root.ready ? Theme.nuit : Theme.galet;
         activated => { root.accepted(); }
     }
 }

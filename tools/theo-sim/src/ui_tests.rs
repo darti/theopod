@@ -40,6 +40,9 @@ mod settings;
 #[path = "ui_keyboard_tests.rs"]
 mod keyboard;
 
+#[path = "ui_wifi_tests.rs"]
+mod wifi;
+
 #[path = "ui_clock_tests.rs"]
 mod clock;
 

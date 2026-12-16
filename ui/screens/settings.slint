@@ -1,9 +1,9 @@
-// Paramètres (t-341), opened from the Library's gear: Wi-Fi, adding a show
-// and erasing the episodes. The rows are not active yet; their actions come
-// with t-342 to t-344, which extend `ui/pod.slint`.
+// Paramètres (t-341), opened from the Library's gear: Wi-Fi (t-342), adding
+// a show and erasing the episodes. The last two are not active yet; their
+// actions come with t-343 and t-344, which extend `ui/pod.slint`.
 //
-// Focus: none. BOOT does nothing while every row is disabled; PWR and the
-// header go back to the Library.
+// Focus: none. BOOT does nothing; PWR and the header go back to the
+// Library.
 
 import { Theme } from "../theme.slint";
 import { TextBody } from "../text.slint";
@@ -12,7 +12,7 @@ import { Icon, Row } from "../components.slint";
 import { Header } from "common.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
 
-// One 80 px row: an icon, its label and a chevron, disabled for now.
+// One 80 px row: an icon, its label and a chevron.
 component SettingsRow inherits Row {
     in property <image> icon;
     in property <string> label;
@@ -43,6 +43,7 @@ component SettingsRow inherits Row {
 export component Settings inherits Rectangle {
     in property <bool> wide;
     callback back();
+    callback wifi();
 
     VerticalLayout {
         header := Header {
@@ -59,11 +60,10 @@ export component Settings inherits Rectangle {
             padding-right: Theme.list-margin;
             padding-top: Theme.s2;
             spacing: Theme.s2;
-            // MVP: t-342
             wifi := SettingsRow {
                 icon: Icons.wifi;
                 label: "Wi-Fi";
-                enabled: false;
+                clicked => { root.wifi(); }
             }
             // MVP: t-343
             add-show := SettingsRow {

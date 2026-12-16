@@ -58,6 +58,7 @@ mod sleep;
 pub(crate) mod stack_watch;
 pub(crate) mod storage;
 mod tls_aes;
+pub(crate) mod wifi_store;
 
 use core::fmt;
 
@@ -225,6 +226,8 @@ pub struct Board {
     /// Armed main watchdog: the UI loop must feed it.
     pub watchdog: Watchdog,
     pub wifi: esp_hal::peripherals::WIFI<'static>,
+    /// Internal flash: the network task keeps the known networks on it.
+    pub flash: esp_hal::peripherals::FLASH<'static>,
     pub usb: esp_hal::peripherals::USB_DEVICE<'static>,
 }
 
@@ -545,6 +548,7 @@ impl Board {
             sd_status,
             watchdog,
             wifi: peripherals.WIFI,
+            flash: peripherals.FLASH,
             usb: peripherals.USB_DEVICE,
         }
     }

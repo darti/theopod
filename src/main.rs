@@ -35,6 +35,8 @@ mod input;
 mod pod;
 mod podcasts;
 mod slint_backend;
+#[cfg(not(feature = "audio-bench"))]
+mod wifi_ui;
 
 use alloc::boxed::Box;
 
@@ -121,12 +123,13 @@ async fn main(spawner: Spawner) {
         sd_status,
         mut watchdog,
         wifi,
+        flash,
         usb,
     } = Board::init().await;
     device::spawn_storage(spawner, sd);
     #[cfg(not(feature = "audio-bench"))]
     device::spawn_audio(spawner);
-    podcasts::spawn(spawner, wifi, usb);
+    podcasts::spawn(spawner, wifi, flash, usb);
     input::spawn(spawner, button, deep_sleep, touch, imu);
     // Painting ran before the logger existed: report it now.
     #[cfg(feature = "stack-watch")]

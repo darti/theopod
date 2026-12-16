@@ -75,6 +75,32 @@
 //   already listed or a full playlist; `wake-move(id, index)` clamps the
 //   index to the playlist; `alarm-set-periodicity(p, current)` makes today's
 //   week `current` (ignored for `every-week`).
+//
+// Wi-Fi (t-342, ADR-0051). The rules live in `crates/theo-wifi` (`Session`),
+// shared by the simulator and the firmware; the UI only shows its `View`.
+// Firmware binding: src/wifi_ui.rs (the network task's view, pushed on the
+// 250 ms tick).
+// - `wifi-current`: the joined network, "" when none. `wifi-attempt`: the
+//   network being tried, "" when none.
+// - `wifi-state`: `connected` also while the clock is not set yet;
+//   `wrong-password` / `unreachable` until the next scan or attempt (a
+//   failed attempt rescans, which can turn it `offline`).
+// - `wifi-failed-ssid` / `wifi-failure`: the last failed attempt, kept
+//   until a manual attempt or its network joins; "" and `offline` when
+//   none. Error messages read these, not `wifi-state`.
+// - `wifi-networks`: the nearby networks of the last scan, the joined one
+//   excluded, at most 12, known first then by falling signal. Hidden and
+//   unsupported (Enterprise, WEP) networks are not listed. `bars` is 1..=3;
+//   `rejected` marks a known network whose stored password was refused
+//   this session.
+// - `wifi-attempt-id` counts the attempts started (changes on each one).
+// - `wifi-connect(ssid, password)`: "" uses the stored password, or none
+//   for an open network. A password must be 8..=63 printable ASCII
+//   characters or 64 hex digits; the backend ignores any other, so the UI
+//   only offers to join a valid one. Passwords are never logged.
+// - `wifi-forget(ssid)` forgets a known network (leaving it when joined);
+//   `wifi-cancel()` abandons the attempt in progress. Callbacks ignore an
+//   empty or over-long (> 32 bytes) ssid.
 
 export enum DownloadState { queued, downloading, downloaded, failed }
 export enum PlaybackState { stopped, playing, paused }
@@ -83,6 +109,8 @@ export enum NetworkState { offline, connecting, online }
 export enum AlarmPeriodicity { every-week, every-other-week }
 export enum AlarmWeek { a, b }
 export enum AlarmRing { idle, ringing, snoozed }
+
+export enum WifiState { offline, connecting, connected, wrong-password, unreachable }
 
 export struct Show { id: int, title: string, unplayed: int }
 
@@ -101,6 +129,8 @@ export struct Episode {
 }
 
 export struct AlarmDay { enabled: bool, minute: int }
+
+export struct WifiNetwork { ssid: string, secured: bool, known: bool, rejected: bool, bars: int }
 
 export struct WakeEpisode {
     id: int,
@@ -176,4 +206,33 @@ export global Pod {
     callback wake-remove(int);
     // (id, new index)
     callback wake-move(int, int);
+
+    in property <string> wifi-current;
+    in property <string> wifi-attempt;
+    in property <WifiState> wifi-state;
+    in property <bool> wifi-scanning;
+    in property <[WifiNetwork]> wifi-networks;
+    in property <string> wifi-failed-ssid;
+    // Sticky last failure; `offline` means none.
+    in property <WifiState> wifi-failure;
+    in property <int> wifi-attempt-id;
+    callback wifi-scan();
+    // (ssid, password: "" = stored or open)
+    callback wifi-connect(string, string);
+    callback wifi-forget(string);
+    callback wifi-cancel();
+}
+
+// Text editing for a keyboard's owner (ADR-0049, t-342): Slint has no
+// substring, so the backend binds these to `theo_text` and `theo_wifi`.
+// Pure: no state, nothing logged.
+export global TextEdit {
+    // (text, key, max characters, max bytes): `text` + `key`, or `text`
+    // unchanged when the key would pass either maximum.
+    pure callback append(string, string, int, int) -> string;
+    // `text` without its last character.
+    pure callback erase(string) -> string;
+    // Whether `text` is a valid WPA password: 8..=63 printable ASCII
+    // characters or 64 hex digits.
+    pure callback passphrase-valid(string) -> bool;
 }

@@ -1,0 +1,23 @@
+[package]
+name = "theo-wifi"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Wi-Fi credentials, known networks and scan list rules of the Theo Pod, HAL-independent"
+
+[features]
+# Flash store of the known networks (needs `sequential-storage`).
+store = ["dep:sequential-storage", "dep:embedded-storage-async"]
+
+[dependencies]
+embedded-storage-async = { workspace = true, optional = true }
+sequential-storage = { workspace = true, optional = true }
+heapless.workspace = true
+snafu.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+embassy-futures.workspace = true
+speculoos.workspace = true

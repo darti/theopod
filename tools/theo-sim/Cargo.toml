@@ -28,8 +28,12 @@ i-slint-backend-winit = { version = "=1.18.1", default-features = false, feature
 theo-alarm.workspace = true
 theo-text.workspace = true
 theo-drivers.workspace = true
+# Connection rules shared with the firmware (t-342); no `store`: the fake
+# backend keeps the known networks in memory.
+theo-wifi.workspace = true
+heapless.workspace = true
 png.workspace = true
-snafu.workspace = true
+snafu = { workspace = true, features = ["std"] }
 
 [build-dependencies]
 slint-build.workspace = true

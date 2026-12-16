@@ -38,8 +38,7 @@ NEVER:
 changes in `crates/theo-drivers`; `just audit` after dependency changes;
 `just test-catalogue-bounds` after changing the catalogue, redb backend or
 sync; `just frame-check` after changing the SD owner, podcast runtime or
-network task (see `calibration-sd-logging.md`; it leaves a placeholder-
-credential image in `target/`, rebuild before flashing).
+network task (see `calibration-sd-logging.md`).
 `just sim` runs the UI on the host with live reload (`just sim-static`
 without); `ui/pod.slint` is the UI <-> firmware contract (see ADR-0034).
 Never flash or monitor (`flash`, `monitor`, `run`, `flash-monitor`,

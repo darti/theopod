@@ -3,7 +3,7 @@ use speculoos::prelude::*;
 
 fn backend() -> fake::Backend {
     let mut b = fake::Backend::new(fake::Scenario::Normal);
-    b.tick(std::time::Duration::from_secs(3));
+    b.tick(std::time::Duration::from_secs(5));
     b
 }
 

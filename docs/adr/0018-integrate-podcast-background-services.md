@@ -1,6 +1,6 @@
 # ADR-0018: Integrate bounded podcast background services
 
-- Status: Implemented in software; hardware validation pending. SD HAL ownership amended by ADR-0023; permitted audio authorities by ADR-0033.
+- Status: Implemented in software; hardware validation pending. SD HAL ownership amended by ADR-0023; permitted audio authorities by ADR-0033; Wi-Fi credentials by ADR-0051.
 - Date: 2026-11-01
 - Related: t-110, t-105; implements ADR-0016/0017 contracts.
 
@@ -94,7 +94,9 @@ No allocation failure authorizes weaker trust or storage initialization.
 
 Credentials are parsed from ignored local TOML only with explicit `local-network`
 opt-in. `THEO_WIFI_CONFIG` supports a synthetic compile fixture without touching
-real setup. Release/default builds do not read or embed local credentials. The
+real setup. Release/default builds do not read or embed local credentials.
+(Superseded by ADR-0051: no image embeds credentials any more; networks are
+chosen on the device and stored in the internal flash.) The
 USB receive-only command channel supplies trusted current UTC after every boot/
 sleep, follows, mark-read, sync, retry and phase status. UTC advances by monotonic
 uptime and expires after24h. It is never read from a card, build date, HTTP header
@@ -132,7 +134,8 @@ and physical power-loss durability remain separate hardware validation work.
 
 `just fmt`, `just check`, `just test` (464 passed, six explicit long-sweep
 ignores), `just lint`, `just audit`, `just security-audit`, `just build` and
-`just network-map /tmp/theopod-final-network-fixture.toml` pass. The latter uses
+`just network-map /tmp/theopod-final-network-fixture.toml` (recipe since
+changed, ADR-0051) pass. The latter uses
 synthetic credentials and retains the complete network path. Both audit tools
 use only the two explicitly authorized advisory exceptions described in
 [podcast-security-assessment.md](../podcast-security-assessment.md).

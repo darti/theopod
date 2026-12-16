@@ -3,15 +3,21 @@ use crate::device::{network, storage};
 use embassy_executor::Spawner;
 use embassy_time::Timer;
 use esp_hal::{
-    peripherals::{USB_DEVICE, WIFI},
+    peripherals::{FLASH, USB_DEVICE, WIFI},
     usb::usb_serial_jtag::UsbSerialJtag,
 };
 use theo_podcasts::{
     runtime::{Command, Reply},
     setup::{SetupCommand, SetupInput},
 };
-pub fn spawn(spawner: Spawner, wifi: WIFI<'static>, usb: USB_DEVICE<'static>) {
-    spawner.spawn(network::run(wifi).expect("network once"));
+use theo_wifi::Request;
+pub fn spawn(
+    spawner: Spawner,
+    wifi: WIFI<'static>,
+    flash: FLASH<'static>,
+    usb: USB_DEVICE<'static>,
+) {
+    network::start(spawner, wifi, flash);
     spawner.spawn(setup(usb).expect("USB setup once"));
     #[cfg(not(feature = "audio-bench"))]
     crate::device::library::spawn(spawner);
@@ -88,6 +94,15 @@ async fn setup(usb: USB_DEVICE<'static>) {
                     #[cfg(feature = "audio-bench")]
                     Ok(SetupCommand::Play(_) | SetupCommand::Stop | SetupCommand::Volume(_)) => {
                         Err(())
+                    }
+                    // Joins like the Wi-Fi screen, stored on success (t-342).
+                    // The network task logs the request, password redacted.
+                    Ok(SetupCommand::Wifi { ssid, passphrase }) => {
+                        let request = Request::Connect {
+                            ssid,
+                            passphrase: Some(passphrase),
+                        };
+                        network::wifi::request(request).map(|_| ()).ok_or(())
                     }
                     Err(_) => Err(()),
                 };

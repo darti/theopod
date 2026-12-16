@@ -281,13 +281,18 @@ coverage. `just check`/`just lint` also check the standalone crate for Xtensa.
 
 ### Local Radio France setup
 
-Normal builds remain offline. Copy `config/wifi.example.toml` to ignored
-`config/wifi.local.toml`, fill in the WPA2 credentials, then explicitly run
-`just build-network`. This only builds an image; it does not flash or touch a
-card. Credentials are embedded in that local binary: do not distribute it.
-Normal `just build` and release automation do not read the local configuration.
-`just build-network /tmp/fixture.toml` can verify the enabled build with dummy
-credentials.
+The firmware embeds no Wi-Fi credentials: every image, released or local,
+starts with no known network. Pick one in Paramètres › Wi-Fi and type its
+password on the keyboard, or send `WIFI <ssid> <password>` over the USB setup
+channel (uppercase `WIFI`, split at the last space: the SSID may hold spaces,
+the password may not). The USB command cannot join an open network: it
+refuses an empty password; join open networks from the screen. A network is
+stored, at most 5, in the internal flash's `nvs` partition once it associates
+and gets an address; `erase-flash` forgets them, a normal reflash keeps them.
+Passwords are stored in plaintext: a USB flash dump reveals them
+([ADR-0051](docs/adr/0051-store-wifi-networks-in-the-internal-flash.md)).
+The radio joins without the clock; sync, covers and downloads still wait for
+the trusted time (`TIME` over USB).
 
 Podcasts require a versioned card layout (v3), made only by `just
 prepare-image` or `just sd-provision-v3` below. Existing whole-card LittleFS
@@ -360,5 +365,5 @@ require separately authorized hardware tests; no hardware action is part of
 these host/compile checks. See [ADR-0018](docs/adr/0018-integrate-podcast-background-services.md).
 
 Verification: `just fmt`, `just check`, `just test`, `just lint`, `just audit`,
-`just build`, and `just build-network /tmp/fixture.toml` with synthetic credentials.
+`just build` and `just frame-check`.
 `just test` also runs the new-image tool's tests. Database recovery checks are described above.

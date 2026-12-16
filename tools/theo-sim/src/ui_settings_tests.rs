@@ -1,5 +1,6 @@
-//! Paramètres (t-341): opened from the Library's gear, three rows not
-//! active yet. PWR and the header go back to the Library; BOOT does nothing.
+//! Paramètres (t-341): opened from the Library's gear; Wi-Fi opens its
+//! screen (t-342, `ui_wifi_tests.rs`), the two other rows are not active
+//! yet. PWR and the header go back to the Library; BOOT does nothing.
 
 use super::*;
 
@@ -105,12 +106,13 @@ fn ui_settings_header_tap_goes_back() {
     assert_that!(ui.calls()).is_equal_to(vec!["select-show 1".to_owned()]);
 }
 
-/// A tap on each row stays on Paramètres: PWR then goes back to the Library.
+/// A tap on each inactive row stays on Paramètres: PWR then goes back to
+/// the Library.
 #[test]
-fn ui_settings_rows_are_disabled() {
+fn ui_settings_inactive_rows_stay_on_settings() {
     let ui = settings_ui(PORTRAIT);
     ui.open_settings();
-    for row in ["Settings::wifi", "Settings::add-show", "Settings::erase"] {
+    for row in ["Settings::add-show", "Settings::erase"] {
         ui.tap_id(row, 0);
         ui.boot();
     }

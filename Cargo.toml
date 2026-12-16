@@ -1,6 +1,6 @@
 [workspace]
 exclude = ["vendor/littlefs", "vendor/esp-radio"]
-members = ["crates/theo-alarm", "crates/theo-drivers", "crates/theo-frame-dump", "crates/theo-storage", "crates/theo-podcasts", "crates/theo-audio", "crates/theo-stack-watch", "crates/theo-text", "tools/aacdec-fuzz", "tools/frame-png", "tools/theo-sim"]
+members = ["crates/theo-alarm", "crates/theo-drivers", "crates/theo-frame-dump", "crates/theo-storage", "crates/theo-podcasts", "crates/theo-audio", "crates/theo-stack-watch", "crates/theo-text", "crates/theo-wifi", "tools/aacdec-fuzz", "tools/frame-png", "tools/theo-sim"]
 
 [workspace.package]
 edition = "2024"
@@ -22,12 +22,14 @@ embassy-time = "0.5"
 embedded-hal = "1.0"
 embedded-hal-async = "1.0"
 embedded-io-async = "0.7"
+embedded-storage-async = "0.4"
 esp-alloc = { version = "0.11", features = ["esp32s3"] }
 esp-backtrace = { version = "0.20", features = ["esp32s3", "panic-handler", "println"] }
 esp-bootloader-esp-idf = { version = "0.6", features = ["esp32s3"] }
 # `unstable` exposes the half-duplex QSPI API; keep the `~1.2` pin because
 # unstable APIs are outside esp-hal's semver guarantees.
 esp-hal = { version = "~1.2", features = ["esp32s3", "unstable"] }
+esp-storage = { version = "0.10", features = ["esp32s3", "embedded-storage"] }
 esp-println = { version = "0.18", features = ["esp32s3", "log-04"] }
 esp-rtos = { version = "0.4", features = ["embassy", "esp32s3", "esp-radio", "esp-alloc"] }
 ghash = { version = "0.6", default-features = false }
@@ -38,15 +40,19 @@ sdio = "0.5.1"
 png = "0.18"
 slint = { version = "1.18", default-features = false, features = ["compat-1-2", "unsafe-single-threaded", "libm", "renderer-software"] }
 slint-build = "1.18"
-snafu = "0.8"
+sequential-storage = { version = "8.0", default-features = false }
+snafu = { version = "0.8", default-features = false, features = ["rust_1_81"] }
 sha2 = { version = "0.11", default-features = false }
 speculoos = "0.13"
+heapless = { version = "0.9", default-features = false }
+zeroize = { version = "1.9", default-features = false }
 static_cell = "2.1"
 # `IntoStaticStr` only; no_std without default features.
 strum = { version = "0.28", default-features = false, features = ["derive"] }
 theo-alarm = { path = "crates/theo-alarm" }
 theo-drivers = { path = "crates/theo-drivers" }
 theo-text = { path = "crates/theo-text" }
+theo-wifi = { path = "crates/theo-wifi" }
 theo-frame-dump = { path = "crates/theo-frame-dump" }
 theo-storage = { path = "crates/theo-storage" }
 theo-podcasts = { path = "crates/theo-podcasts" }
@@ -71,7 +77,7 @@ embedded-io-async.workspace = true
 embassy-crypto = { git = "https://github.com/embassy-rs/embassy", rev = "443643e3291cad2b46d536b708bc2fc8fe2b17ab" }
 theo-podcasts.workspace = true
 theo-audio.workspace = true
-heapless = { version = "0.9", default-features = false }
+heapless.workspace = true
 allocator-api2.workspace = true
 aligned.workspace = true
 bytemuck.workspace = true
@@ -89,6 +95,7 @@ esp-backtrace.workspace = true
 esp-bootloader-esp-idf.workspace = true
 esp-hal.workspace = true
 esp-println.workspace = true
+esp-storage.workspace = true
 esp-rtos.workspace = true
 log.workspace = true
 littlefs-rust.workspace = true
@@ -97,12 +104,12 @@ slint.workspace = true
 static_cell.workspace = true
 theo-drivers.workspace = true
 theo-storage.workspace = true
+theo-text.workspace = true
+theo-wifi = { workspace = true, features = ["store"] }
 theo-frame-dump = { workspace = true, optional = true }
 theo-stack-watch = { workspace = true, optional = true }
 
 [features]
-# Explicit one-time provisioning build only; never enabled by normal flash.
-local-network = []
 sd-provision = []
 sd-check = ["sleep-check"]
 # Prints the framebuffer to the serial log after the first frame and after
@@ -136,7 +143,6 @@ stack-watch = ["dep:theo-stack-watch"]
 
 [build-dependencies]
 slint-build.workspace = true
-toml = "1.1"
 
 # Speed over size (t-157, ADR-0025): the 16 MB app partition has room.
 [profile.release]

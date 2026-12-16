@@ -3,6 +3,7 @@
 mod bind;
 mod bind_alarm;
 mod bind_keyboard;
+mod bind_wifi;
 mod keys;
 mod zoom;
 
@@ -15,9 +16,7 @@ use i_slint_backend_winit::{EventResult, WinitWindowAccessor, winit};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, PhysicalSize};
 use theo_sim::snapshot;
-use theo_sim::{
-    Backend, Boot, BootAction, Clock, LONG_PRESS_MS, Network, Orientation, Rotation, Scenario,
-};
+use theo_sim::{Backend, Boot, BootAction, Clock, LONG_PRESS_MS, Orientation, Rotation, Scenario};
 
 use bind::PodModels;
 use bind_alarm::AlarmModels;
@@ -75,6 +74,7 @@ impl Sim {
         if let Some(device) = self.device.upgrade() {
             bind::push(&backend, &self.models, &device.global::<Pod>());
             bind_alarm::push(&backend, &self.alarm_models, &device.global::<Pod>());
+            bind_wifi::push(&backend.wifi().view(), &device.global::<Pod>());
         }
         if let Some(control) = self.control.upgrade() {
             let speed = self.clock.borrow().speed();
@@ -344,7 +344,7 @@ impl Sim {
             }
             Action::Wifi => {
                 let mut backend = self.backend.borrow_mut();
-                let on = backend.network() != Network::Offline;
+                let on = backend.wifi_available();
                 backend.set_wifi(!on);
             }
             Action::Charge => {
@@ -452,6 +452,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let control = ControlWindow::new()?;
     let gallery = GalleryWindow::new()?;
     bind_keyboard::connect(&gallery);
+    bind_wifi::gallery_sample(&gallery.global::<Pod>());
 
     let (width, height) = Orientation::Portrait.size();
     device.window().set_size(PhysicalSize::new(width, height));
@@ -460,6 +461,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let backend = Rc::new(RefCell::new(Backend::new(Scenario::Normal)));
     let models = Rc::new(PodModels::install(&device.global::<Pod>()));
     bind::connect(&backend, &device.global::<Pod>());
+    bind_wifi::connect(&backend, &device.global::<Pod>());
+    bind_keyboard::connect_edit(&device.global::<TextEdit>());
     let alarm_models = AlarmModels::install(&device.global::<Pod>());
     bind_alarm::connect(&backend, &device.global::<Pod>());
 

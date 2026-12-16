@@ -1,0 +1,98 @@
+//! Catalogue jobs the radio cuts before a scan, a connect or a disconnect.
+//!
+//! esp-radio serves one operation at a time; a job's network waits fail as
+//! `Error::Network` while the radio holds the cut (t-342).
+use core::{
+    future::{Future, poll_fn},
+    sync::atomic::{AtomicBool, Ordering},
+    task::Poll,
+};
+use embassy_sync::waitqueue::AtomicWaker;
+use embassy_time::{Duration, with_timeout};
+
+use super::WAKE;
+
+/// Bound of the wait for an aborted job to end.
+const JOB_END: Duration = Duration::from_secs(10);
+/// A catalogue job (sync, covers or download) is running.
+static JOB_RUNNING: AtomicBool = AtomicBool::new(false);
+static JOB_WAKER: AtomicWaker = AtomicWaker::new();
+/// Raised by the radio: the job's network waits fail as `Error::Network`.
+static ABORT: AtomicBool = AtomicBool::new(false);
+static ABORT_WAKER: AtomicWaker = AtomicWaker::new();
+
+/// Marks a catalogue job running until dropped.
+pub(super) struct Job;
+
+impl Job {
+    pub(super) fn start() -> Self {
+        JOB_RUNNING.store(true, Ordering::Release);
+        Self
+    }
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        JOB_RUNNING.store(false, Ordering::Release);
+        JOB_WAKER.wake();
+    }
+}
+
+/// Resolves once the radio aborts the running job.
+pub(super) fn aborted() -> impl Future<Output = ()> {
+    poll_fn(|cx| {
+        ABORT_WAKER.register(cx.waker());
+        if ABORT.load(Ordering::Acquire) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+}
+
+/// Whether a catalogue job is running.
+pub(super) fn running() -> bool {
+    JOB_RUNNING.load(Ordering::Acquire)
+}
+
+/// Keeps the catalogue job cut for one radio action.
+pub(super) struct Abort {
+    /// A job was running and waits for `WAKE` to resume.
+    cut: bool,
+}
+
+impl Drop for Abort {
+    fn drop(&mut self) {
+        ABORT.store(false, Ordering::Release);
+        if self.cut {
+            WAKE.signal(());
+        }
+    }
+}
+
+/// Cuts the running job and keeps new ones failing until dropped.
+///
+/// A cut job fails as an ordinary network error, so a download keeps its
+/// partial and resumes (ADR-0029) once the guard drops and wakes it.
+pub(super) async fn abort_job() -> Abort {
+    ABORT.store(true, Ordering::Release);
+    ABORT_WAKER.wake();
+    let cut = JOB_RUNNING.load(Ordering::Acquire);
+    if cut {
+        let ended = poll_fn(|cx| {
+            JOB_WAKER.register(cx.waker());
+            if JOB_RUNNING.load(Ordering::Acquire) {
+                Poll::Pending
+            } else {
+                Poll::Ready(())
+            }
+        });
+        if with_timeout(JOB_END, ended).await.is_err() {
+            log::warn!(
+                "wifi: job still running {} s after its abort",
+                JOB_END.as_secs()
+            );
+        }
+    }
+    Abort { cut }
+}

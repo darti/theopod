@@ -8,12 +8,11 @@ use std::time::Duration;
 use theo_alarm::LocalTime;
 
 use crate::alarm::{self, Alarm};
+use crate::backend_wifi::FakeWifi;
 use crate::catalogue;
 
 pub use periods::{PeriodCount, Published, UNDATED};
 
-/// Seconds Wi-Fi needs to go from `Connecting` to `Online`.
-const CONNECT_SECONDS: u32 = 3;
 /// Download progress gained per simulated second, in percent.
 const DOWNLOAD_STEP: u8 = 5;
 /// Progress at which a `DownloadFailure` download fails.
@@ -29,7 +28,7 @@ const NANOS_PER_SECOND: u128 = 1_000_000_000;
 pub enum Scenario {
     /// Everything works.
     Normal,
-    /// Wi-Fi never becomes available.
+    /// The Wi-Fi air is empty until switched on.
     NoWifi,
     /// Downloads fail once they reach 40 %.
     DownloadFailure,
@@ -97,7 +96,7 @@ pub enum Playback {
     Paused,
 }
 
-/// Wi-Fi state.
+/// Wi-Fi state, derived from the fake radio's session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Network {
     /// No link.
@@ -153,9 +152,7 @@ pub struct Backend {
     current: Option<u32>,
     playback: Playback,
     volume: u8,
-    wifi: bool,
-    network: Network,
-    connecting_s: u32,
+    wifi: FakeWifi,
     battery: u8,
     battery_s: u32,
     charging: bool,
@@ -174,7 +171,6 @@ impl Backend {
     pub fn new(scenario: Scenario) -> Self {
         let (shows, episodes) = catalogue::seed(scenario);
         let library = !episodes.is_empty();
-        let wifi = scenario != Scenario::NoWifi;
         Self {
             scenario,
             shows,
@@ -185,13 +181,7 @@ impl Backend {
             current: None,
             playback: Playback::Stopped,
             volume: 61,
-            wifi,
-            network: if wifi {
-                Network::Connecting
-            } else {
-                Network::Offline
-            },
-            connecting_s: 0,
+            wifi: FakeWifi::new(scenario),
             battery: if scenario == Scenario::LowBattery {
                 5
             } else {
@@ -203,7 +193,7 @@ impl Backend {
             asleep: false,
             now: alarm::START,
             // Without Wi-Fi since boot the time is not set yet.
-            clock_synced: wifi,
+            clock_synced: scenario != Scenario::NoWifi,
             alarm: Alarm::seed(library),
         }
     }
@@ -246,17 +236,14 @@ impl Backend {
     }
 
     fn step_network(&mut self) {
-        if self.network == Network::Connecting {
-            self.connecting_s += 1;
-            if self.connecting_s >= CONNECT_SECONDS {
-                self.network = Network::Online;
-                self.clock_synced = true;
-            }
+        self.wifi.advance(Duration::from_secs(1));
+        if self.network() == Network::Online {
+            self.clock_synced = true;
         }
     }
 
     fn step_downloads(&mut self) {
-        if self.network != Network::Online {
+        if self.network() != Network::Online {
             return;
         }
         let failing = self.scenario == Scenario::DownloadFailure;
@@ -423,18 +410,27 @@ impl Backend {
         }
     }
 
-    /// Simulator control: Wi-Fi becomes available or drops.
+    /// Simulator control: the Wi-Fi air comes on (a scan starts) or goes
+    /// off (the connection drops).
     pub fn set_wifi(&mut self, available: bool) {
-        if self.wifi == available {
-            return;
-        }
-        self.wifi = available;
-        self.connecting_s = 0;
-        self.network = if available {
-            Network::Connecting
-        } else {
-            Network::Offline
-        };
+        self.wifi.set_air(available);
+    }
+
+    /// Returns whether the Wi-Fi air is on.
+    #[must_use]
+    pub fn wifi_available(&self) -> bool {
+        self.wifi.air()
+    }
+
+    /// Returns the fake Wi-Fi radio.
+    #[must_use]
+    pub fn wifi(&self) -> &FakeWifi {
+        &self.wifi
+    }
+
+    /// Hands a Wi-Fi request from the Settings screen to the radio.
+    pub fn wifi_request(&mut self, request: theo_wifi::Request) {
+        self.wifi.request(request);
     }
 
     /// Simulator control: the charging cable is plugged or unplugged.
@@ -500,10 +496,14 @@ impl Backend {
         self.ring_volume().unwrap_or(self.volume)
     }
 
-    /// Returns the Wi-Fi state.
+    /// Returns the Wi-Fi state: online once the session is connected.
     #[must_use]
     pub fn network(&self) -> Network {
-        self.network
+        match theo_wifi::link(self.wifi.state()) {
+            theo_wifi::Link::Online => Network::Online,
+            theo_wifi::Link::Connecting => Network::Connecting,
+            theo_wifi::Link::Offline => Network::Offline,
+        }
     }
 
     /// Returns the battery level, 0 to 100.

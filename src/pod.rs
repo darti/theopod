@@ -18,13 +18,14 @@ use theo_podcasts::{
 };
 
 use crate::{
-    DownloadState, Episode, MainWindow, NetworkState, Period, PlaybackState, Pod, Show,
+    DownloadState, Episode, MainWindow, NetworkState, Period, PlaybackState, Pod, Show, TextEdit,
     device::{
         library::{self, Action, Selection, Snapshot},
         network::{self, Link},
         player::{self, Request},
         set_volume, volume,
     },
+    wifi_ui,
 };
 
 /// Push period: at most 4 property changes a second.
@@ -145,10 +146,15 @@ pub fn bind(ui: &MainWindow) -> Binding {
     let state = Rc::new(RefCell::new(State::default()));
     let window = ui.as_weak();
     connect(&pod, &state, &window, &models);
+    let wifi = wifi_ui::Screen::new();
+    wifi_ui::connect(&pod, &wifi);
+    wifi_ui::connect_edit(&ui.global::<TextEdit>());
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, TICK, move || {
         if let Some(ui) = window.upgrade() {
-            push(&ui.global::<Pod>(), &state, &models);
+            let pod = ui.global::<Pod>();
+            push(&pod, &state, &models);
+            wifi_ui::push(&pod, &wifi);
         }
     });
     Binding { _timer: timer }
@@ -534,7 +540,11 @@ fn episode_row(episode: &EpisodeRow) -> Episode {
 ///
 /// The simulator's `bind::sync`: a changed id sequence replaces the vector
 /// (resetting a bound list's scroll), otherwise only differing rows change.
-fn sync<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>, id: impl Fn(&T) -> i32) {
+pub(crate) fn sync<T: Clone + PartialEq + 'static>(
+    model: &VecModel<T>,
+    rows: Vec<T>,
+    id: impl Fn(&T) -> i32,
+) {
     let same_ids = model.row_count() == rows.len()
         && rows
             .iter()

@@ -1,34 +1,40 @@
 //! Selected Wi-Fi/DNS/strict TLS/streaming HTTP adapter (ADR-0016).
+//!
+//! The radio starts at boot, without the SD card or the trusted time; the
+//! catalogue work ([`catalogue`]) waits for both and runs while connected.
 use core::{
     future::Future,
     sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
 };
 use embassy_crypto_rustcrypto as _;
-use embassy_futures::select::{Either, select};
-use embassy_net::StackResources;
+use embassy_executor::Spawner;
+use embassy_futures::select::{Either, Either3, select, select3};
+use embassy_net::{Stack, StackResources};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, with_timeout};
 use embedded_tls::TlsClock;
-use esp_hal::peripherals::WIFI;
-use esp_radio::wifi::{
-    AuthenticationMethodConfig, Config, ControllerConfig, Interface, WifiController,
-    sta::StationConfig,
-};
+use esp_hal::peripherals::{FLASH, WIFI};
+use esp_radio::wifi::{Config, ControllerConfig, Interface, WifiController, sta::StationConfig};
 use static_cell::StaticCell;
 use theo_podcasts::{
     catalogue::EpisodeId,
     runtime::{Command, Reply},
 };
+pub use theo_wifi::Link;
+use theo_wifi::State;
 
 mod audio;
+mod catalogue;
 mod covers;
+mod job;
 mod sync;
 mod transfer;
-use audio::AudioIo;
-use sync::synchronize;
-use transfer::Buffers;
+pub mod wifi;
+use super::wifi_store::{self, Region};
 
 static RF_READY: AtomicBool = AtomicBool::new(false);
+/// DHCP is up on the current association; lowered on link down.
+static LINK_UP: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
 static STOP_WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -56,8 +62,29 @@ pub fn trusted_time(unix: u32) {
     UTC.store(unix, Ordering::Release);
     sync();
 }
+/// The status code: storage loss and STOP, then the radio, then the catalogue.
+///
+/// The catalogue writes [`STATUS`]; the radio's state is the network
+/// task's view ([`wifi::state`]), so a reconnect never leaves a stale
+/// catalogue code behind.
+fn status_code() -> u8 {
+    let catalogue = STATUS.load(Ordering::Acquire);
+    if matches!(catalogue, 8 | 9) {
+        return catalogue;
+    }
+    match wifi::state() {
+        State::Offline => 0,
+        State::WaitingForTime => 1,
+        State::Connecting => 2,
+        State::WrongPassword => 11,
+        State::Unreachable => 12,
+        // Connected before the catalogue's first step.
+        State::Connected if catalogue == 0 => 3,
+        State::Connected => catalogue,
+    }
+}
 pub fn status() -> &'static str {
-    match STATUS.load(Ordering::Acquire) {
+    match status_code() {
         1 => "waiting for current UTC",
         2 => "connecting",
         3 => "ready",
@@ -68,28 +95,19 @@ pub fn status() -> &'static str {
         8 => "storage unavailable until reboot",
         9 => "stopped",
         10 => "network retry scheduled",
-        _ => "offline (local Wi-Fi configuration required)",
+        11 => "Wi-Fi password refused",
+        12 => "Wi-Fi network unreachable",
+        _ => "offline (choose a network on the device, or `WIFI <ssid> <password>`)",
     }
 }
-/// Coarse network state shown by the UI (t-270).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Link {
-    Offline,
-    Connecting,
-    /// Connected: ready, synchronizing or downloading.
-    Online,
+/// Whether catalogue work may run: DHCP up and a trusted time.
+pub fn catalogue_ready() -> bool {
+    LINK_UP.load(Ordering::Acquire) && Clock::now().is_some()
 }
-
-/// The [`Link`] behind the current [`status`].
+/// The banner's state: the radio's alone, so joined without a card is
+/// online (t-342).
 pub fn link() -> Link {
-    match STATUS.load(Ordering::Acquire) {
-        // Associated, still waiting for the time or the access point.
-        1 | 2 => Link::Connecting,
-        // Connected; 6 only waits for free space on the card.
-        3..=6 => Link::Online,
-        // TLS rejected, storage gone, stopped, retry later, or no Wi-Fi.
-        _ => Link::Offline,
-    }
+    theo_wifi::link(wifi::state())
 }
 
 /// Marks `id` read, then lets the network task reconsider downloads.
@@ -135,15 +153,39 @@ impl TlsClock for Clock {
     }
 }
 use theo_podcasts::worker::{self, Error};
-async fn bounded<T>(seconds: u64, future: impl Future<Output = T>) -> Result<T, Error> {
+/// Bounds a job's network wait; STOP or a radio action cut it.
+///
+/// A cut reads as `Error::Network`, so a download resumes (ADR-0029).
+/// Not `async`: each async layer stores its future twice (argument and
+/// awaitee), and a TLS handshake would double the network future.
+fn bounded<T>(
+    seconds: u64,
+    future: impl Future<Output = T>,
+) -> impl Future<Output = Result<T, Error>> {
+    guarded(seconds, future, job::aborted())
+}
+/// Bounds a wait; only STOP ends it early.
+fn timed<T>(
+    seconds: u64,
+    future: impl Future<Output = T>,
+) -> impl Future<Output = Result<T, Error>> {
+    guarded(seconds, future, core::future::pending::<()>())
+}
+/// Bounds `future` by `seconds`; STOP or `cut` end it early.
+async fn guarded<T>(
+    seconds: u64,
+    future: impl Future<Output = T>,
+    cut: impl Future<Output = ()>,
+) -> Result<T, Error> {
     if STOP.load(Ordering::Acquire) {
         return Err(Error::Stopped);
     }
     worker::cancellable(
         async {
-            with_timeout(Duration::from_secs(seconds), future)
-                .await
-                .map_err(|_| Error::Network)
+            match with_timeout(Duration::from_secs(seconds), select(future, cut)).await {
+                Ok(Either::First(value)) => Ok(value),
+                Ok(Either::Second(())) | Err(_) => Err(Error::Network),
+            }
         },
         STOP_WAKE.wait(),
     )
@@ -160,8 +202,9 @@ fn at(stage: &'static str) -> impl Fn(Error) -> Error {
 fn protocol(stage: &'static str) -> Error {
     at(stage)(Error::Protocol)
 }
+/// Waits `seconds` or for `WAKE`; only STOP fails it.
 async fn idle(seconds: u64) -> Result<(), Error> {
-    match bounded(seconds, WAKE.wait()).await {
+    match timed(seconds, WAKE.wait()).await {
         Ok(()) | Err(Error::Network) => Ok(()),
         Err(e) => Err(e),
     }
@@ -208,18 +251,33 @@ async fn request_boxed(
 }
 /// Upper bound of the network future placed in PSRAM (measured 64 KB).
 const NETWORK_FUTURE_BYTES: usize = 80 * 1024;
+/// Upper bound of the radio future placed in PSRAM (measured 10 KB).
+const WIFI_FUTURE_BYTES: usize = 16 * 1024;
 /// Size of the future `make` returns, without calling it.
 fn future_bytes<F: Future>(_: &impl FnOnce() -> F) -> usize {
     core::mem::size_of::<F>()
 }
+/// Opens the credential store and spawns the network task, radio first.
+///
+/// Call once: the flash peripheral is consumed.
+pub fn start(spawner: Spawner, wifi: WIFI<'static>, flash: FLASH<'static>) {
+    let store = wifi_store::open(flash);
+    match run(wifi, store) {
+        Ok(task) => spawner.spawn(task),
+        Err(error) => log::error!("network: task not spawned: {error:?}"),
+    }
+}
 #[embassy_executor::task]
-pub async fn run(wifi: WIFI<'static>) {
+async fn run(wifi: WIFI<'static>, mut store: Option<Region>) {
     RUNNING.store(true, Ordering::Release);
     STOPPED.reset();
     // The 64 KB transfer state lives in PSRAM, polled in a frame of its own:
     // as this task's static storage it took that much internal RAM from the
     // main stack, which the TLS/storage call chain overflowed (t-133).
-    let make = move || start(wifi);
+    // The store stays here, borrowed: moved into the future, it kept the
+    // optimizer from building that future in place, and the poll frame took
+    // a 65 KB copy of it.
+    let make = || serve(wifi, store.as_mut());
     let bytes = future_bytes(&make);
     log::debug!("network: task future {bytes} B of {NETWORK_FUTURE_BYTES} B");
     let result =
@@ -230,46 +288,24 @@ pub async fn run(wifi: WIFI<'static>) {
                 Err(Error::Network)
             });
     RF_READY.store(false, Ordering::Release);
+    LINK_UP.store(false, Ordering::Release);
+    wifi::clear();
     if let Err(error) = result {
-        if matches!(error, Error::Storage) {
-            STATUS.store(8, Ordering::Release);
+        match error {
+            Error::Storage => STATUS.store(8, Ordering::Release),
+            Error::Stopped => STATUS.store(9, Ordering::Release),
+            _ => (),
         }
         log::info!("podcasts network stopped: {error:?}");
     }
     RUNNING.store(false, Ordering::Release);
     STOPPED.signal(());
 }
-async fn start(wifi: WIFI<'static>) -> Result<(), Error> {
-    loop {
-        if STOP.load(Ordering::Acquire) {
-            return Err(Error::Stopped);
-        }
-        if matches!(domain(Command::Recover).await?, Reply::Recovered(true)) {
-            break;
-        }
-        embassy_futures::yield_now().await;
-    }
-    let (Some(ssid), Some(password)) = (
-        option_env!("THEO_WIFI_SSID"),
-        option_env!("THEO_WIFI_PASSWORD"),
-    ) else {
-        return Ok(());
-    };
-    while Clock::now().is_none() {
-        STATUS.store(1, Ordering::Release);
-        bounded(3600, WAKE.wait()).await.or_else(|e| {
-            if matches!(e, Error::Network) {
-                Ok(())
-            } else {
-                Err(e)
-            }
-        })?;
-    }
-    let station = StationConfig::default()
-        .with_ssid(ssid.try_into().map_err(|_| Error::Protocol)?)
-        .with_authentication(AuthenticationMethodConfig::Wpa2Personal(
-            password.try_into().map_err(|_| Error::Protocol)?,
-        ));
+/// Radio from boot; the catalogue waits for the card and the time.
+///
+/// The radio stays up for the session: [`wifi::serve`] scans, joins and
+/// remembers the networks chosen on the device (t-342).
+async fn serve(wifi: WIFI<'static>, store: Option<&mut Region>) -> Result<(), Error> {
     let config = ControllerConfig::default()
         // Wi-Fi RX buffering (internal RAM, ~1.6 KB per buffer). At 6/8
         // buffers, a BA window of 3 and an RX queue of 2, the socket ran dry
@@ -291,8 +327,12 @@ async fn start(wifi: WIFI<'static>) -> Result<(), Error> {
         // was received again until reset. Without it, full episodes
         // download at ~187 KB/s (t-172, ADR-0027).
         .with_ampdu_rx_enable(false)
-        .with_initial_config(Config::Station(station));
+        // No network yet: the session sets one before each connect.
+        .with_initial_config(Config::Station(StationConfig::default()));
     let mut controller = WifiController::new(wifi, config).map_err(|_| Error::Network)?;
+    // The controller started the PHY; it runs until the controller drops,
+    // so TLS keeps its entropy even across a reconnect mid-job.
+    RF_READY.store(true, Ordering::Release);
     static RESOURCES: StaticCell<StackResources<4>> = StaticCell::new();
     let (stack, mut runner) = embassy_net::new(
         Interface::station(),
@@ -300,27 +340,43 @@ async fn start(wifi: WIFI<'static>) -> Result<(), Error> {
         RESOURCES.init(StackResources::new()),
         esp_hal::rng::Rng::new().random() as u64,
     );
-    let mut buffers = Buffers::new()?;
-    match select(runner.run(), work(&mut controller, stack, &mut buffers)).await {
-        Either::First(never) => match never {},
-        Either::Second(result) => result,
+    match select3(
+        runner.run(),
+        // Its own PSRAM placement keeps the 10 KB radio state out of this
+        // future and of the placement temporary in `run`.
+        async {
+            theo_storage::future::run_in(
+                || wifi::serve(&mut controller, stack, store),
+                &esp_alloc::ExternalMemory,
+                WIFI_FUTURE_BYTES,
+            )
+            .await
+            .unwrap_or_else(|_| {
+                log::error!("wifi: radio future not placed in PSRAM");
+                Err(Error::Network)
+            })
+        },
+        catalogue::run(stack),
+    )
+    .await
+    {
+        Either3::First(never) => match never {},
+        Either3::Second(result) | Either3::Third(result) => result,
     }
 }
 /// Free internal heap: the Wi-Fi driver's RX/TX buffers come from it.
 fn internal_free() -> usize {
     esp_alloc::HEAP.free_caps(esp_alloc::MemoryCapability::Internal.into())
 }
-/// Controller, stack and internal-heap facts for a failure log (t-172).
-struct LinkState<'a, 'c>(&'a WifiController<'c>, embassy_net::Stack<'a>);
-impl core::fmt::Display for LinkState<'_, '_> {
+/// Stack and internal-heap facts for a failure log (t-172).
+struct StackState<'a>(Stack<'a>);
+impl core::fmt::Display for StackState<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let Self(controller, stack) = self;
+        let Self(stack) = self;
         write!(
             f,
-            "at {} ms: station connected {}, rssi {:?}, link up {}, config up {}, internal heap free {} B, TX heals {}",
+            "at {} ms: link up {}, config up {}, internal heap free {} B, TX heals {}",
             Instant::now().as_millis(),
-            controller.is_connected(),
-            controller.rssi(),
             stack.is_link_up(),
             stack.is_config_up(),
             internal_free(),
@@ -328,199 +384,17 @@ impl core::fmt::Display for LinkState<'_, '_> {
         )
     }
 }
-async fn work(
-    controller: &mut WifiController<'_>,
-    stack: embassy_net::Stack<'_>,
-    buffers: &mut Buffers,
-) -> Result<(), Error> {
-    let mut waiting = false;
-    let mut failure = 0usize;
-    let mut next_sync = Instant::now();
-    let mut download_after = None;
-    let mut reported_heals = esp_radio::wifi::tx_heals();
-    let mut reported_faults = transfer::TRANSPORT_FAULTS.load(Ordering::Relaxed);
-    loop {
-        if STOP.load(Ordering::Acquire) {
-            STATUS.store(9, Ordering::Release);
-            return Err(Error::Stopped);
-        }
-        if SPACE.swap(false, Ordering::AcqRel) {
-            download_after = None;
-            waiting = false;
-        }
-        if !controller.is_connected() {
-            RF_READY.store(false, Ordering::Release);
-            STATUS.store(2, Ordering::Release);
-            match bounded(20, controller.connect_async()).await {
-                Ok(Ok(info)) => log::info!(
-                    "wifi: connected, channel {}, {}",
-                    info.channel,
-                    LinkState(controller, stack)
-                ),
-                Err(Error::Stopped) => return Err(Error::Stopped),
-                Ok(Err(error)) => {
-                    log::warn!(
-                        "wifi: connect failed: {error:?}; {}",
-                        LinkState(controller, stack)
-                    );
-                    idle(30).await?;
-                    continue;
-                }
-                Err(error) => {
-                    log::warn!(
-                        "wifi: connect {error:?} (20 s); {}",
-                        LinkState(controller, stack)
-                    );
-                    idle(30).await?;
-                    continue;
-                }
-            }
-            RF_READY.store(true, Ordering::Release);
-            match bounded(20, stack.wait_config_up()).await {
-                Ok(()) => (),
-                Err(Error::Stopped) => return Err(Error::Stopped),
-                Err(error) => {
-                    log::warn!(
-                        "wifi: DHCP {error:?} (20 s); {}",
-                        LinkState(controller, stack)
-                    );
-                    idle(30).await?;
-                    continue;
-                }
-            }
-            SYNC.store(true, Ordering::Release);
-        }
-        // Diagnostic (t-172): report a Wi-Fi drop when it happens, not when
-        // a transfer later times out. It never ends the transfer itself. It
-        // takes one of esp-radio's 2 event subscriber slots (default
-        // `event_channel_subscribers`), whose exhaustion panics: nothing else
-        // may wait on controller events while a job runs.
-        let shared: &WifiController<'_> = controller;
-        let watch = async {
-            match shared.wait_for_disconnect_async().await {
-                Ok(info) => log::warn!(
-                    "wifi: disconnected: {:?}, rssi {}; {}",
-                    info.reason,
-                    info.rssi,
-                    LinkState(shared, stack)
-                ),
-                Err(error) => log::warn!("wifi: disconnect watch {error:?}"),
-            }
-            core::future::pending::<core::convert::Infallible>().await
-        };
-        let job = async {
-            if SYNC.swap(false, Ordering::AcqRel) || Instant::now() >= next_sync {
-                STATUS.store(4, Ordering::Release);
-                let result = synchronize(stack, buffers).await;
-                #[cfg(feature = "stack-watch")]
-                crate::device::stack_watch::step("sync");
-                if result.is_ok() {
-                    next_sync = Instant::now() + Duration::from_secs(6 * 3600);
-                    // Only STOP fails the pass: a cover never fails a sync.
-                    let covers = covers::fetch_covers(stack, buffers).await;
-                    #[cfg(feature = "stack-watch")]
-                    crate::device::stack_watch::step("covers");
-                    covers?;
-                } else {
-                    SYNC.store(true, Ordering::Release);
-                }
-                result.map(|_| true)
-            } else if !waiting {
-                STATUS.store(5, Ordering::Release);
-                let result = worker::download_one(
-                    &mut AudioIo {
-                        stack,
-                        buffers: &mut *buffers,
-                        job: None,
-                    },
-                    &mut download_after,
-                )
-                .await;
-                // Not after an idle poll: nothing was downloaded.
-                #[cfg(feature = "stack-watch")]
-                if !matches!(result, Ok(false)) {
-                    crate::device::stack_watch::step("download");
-                }
-                result
-            } else {
-                Ok(false)
-            }
-        };
-        let result = match select(job, watch).await {
-            Either::First(result) => result,
-            Either::Second(never) => match never {},
-        };
-        // The driver's own heal warning needs esp-radio's `log-04`, left off
-        // for throughput (t-182): report heals once per job instead.
-        let heals = esp_radio::wifi::tx_heals();
-        if heals != reported_heals {
-            log::warn!(
-                "wifi: {} TX in-flight heal(s) during the last job (ADR-0027)",
-                heals.wrapping_sub(reported_heals)
-            );
-            reported_heals = heals;
-        }
-        let faults = transfer::TRANSPORT_FAULTS.load(Ordering::Relaxed);
-        if faults != reported_faults {
-            log::warn!(
-                "network: {} TLS error(s) during the last job (timeouts excluded)",
-                faults.wrapping_sub(reported_faults)
-            );
-            reported_faults = faults;
-        }
-        match result {
-            Ok(true) => {
-                failure = 0;
-                continue;
-            }
-            Ok(false) => {
-                STATUS.store(if waiting { 6 } else { 3 }, Ordering::Release);
-                idle(60).await?;
-            }
-            Err(Error::Storage) => {
-                STATUS.store(8, Ordering::Release);
-                return Err(Error::Storage);
-            }
-            Err(Error::Stopped) => {
-                STATUS.store(9, Ordering::Release);
-                return Err(Error::Stopped);
-            }
-            Err(error) => {
-                log::warn!(
-                    "network: {error:?}, retrying; {}",
-                    LinkState(controller, stack)
-                );
-                // Ordinary network/protocol errors recover partials, or keep
-                // one mid-body to resume it (t-156); storage
-                // failures remain disabled and never become a fresh mount.
-                domain(Command::Abort).await?;
-                if matches!(error, Error::Waiting) {
-                    waiting = true;
-                    STATUS.store(6, Ordering::Release);
-                    continue;
-                }
-                if matches!(error, Error::Trust) {
-                    STATUS.store(7, Ordering::Release);
-                    TRUST_CHANGED.store(false, Ordering::Release);
-                    while !TRUST_CHANGED.swap(false, Ordering::AcqRel) {
-                        idle(86400).await?;
-                    }
-                } else {
-                    STATUS.store(10, Ordering::Release);
-                    let delays = [30, 120, 600, 3600];
-                    let retry = match error {
-                        Error::Retry(seconds) => seconds as u64,
-                        _ => 0,
-                    };
-                    let seconds = delays[failure.min(3)].max(retry)
-                        + esp_hal::rng::Rng::new().random() as u64 % 6;
-                    failure = failure.saturating_add(1);
-                    match bounded(seconds, WAKE.wait()).await {
-                        Ok(()) | Err(Error::Network) => (),
-                        Err(e) => return Err(e),
-                    }
-                }
-            }
-        }
+/// Controller facts, then [`StackState`], for a failure log (t-172).
+struct LinkState<'a, 'c>(&'a WifiController<'c>, Stack<'a>);
+impl core::fmt::Display for LinkState<'_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let Self(controller, stack) = self;
+        write!(
+            f,
+            "station connected {}, rssi {:?}, {}",
+            controller.is_connected(),
+            controller.rssi(),
+            StackState(*stack),
+        )
     }
 }

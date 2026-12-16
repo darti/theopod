@@ -16,9 +16,10 @@ fn secs(b: &mut Backend, n: u64) {
     b.tick(Duration::from_secs(n));
 }
 
+/// Boot: the fake radio scans (2 s), then joins Maison-Box (3 s).
 fn online(scenario: Scenario) -> Backend {
     let mut b = Backend::new(scenario);
-    secs(&mut b, 3);
+    secs(&mut b, 5);
     b
 }
 
@@ -77,7 +78,7 @@ fn backend_tick_zero_is_noop() {
 #[test]
 fn backend_tick_accumulates_subsecond_remainders() {
     let mut b = Backend::new(Scenario::Normal);
-    for _ in 0..29 {
+    for _ in 0..49 {
         b.tick(Duration::from_millis(100));
     }
     assert_that!(b.network()).is_equal_to(Network::Connecting);
@@ -101,15 +102,19 @@ fn backend_large_tick_equals_many_small_ticks() {
 // Network
 
 #[test]
-fn backend_connecting_before_three_seconds() {
+fn backend_scans_then_connects_before_five_seconds() {
     let mut b = Backend::new(Scenario::Normal);
-    assert_that!(b.network()).is_equal_to(Network::Connecting);
+    let scanning = b.network();
+    b.tick(Duration::from_secs(2));
+    let joining = b.network();
     b.tick(Duration::from_millis(2999));
+    assert_that!(scanning).is_equal_to(Network::Offline);
+    assert_that!(joining).is_equal_to(Network::Connecting);
     assert_that!(b.network()).is_equal_to(Network::Connecting);
 }
 
 #[test]
-fn backend_normal_connects_after_three_seconds() {
+fn backend_normal_connects_after_five_seconds() {
     assert_that!(online(Scenario::Normal).network()).is_equal_to(Network::Online);
 }
 
@@ -129,6 +134,8 @@ fn backend_wifi_drop_goes_offline_and_back() {
     secs(&mut b, 10);
     assert_that!(b.network()).is_equal_to(Network::Offline);
     b.set_wifi(true);
+    assert_that!(b.network()).is_equal_to(Network::Offline);
+    secs(&mut b, 2);
     assert_that!(b.network()).is_equal_to(Network::Connecting);
     secs(&mut b, 2);
     assert_that!(b.network()).is_equal_to(Network::Connecting);
@@ -186,7 +193,7 @@ fn backend_download_failure_fails_at_forty_percent() {
 #[test]
 fn backend_fast_tick_still_fails_at_forty_percent() {
     let mut b = Backend::new(Scenario::DownloadFailure);
-    secs(&mut b, 9);
+    secs(&mut b, 11);
     assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Failed));
     assert_that!(download(&b, NEXT)).is_equal_to(Some(Download::Queued));
 }
@@ -194,7 +201,7 @@ fn backend_fast_tick_still_fails_at_forty_percent() {
 #[test]
 fn backend_failed_stays_failed_and_queue_moves_on() {
     let mut b = Backend::new(Scenario::DownloadFailure);
-    secs(&mut b, 10);
+    secs(&mut b, 12);
     assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Failed));
     assert_that!(download(&b, NEXT)).is_equal_to(Some(Download::Downloading(0)));
     secs(&mut b, 200);
@@ -259,13 +266,13 @@ fn backend_play_downloaded_resumes_saved_position() {
 fn backend_play_not_downloaded_keeps_current_playing() {
     let mut b = Backend::new(Scenario::DownloadFailure);
     b.play(FRESH);
-    secs(&mut b, 9);
+    secs(&mut b, 11);
     assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Failed));
     // Failed, queued and unknown ids, then a downloading one.
     for id in [BUSY, NEXT, 999] {
         b.play(id);
         assert_that!(playing_id(&b)).is_equal_to(Some(FRESH));
-        assert_that!(position(&b, FRESH)).is_equal_to(Some(9));
+        assert_that!(position(&b, FRESH)).is_equal_to(Some(11));
         assert_that!(b.playback()).is_equal_to(Playback::Playing);
     }
     let mut c = Backend::new(Scenario::Normal);
@@ -712,7 +719,7 @@ fn backend_wifi_drop_mid_download_freezes_then_resumes_after_connecting() {
     secs(&mut b, 30);
     assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Downloading(20)));
     b.set_wifi(true);
-    secs(&mut b, 3);
+    secs(&mut b, 5);
     assert_that!(b.network()).is_equal_to(Network::Online);
     assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Downloading(20)));
     secs(&mut b, 1);

@@ -1,0 +1,384 @@
+// Paramètres › Wi-Fi (t-342): the current network and its state, then the
+// nearby networks, known first. A tap joins a known (or open) network; an
+// unknown secured one, or one whose stored password was refused, asks its
+// password on the keyboard (title: the network). The whole list scrolls by
+// touch, 80 px rows; « Oublier » forgets a known network or the current one.
+//
+// Messages come from `wifi-failed-ssid` / `wifi-failure` (ui/pod.slint),
+// never from `wifi-state` alone. They show in corail on the current card
+// (named, so a network gone from the scan keeps its message), on the
+// failed network's row, and under the header of its keyboard. A refused
+// password typed here reopens the keyboard with the text kept, while the
+// screen is open; leaving it drops the text.
+//
+// « Connexion… » shows from the tap that sends a `Connect` (a row or the
+// keyboard's OK), before the network task takes it: the child sees it at
+// once. ⟳ waits meanwhile: the screen's scan tells the firmware no
+// outcome is awaited.
+//
+// Focus: none. BOOT is the keyboard's OK (only for a valid password). PWR
+// and the header: keyboard → list; during « Connexion… » they cancel the
+// attempt (a `Connect` still queued with it) and stay; otherwise back to
+// Paramètres. The screen is only left with no attempt in flight: leaving
+// never abandons one, and after a success nothing is cancelled.
+
+import { Theme } from "../theme.slint";
+import { TextTitle, TextBody, TextSmall, TextLabel } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Pod, WifiState, WifiNetwork, TextEdit } from "../pod.slint";
+import { Icon, Row, Button, ButtonKind, RoundButton, Keyboard } from "../components.slint";
+import { Header } from "common.slint";
+import { Notice, Notices, NoticeKind } from "notice.slint";
+
+// The screen's words, read by the UI tests.
+export global WifiCopy {
+    // The line under the current network.
+    public pure function state(state: WifiState, current: string) -> string {
+        return state == WifiState.connecting ? "Connexion…" : current != "" ? "Connecté" : "Hors ligne";
+    }
+    // The line under a network whose last attempt failed.
+    public pure function failure(failure: WifiState) -> string {
+        return failure == WifiState.wrong-password ? "Mot de passe incorrect"
+            : failure == WifiState.unreachable ? "Réseau injoignable" : "";
+    }
+    // Under the heading: scanning, or a scan that found nothing.
+    public pure function nearby(scanning: bool, count: int) -> string {
+        return scanning ? "Recherche…" : count == 0 ? "Aucun réseau trouvé" : "";
+    }
+}
+
+// The keyboard's state, read by the UI tests. `password` is never logged.
+export global WifiScreen {
+    // The keyboard is shown, for `network`.
+    in-out property <bool> asking;
+    in-out property <string> network;
+    in-out property <string> password;
+}
+
+// 1 to 3 bars, the lit ones écume.
+component SignalBars inherits Rectangle {
+    in property <int> bars;
+    width: 22px;
+    height: 18px;
+    for i in 3: Rectangle {
+        x: i * 8px;
+        y: parent.height - self.height;
+        width: 6px;
+        height: 6px + i * 6px;
+        border-radius: 2px;
+        background: i < root.bars ? Theme.ecume : Theme.contour;
+    }
+}
+
+export component Wifi inherits Rectangle {
+    in property <bool> wide;
+    callback back();
+
+    // WPA: 63 printable ASCII characters, or 64 hex digits.
+    property <int> max-password: 64;
+    property <length> pad: Theme.s2;
+    property <length> pitch: Theme.show-row-height + Theme.s2;
+    // The last failure, once no attempt is in flight: "" otherwise.
+    property <string> failure-copy: root.connecting || Pod.wifi-failed-ssid == "" ? "" : WifiCopy.failure(Pod.wifi-failure);
+    property <length> card-height: Theme.show-row-height + (root.failure-copy != "" ? 28px : 0px);
+    property <length> heading-y: root.pad + root.card-height + Theme.s2;
+    property <length> rows-y: root.heading-y + Theme.touch-min + Theme.s1;
+    property <int> count: Pod.wifi-networks.length;
+    // The last `Connect` sent from the screen, and the attempt id then.
+    property <bool> sent;
+    property <string> sent-ssid;
+    property <int> sent-id;
+    // Sent, its attempt not started yet: shown as « Connexion… ».
+    property <bool> requested: root.sent && Pod.wifi-attempt-id == root.sent-id;
+    // « Connexion… »: PWR cancels.
+    property <bool> connecting: Pod.wifi-state == WifiState.connecting || root.requested;
+    property <string> shown-name: root.requested ? root.sent-ssid
+        : root.connecting && Pod.wifi-attempt != "" ? Pod.wifi-attempt : Pod.wifi-current;
+
+    // The password sent from the keyboard, kept until its outcome.
+    property <bool> awaiting;
+    property <string> typed;
+    property <string> kept;
+    // 1 refused, 2 joined or unreachable, 0 waiting (or nothing sent).
+    property <int> outcome: !root.awaiting || Pod.wifi-attempt-id == root.sent-id ? 0
+        : Pod.wifi-failed-ssid == root.typed && Pod.wifi-failure == WifiState.wrong-password ? 1
+        : Pod.wifi-current == root.typed
+            || (Pod.wifi-failed-ssid == root.typed && Pod.wifi-failure == WifiState.unreachable) ? 2
+        : 0;
+    changed outcome => {
+        if (root.outcome == 1) {
+            // A fresh keyboard (reset), then the refused text.
+            WifiScreen.network = root.typed;
+            WifiScreen.password = root.kept;
+            WifiScreen.asking = true;
+            root.drop-sent();
+        } else if (root.outcome == 2) {
+            root.drop-sent();
+        }
+    }
+
+    // Opened from Paramètres: the list, top, and a new scan.
+    public function open() {
+        root.close-keyboard();
+        root.drop-sent();
+        list.content-y = 0px;
+        Pod.wifi-scan();
+    }
+
+    // The keyboard for `ssid`, empty (a new instance: reset).
+    public function ask(ssid: string) {
+        root.drop-typed();
+        WifiScreen.network = ssid;
+        WifiScreen.password = "";
+        WifiScreen.asking = true;
+    }
+
+    // BOOT: the keyboard's OK.
+    public function boot() {
+        if (WifiScreen.asking) {
+            root.accept();
+        }
+    }
+
+    // PWR and the header.
+    public function pwr() {
+        if (WifiScreen.asking) {
+            root.close-keyboard();
+        } else if (root.connecting) {
+            Pod.wifi-cancel();
+            root.drop-sent();
+        } else {
+            root.leave();
+        }
+    }
+
+    function choose(network: WifiNetwork) {
+        if (!network.secured || (network.known && !network.rejected)) {
+            root.drop-typed();
+            root.send(network.ssid);
+            Pod.wifi-connect(network.ssid, "");
+        } else {
+            root.ask(network.ssid);
+        }
+    }
+
+    function accept() {
+        if (!TextEdit.passphrase-valid(WifiScreen.password)) {
+            return;
+        }
+        root.typed = WifiScreen.network;
+        root.kept = WifiScreen.password;
+        root.awaiting = true;
+        root.send(WifiScreen.network);
+        Pod.wifi-connect(WifiScreen.network, WifiScreen.password);
+        root.close-keyboard();
+    }
+
+    function close-keyboard() {
+        WifiScreen.asking = false;
+        WifiScreen.password = "";
+    }
+
+    // Records a `Connect` about to be sent to `ssid`.
+    function send(ssid: string) {
+        root.sent = true;
+        root.sent-ssid = ssid;
+        root.sent-id = Pod.wifi-attempt-id;
+    }
+
+    function drop-typed() {
+        root.awaiting = false;
+        root.kept = "";
+    }
+
+    function drop-sent() {
+        root.drop-typed();
+        root.sent = false;
+    }
+
+    // Only from the list with no attempt in flight (`pwr`).
+    function leave() {
+        root.close-keyboard();
+        root.drop-sent();
+        root.back();
+    }
+
+    VerticalLayout {
+        header := Header {
+            title: WifiScreen.asking ? WifiScreen.network : "Wi-Fi";
+            back => { root.pwr(); }
+        }
+        if root.visible && !WifiScreen.asking && Notices.kind != NoticeKind.none: Notice { }
+        // Why the keyboard came back: « Mot de passe incorrect ».
+        if WifiScreen.asking && WifiScreen.network == Pod.wifi-failed-ssid && WifiCopy.failure(Pod.wifi-failure) != "": keyboard-failure := TextSmall {
+            height: 28px;
+            text: WifiCopy.failure(Pod.wifi-failure);
+            color: Theme.corail;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            list := Flickable {
+                width: parent.width;
+                height: parent.height;
+                visible: !WifiScreen.asking;
+                content-height: root.rows-y + max(1, root.count) * root.pitch;
+
+                current := Rectangle {
+                    x: Theme.list-margin;
+                    y: root.pad;
+                    width: parent.width - 2 * Theme.list-margin;
+                    height: root.card-height;
+                    border-radius: Theme.radius-card;
+                    background: Theme.abysse;
+                    HorizontalLayout {
+                        padding-left: Theme.s4;
+                        padding-right: Theme.s3;
+                        spacing: Theme.s3;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                source: root.connecting ? Icons.wifi-connecting
+                                    : Pod.wifi-current != "" ? Icons.wifi : Icons.wifi-off;
+                                color: Pod.wifi-current != "" && !root.connecting ? Theme.lagon : Theme.galet;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            if root.shown-name != "": TextTitle {
+                                text: root.shown-name;
+                            }
+                            TextSmall {
+                                text: WifiCopy.state(root.connecting ? WifiState.connecting : Pod.wifi-state, Pod.wifi-current);
+                                color: Theme.galet;
+                            }
+                            if root.failure-copy != "": card-failure := TextSmall {
+                                text: Pod.wifi-failed-ssid + " · " + root.failure-copy;
+                                color: Theme.corail;
+                            }
+                        }
+                        if Pod.wifi-current != "" && !root.connecting: VerticalLayout {
+                            alignment: center;
+                            forget-current := Button {
+                                height: Theme.touch-min;
+                                compact: true;
+                                on-surface: true;
+                                text: "Oublier";
+                                clicked => { Pod.wifi-forget(Pod.wifi-current); }
+                            }
+                        }
+                    }
+                }
+
+                // « Réseaux à proximité », or « Recherche… », and ⟳.
+                HorizontalLayout {
+                    x: Theme.list-margin + Theme.s2;
+                    y: root.heading-y;
+                    width: parent.width - 2 * Theme.list-margin - Theme.s2;
+                    height: Theme.touch-min;
+                    spacing: Theme.s2;
+                    TextLabel {
+                        text: Pod.wifi-scanning ? WifiCopy.nearby(true, root.count) : "Réseaux à proximité";
+                        color: Pod.wifi-scanning ? Theme.galet : Theme.ecume;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    rescan := RoundButton {
+                        size: Theme.touch-min;
+                        kind: ButtonKind.secondary;
+                        icon: Icons.refresh;
+                        enabled: !Pod.wifi-scanning && !root.requested;
+                        clicked => { Pod.wifi-scan(); }
+                    }
+                }
+
+                if !Pod.wifi-scanning && root.count == 0: no-networks := TextBody {
+                    x: Theme.list-margin + Theme.s2;
+                    y: root.rows-y;
+                    width: parent.width - 2 * Theme.list-margin - Theme.s2;
+                    height: Theme.show-row-height;
+                    text: WifiCopy.nearby(false, 0);
+                    color: Theme.galet;
+                    vertical-alignment: center;
+                }
+
+                for network[i] in Pod.wifi-networks: row := Row {
+                    x: Theme.list-margin;
+                    y: root.rows-y + i * root.pitch;
+                    width: parent.width - 2 * Theme.list-margin;
+                    height: Theme.show-row-height;
+                    clicked => { root.choose(network); }
+                    HorizontalLayout {
+                        padding-left: Theme.s4;
+                        padding-right: Theme.s2;
+                        spacing: Theme.s2;
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            TextBody {
+                                text: network.ssid;
+                                color: row.ink;
+                            }
+                            if network.ssid == Pod.wifi-failed-ssid && Pod.wifi-failure != WifiState.offline: failure := TextSmall {
+                                text: WifiCopy.failure(Pod.wifi-failure);
+                                color: Theme.corail;
+                            }
+                        }
+                        if network.known: VerticalLayout {
+                            alignment: center;
+                            Icon { source: Icons.star; color: Theme.lagon; }
+                        }
+                        if network.secured: VerticalLayout {
+                            alignment: center;
+                            Icon { source: Icons.lock; color: Theme.galet; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            SignalBars { bars: network.bars; }
+                        }
+                        if network.known: VerticalLayout {
+                            alignment: center;
+                            forget := Button {
+                                height: Theme.touch-min;
+                                compact: true;
+                                text: "Oublier";
+                                clicked => { Pod.wifi-forget(network.ssid); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Scroll indicator, only when the list overflows.
+            if !WifiScreen.asking && list.content-height > list.height: Rectangle {
+                x: parent.width - 6px;
+                width: 4px;
+                height: max(24px, parent.height * parent.height / list.content-height);
+                y: (parent.height - self.height) * (-list.content-y) / (list.content-height - list.height);
+                border-radius: 2px;
+                background: Theme.galet;
+            }
+
+            if WifiScreen.asking: Keyboard {
+                y: Theme.s2;
+                width: parent.width;
+                height: parent.height - Theme.s2 - Theme.list-margin;
+                wide: root.wide;
+                secret: true;
+                placeholder: "Mot de passe";
+                text: WifiScreen.password;
+                ready: TextEdit.passphrase-valid(WifiScreen.password);
+                typed(key) => {
+                    WifiScreen.password = TextEdit.append(WifiScreen.password, key, root.max-password, root.max-password);
+                }
+                erased => { WifiScreen.password = TextEdit.erase(WifiScreen.password); }
+                accepted => { root.accept(); }
+                cancelled => { root.close-keyboard(); }
+            }
+        }
+    }
+}

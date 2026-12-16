@@ -105,6 +105,8 @@ fn apply_maps_each_intent_to_its_backend_method() {
     assert_that!(b.volume()).is_equal_to(42);
     apply(&mut b, Intent::MarkPlayed(101));
     assert_that!(b.episode(101).map(|e| e.played)).is_equal_to(Some(true));
+    apply(&mut b, Intent::Unfollow(1));
+    assert_that!(b.episode(101)).is_none();
 }
 
 #[test]
@@ -113,6 +115,7 @@ fn apply_negative_id_is_ignored() {
     apply(&mut b, Intent::SelectShow(-1));
     apply(&mut b, Intent::Play(-1));
     apply(&mut b, Intent::MarkPlayed(-1));
+    apply(&mut b, Intent::Unfollow(-1));
     assert_that!(b.selected_show()).is_none();
     assert_that!(b.playback()).is_equal_to(fake::Playback::Stopped);
     assert_that!(b.episode(101).map(|e| e.played)).is_equal_to(Some(false));

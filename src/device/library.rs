@@ -29,6 +29,9 @@ use super::{network, player, storage};
 pub enum Action {
     /// Mark this episode played.
     MarkRead(EpisodeId),
+    /// Stop following this show, then purge it in background steps
+    /// (ADR-0052).
+    Unfollow(SubscriptionId),
     /// Something changed (an episode stopped, a show was selected): list again.
     Refresh,
 }
@@ -149,7 +152,8 @@ pub fn play_show(show: Option<SubscriptionId>) {
     PLAY_SHOW.store(id.unwrap_or(0), Ordering::Release);
 }
 
-fn playing_show() -> Option<SubscriptionId> {
+/// The show last given to [`play_show`]; `None` when cleared.
+pub fn playing_show() -> Option<SubscriptionId> {
     let id = PLAY_SHOW.load(Ordering::Acquire);
     (id != 0).then_some(SubscriptionId(u64::from(id)))
 }
@@ -398,6 +402,12 @@ async fn act(action: Action) {
         Action::MarkRead(id) => {
             if network::mark_read(id).await.is_err() {
                 log::warn!("library: episode {} not marked read", id.0);
+            }
+        }
+        Action::Unfollow(show) => {
+            // `unfollow` wakes the purge, which lists again.
+            if crate::podcasts::unfollow(show).await.is_err() {
+                log::warn!("library: show {} not unfollowed", show.0);
             }
         }
         Action::Refresh => {}

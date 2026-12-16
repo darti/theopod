@@ -209,7 +209,7 @@ fn connect(
             ..selected
         });
     });
-    let s = selector;
+    let s = selector.clone();
     pod.on_select_month(move |month| {
         s.select(|selected| Selected { month, ..selected });
     });
@@ -275,6 +275,36 @@ fn connect(
             && !library::send(Action::MarkRead(EpisodeId(id)))
         {
             log::warn!("pod: mark-played {id} dropped");
+        }
+    });
+    let s = state.clone();
+    pod.on_unfollow(move |show| {
+        let Ok(raw) = u64::try_from(show) else {
+            return;
+        };
+        let id = SubscriptionId(raw);
+        // Queued first: a dropped unfollow leaves playback and selection be.
+        if !library::send(Action::Unfollow(id)) {
+            log::warn!("pod: unfollow {raw} dropped");
+            return;
+        }
+        // The purge waits (`Busy`, ADR-0052) until the player drops its
+        // lease. `playing_show` misses an episode played before it was
+        // listed, so the playing or paused episode's show is checked too.
+        let current = s
+            .borrow()
+            .paused
+            .as_ref()
+            .map(|p| p.id)
+            .or(player::status().episode);
+        if library::playing_show() == Some(id) || current.and_then(listed_show) == Some(id) {
+            s.borrow_mut().paused = None;
+            player::request(Request::Stop);
+            library::play_show(None);
+        }
+        // A plain `if`: the shared borrow ends before `select` borrows mutably.
+        if s.borrow().selected.show == show {
+            selector.select(|_| Selected::NONE);
         }
     });
 }

@@ -53,4 +53,4 @@
 | [0049](0049-on-screen-keyboard-contract.md) | On-screen keyboard contract | Accepted; used by the firmware Wi-Fi screen (ADR-0051) |
 | [0050](0050-the-contract-carries-the-wall-clock.md) | The contract carries the wall clock | Accepted; firmware source pending (t-233) |
 | [0051](0051-store-wifi-networks-in-the-internal-flash.md) | Store Wi-Fi networks in the internal flash | Accepted; hardware confirmation pending; amends ADR-0018, ADR-0034, ADR-0049 |
-| [0052](0052-unfollow-a-show-then-purge-its-episodes-in-steps.md) | Unfollow a show, then purge its episodes in steps | Accepted; runtime, contract and UI pending (t-372 to t-375) |
+| [0052](0052-unfollow-a-show-then-purge-its-episodes-in-steps.md) | Unfollow a show, then purge its episodes in steps | Accepted; UI pending (t-375) |

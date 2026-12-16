@@ -3,7 +3,7 @@
 //
 // Ids are opaque ids (>= 0) defined by the backend (the simulator uses its
 // catalogue ids); -1 means none. Every id-taking callback (`select-show`,
-// `play`, `mark-played`) takes such an id.
+// `play`, `mark-played`, `unfollow`) takes such an id.
 //
 // Bounds: `shows` holds at most 50 rows; `episodes` holds the selected show
 // only, at most 50 rows, in an order the backend defines (the simulator:
@@ -182,6 +182,9 @@ export global Pod {
     callback volume-down();
     callback volume-set(int);
     callback mark-played(int);
+    // Stops following the show `id` (t-374, ADR-0052): the backend stops its
+    // playback, clears a selection of it and lists without it.
+    callback unfollow(int);
 
     in property <bool> alarm-enabled;
     in property <[AlarmDay]> alarm-week-a;

@@ -21,7 +21,11 @@ use redb::{ReadableTable, ReadableTableMetadata, WriteTransaction};
 /// A `PRUNABLE` key: subscription, then the eviction order.
 type PruneKey = (u64, u8, i64, u64);
 
-fn prune_key(subscription: SubscriptionId, id: EpisodeId, published: Option<i64>) -> PruneKey {
+pub(super) fn prune_key(
+    subscription: SubscriptionId,
+    id: EpisodeId,
+    published: Option<i64>,
+) -> PruneKey {
     let (undated, date, id) = evict_key(id, published);
     (subscription.0, undated, date, id)
 }

@@ -69,6 +69,10 @@ pub(crate) const COVER_SOURCES: TableDefinition<u64, &str> = TableDefinition::ne
 /// RGB565 cover. Created by the first cover write; not opened by `validate`.
 pub(crate) const COVER_PIXELS: TableDefinition<(u64, u8), &[u8]> =
     TableDefinition::new("cover_pixels");
+/// Subscription id → (): unfollowed shows whose episodes are still being
+/// deleted, in bounded steps that a reboot resumes (ADR-0052). Created by
+/// the first unfollow; not opened by `validate`, so no schema bump.
+pub(crate) const UNFOLLOWED: TableDefinition<u64, ()> = TableDefinition::new("unfollowed");
 /// Named `u64` counters, keyed by the constants below.
 pub(crate) const COUNTERS: TableDefinition<&str, u64> = TableDefinition::new("counters");
 

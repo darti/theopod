@@ -972,12 +972,17 @@ mod prune;
 mod shows;
 #[path = "catalogue_sweep.rs"]
 mod sweep;
+#[path = "catalogue_unfollow.rs"]
+mod unfollow;
 pub use covers::CoverScan;
 #[cfg(test)]
 pub(crate) use periods::first_day;
 pub use periods::{Month, PERIOD_KEYS, PERIOD_ROWS, UNDATED};
 pub use prune::MAX_EPISODES;
 pub use shows::ShowCursor;
+#[cfg(test)]
+pub(crate) use unfollow::PURGE_EPISODES;
+pub(crate) use unfollow::Purge;
 #[cfg(test)]
 #[path = "catalogue_create_tests.rs"]
 mod create_tests;

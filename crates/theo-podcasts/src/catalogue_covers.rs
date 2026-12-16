@@ -14,7 +14,7 @@ use crate::{
 };
 use core::ops::Bound;
 use heapless::String;
-use redb::{ReadableDatabase, ReadableTable, TableError};
+use redb::{ReadableDatabase, ReadableTable, TableError, WriteTransaction};
 
 /// Most subscriptions one [`Catalogue::next_cover_job`] call examines.
 const SCAN_STEP: usize = 8;
@@ -44,12 +44,26 @@ fn check_index(index: u8) -> Result<(), Error> {
 }
 
 /// `None` when the table was never created.
-fn existing<T>(opened: Result<T, TableError>) -> Result<Option<T>, Error> {
+pub(super) fn existing<T>(opened: Result<T, TableError>) -> Result<Option<T>, Error> {
     match opened {
         Ok(table) => Ok(Some(table)),
         Err(TableError::TableDoesNotExist(_)) => Ok(None),
         Err(e) => Err(db_error(e)),
     }
+}
+
+/// Remove `show`'s cover source row and pixels, in `tx`.
+pub(super) fn clear(tx: &WriteTransaction, show: u64) -> Result<(), Error> {
+    tx.open_table(COVER_SOURCES)
+        .map_err(db_error)?
+        .remove(show)
+        .map_err(db_error)?;
+    let mut pixels = tx.open_table(COVER_PIXELS).map_err(db_error)?;
+    for index in 0..COVER_CHUNKS {
+        let index = u8::try_from(index).map_err(|_| Error::Corrupt)?;
+        pixels.remove((show, index)).map_err(db_error)?;
+    }
+    Ok(())
 }
 
 impl Catalogue {
@@ -138,17 +152,7 @@ impl Catalogue {
     }
 
     fn begin_cover_inner(&mut self, show: u64) -> Result<(), Error> {
-        let tx = self.write()?;
-        tx.open_table(COVER_SOURCES)
-            .map_err(db_error)?
-            .remove(show)
-            .map_err(db_error)?;
-        let mut pixels = tx.open_table(COVER_PIXELS).map_err(db_error)?;
-        for index in 0..COVER_CHUNKS {
-            let index = u8::try_from(index).map_err(|_| Error::Corrupt)?;
-            pixels.remove((show, index)).map_err(db_error)?;
-        }
-        drop(pixels);
+        clear(self.write()?, show)?;
         self.done()
     }
 

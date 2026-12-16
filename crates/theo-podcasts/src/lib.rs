@@ -7,7 +7,7 @@
 //! database (ADR-0022) whose tables are in the private `tables` module.
 //! `provision::provision_v3` initializes a v3 card (destructive; explicit
 //! provisioning only). `listing` shapes the catalogue for the UI
-//! (ADR-0040).
+//! (ADR-0040); `unfollow` forgets an unfollowed show in steps (ADR-0052).
 #![no_std]
 extern crate alloc;
 pub mod body;
@@ -45,6 +45,7 @@ mod test_support;
 
 pub mod subscriptions;
 
+pub mod unfollow;
 pub mod unit_media;
 pub(crate) mod units;
 

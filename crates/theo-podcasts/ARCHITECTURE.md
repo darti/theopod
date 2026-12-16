@@ -12,13 +12,13 @@ the executor.
   `catalogue_*` modules add codec, pruning, sweep and the per-show index.
 - `units`, `unit_media`: audio bodies live in 1 MiB raw allocation units
   (ADR-0020). `units` persists bitmap, counter and extents in the catalogue;
-  `unit_media::UnitMedia` implements `media::MediaStore` over them.
-- `media`: the ID-addressed `MediaStore` trait the owner supplies.
+  `unit_media::UnitMedia` implements `media::MediaStore` (the ID-addressed
+  store the owner supplies) over them.
 - `provision`, `provision_guard`: destructive v3 card initialization.
 - `recovery`, `reclaim`: boot recovery by local identity; space-pressure
   reclamation. `playback`: saved playback positions. `subscriptions`:
   persisted follows, named by the title in their sync checkpoint.
-- `listing`: UI pages of shows, months and episodes (ADR-0040 to 0042).
+- `listing`: UI pages (ADR-0040 to 0042). `unfollow`: stepwise show purge.
 - `runtime`: `Runtime<M>` executes one `Command` at a time against the
   catalogue and media store and returns a `Reply`; it is the only entry
   point into the storage side (bounded, one catalogue commit per request).

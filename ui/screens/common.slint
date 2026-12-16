@@ -7,6 +7,12 @@ import { Icons } from "../icons.slint";
 import { Icon, PressArea } from "../components.slint";
 import { Pod, PlaybackState, Episode, DownloadState, WakeEpisode } from "../pod.slint";
 
+// A day of the year, from `Format.civil`.
+export struct CivilDate {
+    month: int,
+    day: int,
+}
+
 export global Format {
     // "12:34" (minutes may pass 59: "75:00").
     public pure function clock(seconds: int) -> string {
@@ -70,7 +76,8 @@ export global Format {
     }
     // The month (1 = January) and day of the month of a day since
     // 1970-01-01, proleptic Gregorian (Hinnant's `civil_from_days`).
-    public pure function civil(day: int) -> { month: int, day: int } {
+    // A named struct: live preview cannot return an anonymous one (t-376).
+    public pure function civil(day: int) -> CivilDate {
         let z = day + 719468;
         let doe = z - Math.floor(z / 146097) * 146097;
         let yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524)

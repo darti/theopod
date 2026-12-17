@@ -203,21 +203,20 @@ export component Wifi inherits Rectangle {
         root.back();
     }
 
+    // Why the keyboard came back: « Mot de passe incorrect ». In portrait a
+    // 28 px line under the header; in landscape it takes the title's place
+    // (a line would leave 41 px keys; the network's row is hidden under the
+    // keyboard, t-380).
+    property <bool> failure-line: WifiScreen.asking && WifiScreen.network == Pod.wifi-failed-ssid && WifiCopy.failure(Pod.wifi-failure) != "";
+    property <length> failure-height: 28px;
+    property <length> failure-top: root.failure-line && !root.wide ? root.failure-height : 0px;
+
     VerticalLayout {
         header := Header {
             title: WifiScreen.asking ? WifiScreen.network : "Wi-Fi";
             back => { root.pwr(); }
         }
         if root.visible && !WifiScreen.asking && Notices.kind != NoticeKind.none: Notice { }
-        // Why the keyboard came back: « Mot de passe incorrect ».
-        if WifiScreen.asking && WifiScreen.network == Pod.wifi-failed-ssid && WifiCopy.failure(Pod.wifi-failure) != "": keyboard-failure := TextSmall {
-            height: 28px;
-            text: WifiCopy.failure(Pod.wifi-failure);
-            color: Theme.corail;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-
         Rectangle {
             vertical-stretch: 1;
 
@@ -364,9 +363,10 @@ export component Wifi inherits Rectangle {
             }
 
             if WifiScreen.asking: Keyboard {
-                y: Theme.s2;
+                y: root.failure-top + Theme.s2;
                 width: parent.width;
-                height: parent.height - Theme.s2 - Theme.list-margin;
+                height: parent.height - root.failure-top - Theme.s2 - Theme.list-margin;
+                reach: Theme.list-margin;
                 wide: root.wide;
                 secret: true;
                 placeholder: "Mot de passe";
@@ -380,5 +380,27 @@ export component Wifi inherits Rectangle {
                 cancelled => { root.close-keyboard(); }
             }
         }
+    }
+
+    // Landscape: over the header's title, on the screen's colour (the title
+    // stays bound to the network: a title depending on `wide` is a layout
+    // binding loop in the gallery).
+    if root.failure-line && root.wide: Rectangle {
+        x: Theme.s1 + Theme.touch-back + Theme.s1;
+        y: 0px;
+        width: root.width - self.x;
+        height: Theme.header-height;
+        background: Theme.nuit;
+    }
+
+    if root.failure-line: keyboard-failure := TextSmall {
+        x: root.wide ? Theme.s1 + Theme.touch-back + Theme.s1 : 0px;
+        y: root.wide ? 0px : Theme.header-height;
+        width: root.wide ? root.width - self.x - Theme.screen-margin : root.width;
+        height: root.wide ? Theme.header-height : root.failure-height;
+        text: WifiCopy.failure(Pod.wifi-failure);
+        color: Theme.corail;
+        horizontal-alignment: root.wide ? left : center;
+        vertical-alignment: center;
     }
 }

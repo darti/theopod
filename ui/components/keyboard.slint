@@ -1,18 +1,23 @@
-// On-screen keyboard (t-341, ADR-0049): an alphabetical grid of big keys
-// under a one-line field, for a child typing a Wi-Fi password or a show
-// name. 6 columns in portrait, 8 in landscape.
+// On-screen keyboard (t-341, ADR-0049; grid and pages t-380, ADR-0054): an
+// alphabetical grid of big keys under a one-line field, for a child typing
+// a Wi-Fi password or a show name. 5 columns × 4 rows in both orientations,
+// keys up to 64 px high.
 //
 // The keyboard does not own the text (Slint has no substring): it reports
 // each key with `typed` and `erased`, and the owner edits its text with
 // `theo_text` (maximum length included) and feeds it back through `text`.
 //
-// Pages: lowercase letters, uppercase letters (⇧), `123` (digits and
-// punctuation), `#+=` (the other ASCII symbols and the accented letters).
-// ⇧ types one capital; a second tap locks it (lagon outline), a third lifts it. A page
-// change lifts an unlocked ⇧.
+// Sheets: a–m and n–z (the half key swaps them), then three symbol sheets
+// (`123`: digits and punctuation, the ASCII symbols, the accented letters)
+// cycled by the half key, which names the next one (`2/3`, `3/3`, `1/3`).
+// ⇧ types one capital; a second tap locks it (lagon outline), a third lifts
+// it. ⇧ survives a change of half; going to the symbols lifts an unlocked ⇧
+// (a locked one shows again back on the letters).
 //
 // Keys act on release and turn écume while the finger is down (PressArea).
-// ⌫ repeats while held, faster after 1.5 s, like the time picker.
+// Each key's touch area covers half the gaps around it; the bottom row's
+// reaches down to the screen edge (`reach`). ⌫ repeats while held, faster
+// after 1.5 s, like the time picker.
 //
 // OK stays dimmed, and BOOT does nothing, until the owner says the text
 // is `ready` (a valid Wi-Fi password, t-342).
@@ -34,6 +39,10 @@ component KeyCap inherits Rectangle {
     in property <color> outline: transparent;
     in property <bool> accelerate: false;
     in property <bool> enabled: true;
+    // Touch margin on every side (half the gap to the next key).
+    in property <length> pad: 0px;
+    // Extra touch margin below (the bottom row, down to the screen edge).
+    in property <length> reach: 0px;
     callback activated();
 
     property <bool> down: touch.inside && root.enabled;
@@ -64,6 +73,10 @@ component KeyCap inherits Rectangle {
     }
 
     touch := PressArea {
+        x: -root.pad;
+        y: -root.pad;
+        width: root.width + 2 * root.pad;
+        height: root.height + 2 * root.pad + root.reach;
         enabled: root.enabled;
         accelerate: root.accelerate;
         activated => { root.activated(); }
@@ -71,7 +84,8 @@ component KeyCap inherits Rectangle {
 }
 
 export component Keyboard inherits Rectangle {
-    // 8 columns instead of 6 (landscape).
+    // Landscape: a 48 px field instead of 56 px, so the 4 key rows keep
+    // 48 px.
     in property <bool> wide;
     in property <string> text;
     in property <string> placeholder;
@@ -80,6 +94,10 @@ export component Keyboard inherits Rectangle {
     in property <bool> secret;
     // Whether OK accepts the text; dimmed otherwise.
     in property <bool> ready: true;
+    // The owner's margin between the keyboard's bottom and the screen edge:
+    // the bottom row's touch area covers it, since touches near the edge
+    // land below what is drawn (t-288, t-380).
+    in property <length> reach: 0px;
     // One character, or " ".
     callback typed(string);
     callback erased();
@@ -98,46 +116,60 @@ export component Keyboard inherits Rectangle {
         root.cancelled();
     }
 
-    // Back to lowercase letters, ⇧ lifted, the text shown.
+    // Back to a–m, ⇧ lifted, the text shown.
     public function reset() {
         root.sheet = 0;
+        root.last-half = 0;
         root.caps = 0;
         root.hidden = false;
     }
 
-    // 0 letters, 1 `123`, 2 `#+=`.
+    // 0 a–m, 1 n–z, 2 to 4 the symbol sheets.
     property <int> sheet: 0;
+    // The letter sheet `abc` returns to.
+    property <int> last-half: 0;
     // 0 lifted, 1 one capital, 2 locked.
     property <int> caps: 0;
     property <bool> hidden: false;
     property <bool> masked: root.secret && root.hidden;
-    property <bool> upper: root.sheet == 0 && root.caps > 0;
+    property <bool> letters: root.sheet <= 1;
+    property <bool> upper: root.letters && root.caps > 0;
     // The text's length in characters. Wrapped in `max`: a `for` over a
     // bare `character-count` (even through a property, which the compiler
     // inlines) makes Slint 1.18 generate Rust that does not compile.
     property <int> length: max(0, root.text.character-count);
 
-    property <[string]> letters: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];
     // With the letters, every printable ASCII character has a key (a WPA
-    // password may use any): 26 per page at most, 5 rows in portrait.
-    property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", ",", "-", "_", "@", "!", "?", "'", "#", "&", "*", "+", "/", ":", ";", "="];
-    property <[string]> symbols: ["$", "%", "(", ")", "~", "^", "\\", "|", "[", "]", "{", "}", "<", ">", "\"", "`", "é", "è", "ê", "à", "ç", "ù", "ô", "î"];
-    property <[string]> keys: root.sheet == 0 ? root.letters : root.sheet == 1 ? root.digits : root.symbols;
+    // password may use any). The digits stay together on the first sheet.
+    property <[string]> first-half: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"];
+    property <[string]> second-half: ["n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];
+    property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", ",", "-", "_", "@", "!", "?"];
+    property <[string]> marks: ["'", "#", "&", "*", "+", "/", ":", ";", "=", "$", "%", "(", ")", "~", "^", "\\", "|"];
+    property <[string]> others: ["[", "]", "{", "}", "<", ">", "\"", "`", "é", "è", "ê", "à", "ç", "ù", "ô", "î"];
+    property <[string]> keys: root.sheet == 0 ? root.first-half
+        : root.sheet == 1 ? root.second-half
+        : root.sheet == 2 ? root.digits
+        : root.sheet == 3 ? root.marks : root.others;
+    // The space bar: 3 cells on the letters, 1 on the last symbol sheet,
+    // none on the other two.
+    property <bool> has-space: root.letters || root.sheet == 4;
 
-    // The grid: the character keys, then ⇧ (or the other symbol page), the
-    // page key, the space bar and OK; the space bar takes the cells left
-    // over on the last row. The key height fits the tallest page of the
-    // orientation, so it does not jump between pages.
-    property <int> cols: root.wide ? 8 : 6;
-    property <int> max-rows: root.wide ? 4 : 5;
-    property <int> cells: root.keys.length + 4;
-    property <int> rows: Math.ceil(root.cells / root.cols);
-    property <int> space-span: 1 + root.rows * root.cols - root.cells;
-    // 48 px in landscape: 56 px would leave the 4 key rows under 48 px.
+    // The grid: 5 × 4 cells, numbered row by row. Character keys from cell
+    // 0; the controls on fixed cells: on the letters ⇧ 13, half 14, page
+    // 15, space 16 to 18; on the symbols (space 16), half 17, page 18; OK 19.
+    property <int> cols: 5;
+    property <int> rows: 4;
     property <length> field-height: root.wide ? Theme.touch-min : 56px;
     property <length> grid-top: root.field-height + Theme.s2;
     property <length> key-w: (root.width - 2 * Theme.list-margin - (root.cols - 1) * Theme.s1) / root.cols;
-    property <length> key-h: min(64px, (root.height - root.grid-top - (root.max-rows - 1) * Theme.s1) / root.max-rows);
+    property <length> key-h: min(64px, (root.height - root.grid-top - (root.rows - 1) * Theme.s1) / root.rows);
+    // Half the gap: neighbouring touch areas meet in its middle.
+    property <length> pad: Theme.s1 / 2;
+    // Below the bottom row: what the keyboard leaves under it, then the
+    // owner's margin.
+    property <length> slack: max(0px, root.height - (root.grid-top + root.rows * root.key-h + (root.rows - 1) * Theme.s1));
+    property <length> bottom-reach: root.slack + root.reach;
+    property <int> bottom-row: (root.rows - 1) * root.cols;
 
     function cell-x(i: int) -> length {
         Theme.list-margin + Math.mod(i, root.cols) * (root.key-w + Theme.s1)
@@ -145,11 +177,17 @@ export component Keyboard inherits Rectangle {
     function cell-y(i: int) -> length {
         root.grid-top + Math.floor(i / root.cols) * (root.key-h + Theme.s1)
     }
+    function cell-reach(i: int) -> length {
+        i >= root.bottom-row ? root.bottom-reach : 0px
+    }
     function go(sheet: int) {
-        root.sheet = sheet;
-        if (root.caps == 1) {
+        if (sheet >= 2 && root.caps == 1) {
             root.caps = 0;
         }
+        if (sheet <= 1) {
+            root.last-half = sheet;
+        }
+        root.sheet = sheet;
     }
     function press(key: string) {
         root.typed(key);
@@ -232,44 +270,57 @@ export component Keyboard inherits Rectangle {
         y: root.cell-y(i);
         width: root.key-w;
         height: root.key-h;
+        pad: root.pad;
+        reach: root.cell-reach(i);
         label: root.upper ? k.to-uppercase() : k;
         activated => { root.press(self.label); }
     }
 
-    // ⇧ on the letters; on the other pages, the other symbol page.
-    shift := KeyCap {
-        x: root.cell-x(root.keys.length);
-        y: root.cell-y(root.keys.length);
+    if root.letters: shift := KeyCap {
+        x: root.cell-x(13);
+        y: root.cell-y(13);
         width: root.key-w;
         height: root.key-h;
-        has-icon: root.sheet == 0;
+        pad: root.pad;
+        has-icon: true;
         icon: Icons.arrow-up;
+        ink: root.caps > 0 ? Theme.lagon : Theme.ecume;
+        outline: root.caps == 2 ? Theme.lagon : transparent;
+        activated => { root.caps = Math.mod(root.caps + 1, 3); }
+    }
+    // The other half of the alphabet, or the next symbol sheet.
+    half := KeyCap {
+        property <int> cell: root.letters ? 14 : 17;
+        x: root.cell-x(self.cell);
+        y: root.cell-y(self.cell);
+        width: root.key-w;
+        height: root.key-h;
+        pad: root.pad;
+        reach: root.cell-reach(self.cell);
         small: true;
-        label: root.sheet == 1 ? "#+=" : "123";
-        ink: root.sheet == 0 && root.caps > 0 ? Theme.lagon : Theme.ecume;
-        outline: root.sheet == 0 && root.caps == 2 ? Theme.lagon : transparent;
-        activated => {
-            if (root.sheet == 0) {
-                root.caps = Math.mod(root.caps + 1, 3);
-            } else {
-                root.go(root.sheet == 1 ? 2 : 1);
-            }
-        }
+        label: root.sheet == 0 ? "n–z" : root.sheet == 1 ? "a–m" : root.sheet == 2 ? "2/3" : root.sheet == 3 ? "3/3" : "1/3";
+        activated => { root.go(root.letters ? 1 - root.sheet : root.sheet == 4 ? 2 : root.sheet + 1); }
     }
     page := KeyCap {
-        x: root.cell-x(root.keys.length + 1);
-        y: root.cell-y(root.keys.length + 1);
+        property <int> cell: root.letters ? 15 : 18;
+        x: root.cell-x(self.cell);
+        y: root.cell-y(self.cell);
         width: root.key-w;
         height: root.key-h;
+        pad: root.pad;
+        reach: root.cell-reach(self.cell);
         small: true;
-        label: root.sheet == 0 ? "123" : "abc";
-        activated => { root.go(root.sheet == 0 ? 1 : 0); }
+        label: root.letters ? "123" : "abc";
+        activated => { root.go(root.letters ? 2 : root.last-half); }
     }
-    space := KeyCap {
-        x: root.cell-x(root.keys.length + 2);
-        y: root.cell-y(root.keys.length + 2);
-        width: root.space-span * root.key-w + (root.space-span - 1) * Theme.s1;
+    if root.has-space: space := KeyCap {
+        property <int> span: root.letters ? 3 : 1;
+        x: root.cell-x(16);
+        y: root.cell-y(16);
+        width: self.span * root.key-w + (self.span - 1) * Theme.s1;
         height: root.key-h;
+        pad: root.pad;
+        reach: root.cell-reach(16);
         activated => { root.press(" "); }
         Rectangle {
             x: (parent.width - self.width) / 2;
@@ -281,10 +332,12 @@ export component Keyboard inherits Rectangle {
         }
     }
     ok := KeyCap {
-        x: root.cell-x(root.rows * root.cols - 1);
-        y: root.cell-y(root.rows * root.cols - 1);
+        x: root.cell-x(19);
+        y: root.cell-y(19);
         width: root.key-w;
         height: root.key-h;
+        pad: root.pad;
+        reach: root.cell-reach(19);
         small: true;
         label: "OK";
         enabled: root.ready;

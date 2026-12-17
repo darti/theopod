@@ -50,8 +50,9 @@
 | [0046](0046-tell-the-ui-the-alarm-edge-cases.md) | Tell the UI the alarm edge cases | Accepted; firmware sources pending (t-261, t-273) |
 | [0047](0047-copy-a-day-to-the-school-days-in-the-backend.md) | Copy a day to the school days in the backend | Accepted; firmware binding pending (t-273) |
 | [0048](0048-wake-rows-carry-their-show-and-download.md) | Wake rows carry their show and download | Accepted; firmware source pending (t-273) |
-| [0049](0049-on-screen-keyboard-contract.md) | On-screen keyboard contract | Accepted; used by the firmware Wi-Fi screen (ADR-0051) |
+| [0049](0049-on-screen-keyboard-contract.md) | On-screen keyboard contract | Accepted; used by the firmware Wi-Fi screen (ADR-0051); grid and pages superseded by ADR-0054 |
 | [0050](0050-the-contract-carries-the-wall-clock.md) | The contract carries the wall clock | Accepted; firmware source pending (t-233) |
 | [0051](0051-store-wifi-networks-in-the-internal-flash.md) | Store Wi-Fi networks in the internal flash | Accepted; hardware confirmation pending; amends ADR-0018, ADR-0034, ADR-0049 |
 | [0052](0052-unfollow-a-show-then-purge-its-episodes-in-steps.md) | Unfollow a show, then purge its episodes in steps | Accepted |
 | [0053](0053-erase-every-episode-in-steps.md) | Erase every episode in steps | Accepted; runtime, contract and UI pending (t-382 to t-384) |
+| [0054](0054-keyboard-half-alphabet-pages.md) | Keyboard with half-alphabet pages | Accepted; supersedes ADR-0049's grid and pages |

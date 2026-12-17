@@ -1,6 +1,7 @@
 # ADR-0049: On-screen keyboard contract
 
-- Status: Accepted; used by the firmware Wi-Fi screen (t-342, ADR-0051)
+- Status: Accepted; used by the firmware Wi-Fi screen (t-342, ADR-0051);
+  grid and pages superseded by ADR-0054 (t-380)
 - Date: 2026-12-14
 - Related: t-341, t-342 (Wi-Fi), t-343 (search), ADR-0034 (UI contract and
   simulator), ADR-0037 (design system), ADR-0039 (accessibility stripped)
@@ -28,7 +29,8 @@ literals and `Charset`.
   The simulator and the firmware (`src/wifi_ui.rs`) use it: one rule set.
 - **No `max-length` in the keyboard.** The owner checks `accepts` before
   appending; a second limit in Slint could disagree with it.
-- **Pages.** Alphabetical letters (lower, upper via ⇧: once, then locked,
+- **Pages** (superseded by ADR-0054: 5 × 4 grid, letters in two halves,
+  three symbol sheets). Alphabetical letters (lower, upper via ⇧: once, then locked,
   then lifted), `123` (digits and punctuation), `#+=` (the other ASCII
   symbols and the French lowercase accents): every printable ASCII
   character has a key, as a WPA password may use any. No uppercase accents. 6 columns in portrait, 8

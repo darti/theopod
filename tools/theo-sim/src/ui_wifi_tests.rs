@@ -28,7 +28,12 @@ struct Air {
 impl Air {
     /// Booted in `scenario` for a while: in `Normal`, on Maison-Box.
     fn new(scenario: Scenario) -> Self {
-        let ui = Ui::with(vec![], &[], &[SHOW], PORTRAIT);
+        Self::sized(scenario, PORTRAIT)
+    }
+
+    /// As `new`, on a `size` screen.
+    fn sized(scenario: Scenario, size: PhysicalSize) -> Self {
+        let ui = Ui::with(vec![], &[], &[SHOW], size);
         let wifi = Rc::new(RefCell::new(FakeWifi::new(scenario)));
         bind_keyboard::connect_edit(&ui.window.global::<TextEdit>());
         let pod = ui.window.global::<Pod>();
@@ -95,22 +100,37 @@ impl Air {
         self.sync();
     }
 
-    /// Types `text` (lowercase letters and digits) on the keyboard.
+    /// Types `text` (lowercase letters and digits) on the keyboard, from
+    /// a–m and back to it: a–m 0, n–z 1, the digits 2 (t-380).
     fn type_text(&self, text: &str) {
-        let mut digits = false;
+        let (mut sheet, mut half) = (0, 0);
+        let mut go = |to: usize| {
+            if sheet <= 1 && to <= 1 && sheet != to {
+                self.ui.tap_id("Keyboard::half", 0);
+                half = to;
+            } else if sheet <= 1 && to == 2 {
+                self.ui.tap_id("Keyboard::page", 0);
+            } else if sheet == 2 && to <= 1 {
+                self.ui.tap_id("Keyboard::page", 0);
+                if half != to {
+                    self.ui.tap_id("Keyboard::half", 0);
+                    half = to;
+                }
+            }
+            sheet = to;
+        };
         for c in text.chars() {
-            let (on_digits, key) = match c {
-                'a'..='z' => (false, c as usize - 'a' as usize),
-                '1'..='9' => (true, c as usize - '1' as usize),
-                '0' => (true, 9),
+            let (to, key) = match c {
+                'a'..='m' => (0, c as usize - 'a' as usize),
+                'n'..='z' => (1, c as usize - 'n' as usize),
+                '1'..='9' => (2, c as usize - '1' as usize),
+                '0' => (2, 9),
                 _ => panic!("no key for {c:?}"),
             };
-            if on_digits != digits {
-                self.ui.tap_id("Keyboard::page", 0);
-                digits = on_digits;
-            }
+            go(to);
             self.ui.tap_id("Keyboard::key", key);
         }
+        go(0);
         mock_elapsed_time(Duration::ZERO);
     }
 
@@ -608,4 +628,68 @@ fn wifi_leaving_after_success_does_not_cancel() {
         "wifi-connect Maison-Box ",
         "select-show 1",
     ]));
+}
+
+fn bottom_edge_tap_accepts(size: PhysicalSize) {
+    let air = Air::sized(Scenario::Normal, size);
+    air.open();
+    air.tap_row("Livebox-12AB");
+    air.type_text(PASSWORD);
+    let (x, _) = air.ui.centre("Keyboard::ok", 0);
+    air.ui.tap(x, size.height as f32 - 1.0);
+    air.sync();
+    assert_that!(air.ui.calls()).is_equal_to(calls(&[
+        "wifi-scan",
+        &format!("wifi-connect Livebox-12AB {PASSWORD}"),
+    ]));
+}
+
+// Regression (t-380): the keyboard's bottom row missed taps on the board.
+#[test]
+fn wifi_keyboard_bottom_edge_tap_accepts_portrait() {
+    bottom_edge_tap_accepts(PORTRAIT);
+}
+
+// Regression (t-380): the keyboard's bottom row missed taps on the board.
+#[test]
+fn wifi_keyboard_bottom_edge_tap_accepts_landscape() {
+    bottom_edge_tap_accepts(LANDSCAPE);
+}
+
+/// In landscape the failure line would leave 41 px keys: it stays on the
+/// network's row only (t-380).
+// Regression (t-380): in landscape a refused password brought the keyboard
+// back with no message (the network's row is hidden under the keyboard).
+#[test]
+fn wifi_landscape_refused_password_says_so_in_the_header() {
+    let air = Air::sized(Scenario::Normal, LANDSCAPE);
+    air.open();
+    air.tap_row("Livebox-12AB");
+    air.type_text(WRONG);
+    air.ok();
+    air.run(CONNECT_SECONDS + 1);
+
+    let pod = air.ui.window.global::<Pod>();
+    assert_that!(pod.get_wifi_failed_ssid()).is_equal_to(SharedString::from("Livebox-12AB"));
+    assert_that!(air.keyboard()).is_true();
+    assert_that!(count(&air, "Wifi::keyboard-failure")).is_equal_to(1);
+    let header = air.ui.element("Wifi::header", 0);
+    let line = air.ui.element("Wifi::keyboard-failure", 0);
+    let (hy, hh) = (header.absolute_position().y, header.size().height);
+    let (ly, lh) = (line.absolute_position().y, line.size().height);
+    assert_that!(ly).is_greater_than_or_equal_to(hy);
+    assert_that!(ly + lh).is_less_than_or_equal_to(hy + hh);
+    assert_that!(line.size().width).is_greater_than(0.0);
+    assert_that!(air.ui.element("Keyboard::key", 0).size().height)
+        .is_greater_than_or_equal_to(48.0);
+}
+
+#[test]
+fn wifi_password_crosses_halves_and_digits() {
+    let air = Air::new(Scenario::Normal);
+    air.open();
+    air.tap_row("Livebox-12AB");
+    air.type_text("az09n");
+    air.type_text("b");
+    assert_that!(air.screen().get_password()).is_equal_to(SharedString::from("az09nb"));
 }

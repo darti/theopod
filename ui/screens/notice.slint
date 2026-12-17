@@ -23,7 +23,7 @@ export global Notices {
     // The cable was plugged less than 3 s ago.
     in-out property <bool> plugged;
 
-    out property <bool> low: !Pod.charging && Pod.battery-percent <= 10;
+    out property <bool> low: Pod.battery-known && !Pod.charging && Pod.battery-percent <= 10;
     property <bool> battery: root.low && root.battery-closed-at < 0;
     out property <NoticeKind> kind: NextAlarm.risk ? NoticeKind.alarm-risk
         : root.battery ? NoticeKind.battery
@@ -35,7 +35,8 @@ export global Notices {
         ? Pod.battery-percent + " % : branche-moi, sinon pas de réveil "
             + DayName.lower(Pod.alarm-next-day) + " " + Format.time(Pod.alarm-next-minute)
         : root.kind == NoticeKind.battery ? Pod.battery-percent + " % · branche-moi bientôt"
-        : root.kind == NoticeKind.charging ? "En charge · " + Pod.battery-percent + " %"
+        : root.kind == NoticeKind.charging
+            ? (Pod.battery-known ? "En charge · " + Pod.battery-percent + " %" : "En charge")
         : root.kind == NoticeKind.offline ? "Hors ligne · seuls les épisodes téléchargés se lisent"
         : root.kind == NoticeKind.connecting ? "Connexion au Wi-Fi…"
         : "";

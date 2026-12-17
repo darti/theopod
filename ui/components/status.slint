@@ -45,10 +45,13 @@ export component StatusBar inherits Rectangle {
     // false while the clock is not synchronised: corail, an alert (README).
     in property <bool> clock-known: true;
     in property <int> battery-percent;
+    // false: the level is unknown (t-368), the outline shows empty in galet.
+    in property <bool> battery-known: true;
     in property <bool> charging;
     // "10 % ou moins" (docs/design/README.md).
     property <int> low-percent: 10;
-    property <bool> low: !root.charging && root.battery-percent <= root.low-percent;
+    property <bool> low: root.battery-known && !root.charging
+        && root.battery-percent <= root.low-percent;
 
     height: Theme.status-height;
 
@@ -78,7 +81,7 @@ export component StatusBar inherits Rectangle {
                 color: Theme.lagon;
             }
         }
-        TextMeta {
+        if root.battery-known: battery-level := TextMeta {
             text: root.battery-percent + "%";
             color: root.low ? Theme.corail : Theme.ecume;
             vertical-alignment: center;
@@ -86,8 +89,8 @@ export component StatusBar inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Battery {
-                percent: root.battery-percent;
-                tint: root.low ? Theme.corail : Theme.ecume;
+                percent: root.battery-known ? root.battery-percent : 0;
+                tint: !root.battery-known ? Theme.galet : root.low ? Theme.corail : Theme.ecume;
             }
         }
     }

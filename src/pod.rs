@@ -397,7 +397,11 @@ fn push(pod: &Pod<'_>, state: &Rc<RefCell<State>>, models: &Models) {
         Link::Online => NetworkState::Online,
     });
     let battery = battery::state();
-    pod.set_battery_percent(i32::from(battery.percent));
+    // Unknown: the last known level stays, for the banner's thresholds.
+    if let Some(percent) = battery.percent {
+        pod.set_battery_percent(i32::from(percent));
+    }
+    pod.set_battery_known(battery.percent.is_some());
     pod.set_charging(battery.usb_power);
 
     let cover = library::cover_generation();

@@ -474,3 +474,51 @@ fn ui_fresh_dot_goes_once_the_episode_is_played() {
     assert_that!(ui.calls()).contains("mark-played 101".to_owned());
     assert_that!(fresh_dots(&ui)).is_equal_to(0);
 }
+
+// Regression (t-368): with no reading yet, failing readings or no battery,
+// the status bar showed a plausible 100 %; it now hides the level, and a
+// low last value raises no banner.
+#[test]
+fn ui_unknown_battery_hides_the_level_and_the_low_banner() {
+    let ui = library();
+    ui.pod().set_battery_percent(5);
+    ui.pod().set_battery_known(false);
+    ui.settle();
+
+    assert_that!(ui.banner()).is_none();
+    assert_that!(battery_level_shown(&ui)).is_false();
+
+    ui.pod().set_battery_known(true);
+    ui.settle();
+    assert_that!(ui.banner()).is_equal_to(Some(low_battery(5)));
+    assert_that!(battery_level_shown(&ui)).is_true();
+
+    // Known 0 % is a level, not the unknown state.
+    ui.pod().set_battery_percent(0);
+    ui.settle();
+    assert_that!(ui.banner()).is_equal_to(Some(low_battery(0)));
+    assert_that!(battery_level_shown(&ui)).is_true();
+}
+
+// Regression (t-368): plugging the cable without a battery read
+// "En charge · 100 %".
+#[test]
+fn ui_charging_banner_without_a_known_level_shows_no_percent() {
+    let ui = library();
+    ui.pod().set_battery_known(false);
+    mock_elapsed_time(Duration::from_secs(1));
+
+    ui.pod().set_charging(true);
+    ui.settle();
+    assert_that!(ui.banner()).is_equal_to(Some("En charge".to_string()));
+}
+
+/// Whether the status bar shows the battery percentage.
+fn battery_level_shown(ui: &Ui) -> bool {
+    i_slint_backend_testing::ElementHandle::find_by_element_id(
+        &ui.window,
+        "StatusBar::battery-level",
+    )
+    .count()
+        > 0
+}

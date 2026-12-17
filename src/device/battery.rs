@@ -27,34 +27,32 @@ const PERIOD: Duration = Duration::from_secs(5);
 /// lands between two of them or, rarely, inside one, which the bus's own
 /// timeout (about 13 ms) ends; nothing is published from a cancelled read.
 const READ_TIMEOUT: Duration = Duration::from_millis(500);
-/// Shown before the first reading and without a battery (USB only).
-// MVP: #t-368 — no "unknown" state in the Pod contract yet: no battery, no
-// reading yet and a stale reading all show as a plausible level.
-const FULL: u8 = 100;
+/// Failed readings in a row after which the level is unknown (15 s).
+const STALE_FAILURES: u8 = 3;
 /// [`STATE`] bit set when USB powers the pod; the low byte is the percent.
 const USB_POWER_BIT: u16 = 1 << 8;
+/// [`STATE`] bit set while the percent is known (t-368).
+const KNOWN_BIT: u16 = 1 << 9;
 
-/// Last reading, packed so [`state`] never mixes two readings.
-static STATE: AtomicU16 = AtomicU16::new(FULL as u16);
+/// Last reading, packed so [`state`] never mixes two readings; unknown
+/// until the first.
+static STATE: AtomicU16 = AtomicU16::new(0);
 
 /// Battery level and USB power, as the status bar shows them.
-///
-/// Unlike the driver's [`BatteryState`], "no battery" is flattened to
-/// [`FULL`] (USB powers the pod then).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Battery {
-    /// Gauge percentage, 0..=100; full before the first reading and
-    /// without a battery.
-    pub percent: u8,
+    /// Gauge percentage, 0..=100; `None` before the first reading, without
+    /// a battery and while readings fail (t-368).
+    pub percent: Option<u8>,
     /// USB powers the pod: the battery charges or is full.
     pub usb_power: bool,
 }
 
-/// The last reading; full and on battery until the first one.
+/// The last reading; unknown and on battery until the first one.
 pub fn state() -> Battery {
     let packed = STATE.load(Ordering::Relaxed);
     Battery {
-        percent: packed.to_le_bytes()[0],
+        percent: (packed & KNOWN_BIT != 0).then_some(packed.to_le_bytes()[0]),
         usb_power: packed & USB_POWER_BIT != 0,
     }
 }
@@ -65,16 +63,17 @@ pub fn state() -> Battery {
 /// first frame and the UI does not mistake it for a plug-in (`main.slint`).
 pub async fn start(spawner: Spawner, mut pmic: Pmic) {
     let measuring = enable_measurement(&mut pmic).await;
-    let mut failing = false;
+    let mut failing = 0;
     read(&mut pmic, &mut failing).await;
     spawner.spawn(poll(pmic, measuring, failing).expect("battery poll once"));
 }
 
 /// Reads the PMIC every [`PERIOD`] and publishes it to [`state`].
 ///
-/// A failed or late reading keeps the last state.
+/// A failed or late reading keeps the last state, until
+/// [`STALE_FAILURES`] in a row make the level unknown.
 #[embassy_executor::task]
-async fn poll(mut pmic: Pmic, mut measuring: bool, mut failing: bool) {
+async fn poll(mut pmic: Pmic, mut measuring: bool, mut failing: u8) {
     loop {
         Timer::after(PERIOD).await;
         if !measuring {
@@ -95,30 +94,37 @@ async fn enable_measurement(pmic: &mut Pmic) -> bool {
 
 /// Reads and publishes one state.
 ///
-/// A failure is logged once, until a reading succeeds again (`failing`).
-async fn read(pmic: &mut Pmic, failing: &mut bool) {
+/// `failing` counts the failures in a row: the first is logged, the
+/// [`STALE_FAILURES`]th makes the level unknown (the first reading too).
+async fn read(pmic: &mut Pmic, failing: &mut u8) {
     match with_timeout(READ_TIMEOUT, pmic.battery_state()).await {
         Ok(Ok(reading)) => {
             publish(reading);
-            *failing = false;
+            *failing = 0;
+            return;
         }
-        Ok(Err(error)) => {
-            if !*failing {
-                log::warn!("battery: PMIC read failed ({error:?}); keeping the last state");
-            }
-            *failing = true;
+        Ok(Err(error)) if *failing == 0 => {
+            log::warn!("battery: PMIC read failed ({error:?}); keeping the last state");
         }
-        Err(_) => {
-            if !*failing {
-                log::warn!("battery: PMIC read timed out; keeping the last state");
-            }
-            *failing = true;
+        Err(_) if *failing == 0 => {
+            log::warn!("battery: PMIC read timed out; keeping the last state");
         }
+        _ => {}
+    }
+    // Counts once past the threshold: the level goes unknown once. The
+    // USB bit keeps its last reading (the cable is still shown).
+    *failing = failing.saturating_add(1);
+    if *failing == STALE_FAILURES && STATE.fetch_and(!KNOWN_BIT, Ordering::Relaxed) & KNOWN_BIT != 0
+    {
+        log::warn!("battery: no reading for {STALE_FAILURES} periods; level unknown");
     }
 }
 
 fn publish(reading: BatteryState) {
-    let percent = u16::from(reading.percent.unwrap_or(FULL));
+    // No battery (USB only): unknown, not a plausible level.
+    let level = reading
+        .percent
+        .map_or(0, |percent| u16::from(percent) | KNOWN_BIT);
     let usb = if reading.usb_power { USB_POWER_BIT } else { 0 };
-    STATE.store(percent | usb, Ordering::Relaxed);
+    STATE.store(level | usb, Ordering::Relaxed);
 }

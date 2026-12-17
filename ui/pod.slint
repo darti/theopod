@@ -32,8 +32,11 @@
 // simulator drives them (t-232, t-338).
 //
 // - `battery-percent` / `charging` (t-272): the AXP2101 gauge, read every
-//   5 s from boot; 100 without a battery (MVP: t-368). `charging`
-//   means USB powers the pod (charging or full), i.e. the cable is plugged.
+//   5 s from boot. `battery-known` (t-368) is false before the first
+//   reading, after 3 failed ones (15 s) and without a battery; the UI then
+//   shows no level, and `battery-percent` holds the last known one.
+//   `charging` means USB powers the pod (charging or full), i.e. the cable
+//   is plugged; it keeps its last reading while the level is unknown.
 //
 // - `clock-synced`: the wall time is set (from the network, ADR-0035). The
 //   simulator sets it once online; it does not go back.
@@ -166,6 +169,10 @@ export global Pod {
     in property <int> volume;
     in property <NetworkState> network;
     in property <int> battery-percent: 100;
+    // false before the first reading, while readings fail and without a
+    // battery: no level is shown and `battery-percent` holds the last
+    // known one (t-368).
+    in property <bool> battery-known: true;
     in property <bool> charging;
     // MVP: t-233 (firmware leaves the defaults: synced, time unknown).
     in property <bool> clock-synced: true;

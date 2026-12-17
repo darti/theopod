@@ -65,6 +65,20 @@ to it.
 - Struct, enum and callback signature changes reload and then the process
   exits: restart it.
 - No RGB565 quantisation: colours differ slightly from the panel.
+- Amendment (t-225, 2026-12-17): **fidelity limits.** The simulator
+  validates layout and state flow (what each screen shows for a `Pod`
+  state, navigation, focus), not what the board draws:
+  - fonts: live preview uses system fonts, so a character missing from the
+    embedded faces (not in ASCII, a `.slint` literal or `Charset`) shows on
+    the host and not on the board; only `just sim-static` embeds like the
+    firmware;
+  - text fit: elision and wrapping follow the fonts in use, so judge a
+    tight fit in `sim-static`, not in live preview;
+  - performance: the host renders far faster than the ESP32-S3, with no
+    PSRAM bandwidth, stack or heap limit; render time and memory are
+    measured on the board.
+  The final UI gate stays the board: a frame dump (`just flash-dump`) or
+  the panel itself.
 - The tool uses `std::fs` (snapshots under `target/sim`); it is host-only.
 - `just audit` fails on the existing RUSTSEC-2026-0620 (curve25519-dalek 4.1.3
   via ed25519-dalek), tracked as t-223; this ADR adds no dependency issue.

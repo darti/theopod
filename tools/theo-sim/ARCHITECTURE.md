@@ -16,6 +16,14 @@ design-system gallery (ADR-0037).
   like the firmware will, ADR-0049), `keys.rs` (keys to actions), `zoom.rs`
   (window sizes, pure and tested).
 
+## Fidelity
+
+The simulator checks layout and state flow, not what the board draws
+(ADR-0034, t-225). Live preview renders with system fonts: glyph coverage
+and tight text fits are judged in `just sim-static`, which embeds fonts like
+the firmware. Render time, memory and RGB565 colours are not simulated; the
+board (`just flash-dump` or the panel) stays the final UI gate.
+
 ## Data flow
 
 Every 250 ms (4 Hz, the contract's cap) `Sim::tick` advances the clock,

@@ -340,6 +340,18 @@ fn channel_title_absent_or_too_long_is_empty_not_an_error() {
 }
 
 #[test]
+fn channel_title_needs_the_channel_parent() {
+    // The show title is `<rss><channel><title>`: a title under another
+    // second-level element never reaches it, the feed is invalid (t-285).
+    for body in [
+        "<rss><feed><title>Not a show</title></feed></rss>",
+        "<rss><channel/><channel><title>Second</title></channel></rss>",
+    ] {
+        assert!(matches!(channel_title(body), Err(FeedError::Xml)), "{body}");
+    }
+}
+
+#[test]
 fn real_feed_title_survives_reset() {
     let page0 = include_bytes!("../fixtures/radio-france-page0.xml");
     let mut parser = RadioFranceFeed::new();

@@ -398,6 +398,8 @@ impl RadioFranceFeed {
         }
     }
     fn field(&self) -> Option<&str> {
+        // `stack[1]` is always `channel`: `process_tag` rejects any other
+        // second-level element, and a second channel (t-285).
         if self.stack.len() == 3
             && self.stack[2] == "title"
             && self.namespace(&self.stack[2], false).ok() == Some("")

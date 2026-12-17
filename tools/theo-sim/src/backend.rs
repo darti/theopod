@@ -262,6 +262,9 @@ impl Backend {
         } else if let Some(e) = self
             .episodes
             .iter_mut()
+            // Mirrors `next_job` (theo-podcasts runtime.rs): one download at
+            // a time, the first queued in catalogue order. Differs (t-388):
+            // the firmware skips read episodes, this one does not.
             .find(|e| e.download == Download::Queued)
         {
             e.download = Download::Downloading(0);
@@ -298,6 +301,8 @@ impl Backend {
         self.episodes.iter_mut().find(|e| e.id == id)
     }
 
+    /// Differs (t-388): at the end the firmware saves position 0 (player.rs,
+    /// end of episode) but does not mark the episode read.
     fn finish_current(&mut self) {
         if let Some(e) = self.current_mut() {
             e.played = true;
@@ -317,6 +322,9 @@ impl Backend {
     }
 
     /// Starts a downloaded episode from its saved position.
+    ///
+    /// Mirrors `play_start` (theo-podcasts runtime.rs): only `Available`
+    /// audio plays.
     ///
     /// Switching episodes keeps the previous one's position (a UX stand-in
     /// for the firmware's resume rules).
@@ -398,6 +406,9 @@ impl Backend {
     }
 
     /// Marks an episode played and rewinds it; unknown ids are ignored.
+    ///
+    /// Differs (t-388): the firmware's `Catalogue::mark_read` only sets
+    /// `read`; it neither rewinds nor stops playback.
     pub fn mark_played(&mut self, episode: u32) {
         let Some(e) = self.episodes.iter_mut().find(|e| e.id == episode) else {
             return;
@@ -451,6 +462,9 @@ impl Backend {
     }
 
     /// Counts the unplayed episodes of a show.
+    ///
+    /// Mirrors `Catalogue::unplayed` (theo-podcasts catalogue_shows.rs):
+    /// episodes not marked read.
     #[must_use]
     pub fn unplayed(&self, show: u32) -> usize {
         self.episodes

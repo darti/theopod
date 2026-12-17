@@ -46,6 +46,9 @@ mod wifi;
 #[path = "ui_clock_tests.rs"]
 mod clock;
 
+#[path = "ui_unfollow_tests.rs"]
+mod unfollow;
+
 const SHOW: i32 = 1;
 
 /// Portrait, the default device orientation.
@@ -367,6 +370,9 @@ impl Ui {
                 wake.remove(row);
             }
         });
+
+        let log = calls.clone();
+        pod.on_unfollow(move |id| log.borrow_mut().push(format!("unfollow {id}")));
 
         window.show().expect("show the main window");
         Self {

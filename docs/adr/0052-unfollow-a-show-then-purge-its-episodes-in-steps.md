@@ -1,6 +1,6 @@
 # ADR-0052: Unfollow a show, then purge its episodes in steps
 
-- Status: Accepted; UI pending (t-375)
+- Status: Accepted
 - Date: 2026-12-16
 - Related: t-371 to t-373 (parent t-370); ADR-0022 (bounded catalogue work),
   ADR-0030/ADR-0045 (media leases and unlinks), ADR-0041 (show index)

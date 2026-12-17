@@ -5,6 +5,9 @@
 //
 // Focus: a row (default the first; scrolling moves it to the first fully
 // visible row). BOOT opens the focused row, PWR goes back.
+//
+// On the show's first level, "Ne plus suivre" ends the list (t-375):
+// touch only, it asks for a confirmation.
 
 import { Theme } from "../theme.slint";
 import { TextTitle } from "../text.slint";
@@ -13,6 +16,7 @@ import { Period } from "../pod.slint";
 import { Icon, Row, Badge } from "../components.slint";
 import { Header } from "common.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
+import { UnfollowButton, UnfollowFooter } from "unfollow.slint";
 
 export global PeriodName {
     // "2024", or "Sans date" for year 0.
@@ -41,6 +45,9 @@ export component Periods inherits Rectangle {
     callback back();
     // The year or month of the opened row.
     callback open(int);
+    // Shows "Ne plus suivre" after the rows; `unfollow` asks to confirm.
+    in property <bool> can-unfollow: false;
+    callback unfollow();
 
     property <length> pitch: Theme.show-row-height + Theme.s2;
     property <length> pad: Theme.s2;
@@ -78,7 +85,8 @@ export component Periods inherits Rectangle {
             list := Flickable {
                 width: parent.width;
                 height: parent.height;
-                content-height: root.pad + root.rows.length * root.pitch;
+                content-height: root.pad + root.rows.length * root.pitch
+                    + (root.can-unfollow ? UnfollowFooter.height : 0px);
                 flicked => {
                     root.cursor = max(0, min(Math.ceil((-self.content-y - root.pad) / root.pitch), root.rows.length - 1));
                 }
@@ -111,6 +119,13 @@ export component Periods inherits Rectangle {
                             Icon { source: Icons.check; color: Theme.galet; }
                         }
                     }
+                }
+
+                if root.can-unfollow: unfollow-button := UnfollowButton {
+                    x: Theme.list-margin;
+                    y: root.pad + root.rows.length * root.pitch + Theme.s2;
+                    width: parent.width - 2 * Theme.list-margin;
+                    clicked => { root.unfollow(); }
                 }
             }
 

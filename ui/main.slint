@@ -1,9 +1,9 @@
 // Device window (t-243): status bar, then the Library, a show (its Années,
 // Mois or Épisodes, t-286), Lecture, or Réveil with its day editor (t-333),
 // Périodicité (t-335) and Playlist (t-336), with Ça sonne over everything
-// while the alarm rings or is snoozed (t-337), and Paramètres with its
-// Wi-Fi screen (t-341, t-342), in portrait (368x448) or landscape
-// (448x368), the layout chosen by `width > height`.
+// while the alarm rings or is snoozed (t-337), Ne plus suivre (t-375), and
+// Paramètres with its Wi-Fi screen (t-341, t-342), in portrait (368x448)
+// or landscape (448x368), the layout chosen by `width > height`.
 //
 // Keys (docs/design/README.md, "Focus et boutons"): the firmware forwards
 // BOOT as Return; short PWR arrives as Escape, from the simulator's PWR
@@ -32,9 +32,11 @@ import { AlarmPlaylist } from "screens/alarm-playlist.slint";
 import { AlarmRinging } from "screens/alarm-ring.slint";
 import { Settings } from "screens/settings.slint";
 import { Wifi } from "screens/wifi.slint";
+import { Unfollow } from "screens/unfollow.slint";
 
-// `episodes` is an opened show, at the level `Pod` selected (`level`).
-enum Screen { library, episodes, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi }
+// `episodes` is an opened show, at the level `Pod` selected (`level`);
+// `unfollow` confirms unfollowing it.
+enum Screen { library, episodes, unfollow, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi }
 enum Level { years, months, episodes }
 
 export component MainWindow inherits Window {
@@ -101,7 +103,7 @@ export component MainWindow inherits Window {
     property <bool> storage-ready: Pod.storage-ready;
     changed storage-ready => {
         if (!root.storage-ready) {
-            if (root.screen == Screen.episodes) {
+            if (root.screen == Screen.episodes || root.screen == Screen.unfollow) {
                 root.screen = Screen.library;
             }
             root.player-from = Screen.library;
@@ -131,9 +133,23 @@ export component MainWindow inherits Window {
         }
     }
 
+    // Ne plus suivre ends the show's first level, once the backend holds
+    // its lists: Années whenever shown, else Mois, else Épisodes (the skip
+    // rule of `level` and `back-from-*`).
+    property <bool> show-ready: Pod.selected-show == episodes.show-id;
+    property <bool> first-months: root.show-ready && Pod.years.length <= 1;
+    property <bool> first-episodes: root.first-months && Pod.months.length <= 1;
+
+    function ask-unfollow() {
+        root.screen = Screen.unfollow;
+    }
+
     function boot() {
         if (Pod.alarm-ring != AlarmRing.idle) {
             ringing.stop();
+        } else if (root.screen == Screen.unfollow) {
+            // Annuler holds the focus: BOOT never deletes.
+            root.screen = Screen.episodes;
         } else if (root.screen == Screen.library) {
             library.activate();
         } else if (root.screen == Screen.episodes) {
@@ -167,6 +183,8 @@ export component MainWindow inherits Window {
             ringing.snooze();
         } else if (Pod.alarm-ring == AlarmRing.snoozed || root.screen == Screen.library) {
             root.screen-off = true;
+        } else if (root.screen == Screen.unfollow) {
+            root.screen = Screen.episodes;
         } else if (root.screen == Screen.episodes) {
             if (root.level == Level.years) {
                 root.screen = Screen.library;
@@ -296,6 +314,8 @@ export component MainWindow inherits Window {
                 visible: root.screen == Screen.episodes && root.level == Level.years;
                 title: root.show-title;
                 rows: Pod.years;
+                can-unfollow: root.show-ready;
+                unfollow => { root.ask-unfollow(); }
                 back => { root.screen = Screen.library; }
                 open(year) => {
                     Pod.select-year(year);
@@ -318,6 +338,8 @@ export component MainWindow inherits Window {
                 title: PeriodName.year(Pod.selected-year);
                 rows: Pod.months;
                 months: true;
+                can-unfollow: root.first-months;
+                unfollow => { root.ask-unfollow(); }
                 back => { root.back-from-months(); }
                 open(month) => {
                     Pod.select-month(month);
@@ -340,6 +362,31 @@ export component MainWindow inherits Window {
                 period: PeriodName.full(Pod.selected-year, Pod.selected-month);
                 back => { root.back-from-episodes(); }
                 playing(id) => { root.open-player(Screen.episodes); }
+                can-unfollow: root.first-episodes;
+                unfollow => { root.ask-unfollow(); }
+            }
+            unfollow := Unfollow {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.unfollow;
+                show-title: root.show-title;
+                episode-count: Lookup.show-episodes();
+                // Unfollows only the show the backend holds: its years are
+                // the ones counted above.
+                ready: root.show-ready;
+                cancel => { root.screen = Screen.episodes; }
+                confirm => {
+                    Pod.unfollow(episodes.show-id);
+                    root.screen = Screen.library;
+                }
             }
             player := Player {
                 // Explicit bounds: a screen's layout constraints must not reach

@@ -46,6 +46,20 @@ export global Lookup {
         return a >= 0 ? a : b >= 0 ? b : c >= 0 ? c : d >= 0 ? d : e;
     }
 
+    // The selected show's episodes: the sum over `years` (a row past the
+    // end reads as a default row, 0 episodes), 0 (unknown) past 32 years.
+    public pure function show-episodes() -> int {
+        return Pod.years.length > 32 ? 0
+            : self.years8(0) + self.years8(8) + self.years8(16) + self.years8(24);
+    }
+
+    pure function years8(i: int) -> int {
+        return Pod.years[i].episodes + Pod.years[i + 1].episodes
+            + Pod.years[i + 2].episodes + Pod.years[i + 3].episodes
+            + Pod.years[i + 4].episodes + Pod.years[i + 5].episodes
+            + Pod.years[i + 6].episodes + Pod.years[i + 7].episodes;
+    }
+
     // Index of show `id` in `shows`, -1 when absent.
     public pure function show-index(id: int) -> int {
         let a = self.show10(id, 0);

@@ -6,6 +6,9 @@
 // expanded row one of its buttons (default Lire). BOOT expands the focused
 // row, then runs the focused button; PWR collapses the open row, else goes
 // back.
+//
+// On the show's first level, "Ne plus suivre" ends the list (t-375):
+// touch only, it asks for a confirmation.
 
 import { Theme } from "../theme.slint";
 import { Pod, Episode, DownloadState } from "../pod.slint";
@@ -13,6 +16,7 @@ import { Header } from "common.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
 import { Lookup } from "lookup.slint";
 import { EpisodeRow, EpisodeAction } from "episode-row.slint";
+import { UnfollowButton, UnfollowFooter } from "unfollow.slint";
 
 export component Episodes inherits Rectangle {
     in property <bool> wide;
@@ -24,6 +28,9 @@ export component Episodes inherits Rectangle {
     callback back();
     // Lire ran `Pod.play(id)`: open Lecture.
     callback playing(int);
+    // Shows "Ne plus suivre" after the rows; `unfollow` asks to confirm.
+    in property <bool> can-unfollow: false;
+    callback unfollow();
 
     // Expanded row and focused row (-1: the default one).
     in-out property <int> open: -1;
@@ -45,6 +52,9 @@ export component Episodes inherits Rectangle {
     property <length> pad: Theme.s2;
     property <length> pitch: Theme.episode-row-height + Theme.s2;
     property <length> extra: Theme.episode-row-open-height - Theme.episode-row-height;
+    property <length> footer: root.can-unfollow && root.fresh ? UnfollowFooter.height : 0px;
+    property <length> rows-height: root.pad + Pod.episodes.length * root.pitch
+        + (root.shown-open >= 0 ? root.extra : 0px);
 
     // A new show: collapsed, default focus, top of the list.
     public function reset() {
@@ -93,9 +103,10 @@ export component Episodes inherits Rectangle {
         }
     }
 
-    // Keeps the viewport inside a list of `height` (the bindings update later).
+    // Keeps the viewport inside a list of `height` rows and its footer (the
+    // bindings update later).
     function clamp-scroll(height: length) {
-        list.content-y = max(min(0px, list.height - height), list.content-y);
+        list.content-y = max(min(0px, list.height - height - root.footer), list.content-y);
     }
 
     pure function enables(ep: Episode, action: EpisodeAction) -> bool {
@@ -143,8 +154,7 @@ export component Episodes inherits Rectangle {
 
         list := Flickable {
             vertical-stretch: 1;
-            content-height: root.pad + Pod.episodes.length * root.pitch
-                + (root.shown-open >= 0 ? root.extra : 0px);
+            content-height: root.rows-height + root.footer;
             flicked => {
                 let s = -self.content-y - root.pad;
                 let plain = Math.ceil(s / root.pitch);
@@ -180,6 +190,13 @@ export component Episodes inherits Rectangle {
                     }
                 }
                 act(action) => { root.run(i, action); }
+            }
+
+            if root.can-unfollow && root.fresh: unfollow-button := UnfollowButton {
+                x: Theme.list-margin;
+                y: root.rows-height + Theme.s2;
+                width: parent.width - 2 * Theme.list-margin;
+                clicked => { root.unfollow(); }
             }
         }
     }

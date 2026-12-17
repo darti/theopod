@@ -1,0 +1,90 @@
+// Ne plus suivre (t-375, ADR-0052): confirms unfollowing the opened show,
+// naming it and its episode count. Annuler goes back to the show,
+// Supprimer unfollows it.
+//
+// Focus: Annuler, so BOOT cannot delete by mistake; Supprimer is touch
+// only. BOOT and PWR go back to the show.
+
+import { Theme } from "../theme.slint";
+import { TextTitle, TextBody } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Button } from "../components.slint";
+import { Header } from "common.slint";
+
+export global UnfollowText {
+    // "Ses 12 épisodes seront effacés de la carte.", singular for one,
+    // without a count when unknown (0: lists not loaded, or past the 32
+    // years `Lookup.show-episodes` sums).
+    public pure function episodes(count: int) -> string {
+        return count == 1 ? "Son épisode sera effacé de la carte."
+            : count > 1 ? "Ses " + count + " épisodes seront effacés de la carte."
+            : "Ses épisodes seront effacés de la carte.";
+    }
+}
+
+// The list footer under "Ne plus suivre": the gap above it, the button and
+// the pad below.
+export global UnfollowFooter {
+    out property <length> height: Theme.touch-action + 2 * Theme.s2;
+}
+
+// "Ne plus suivre" at the end of a show's first level: touch only.
+export component UnfollowButton inherits Button {
+    text: "Ne plus suivre";
+    has-icon: true;
+    icon: Icons.close;
+}
+
+export component Unfollow inherits Rectangle {
+    in property <string> show-title;
+    // 0 when unknown: the text then gives no number.
+    in property <int> episode-count;
+    // Supprimer waits for the show's lists (its count).
+    in property <bool> ready: true;
+    callback cancel();
+    callback confirm();
+
+    VerticalLayout {
+        Header {
+            title: "Ne plus suivre";
+            back => { root.cancel(); }
+        }
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding-left: Theme.screen-margin;
+            padding-right: Theme.screen-margin;
+            padding-top: Theme.s4;
+            padding-bottom: Theme.s4;
+            spacing: Theme.s3;
+            TextTitle {
+                // No-break spaces inside the guillemets and before "?".
+                text: "Ne plus suivre «\u{a0}" + root.show-title + "\u{a0}»\u{a0}?";
+                wrap: word-wrap;
+            }
+            TextBody {
+                text: UnfollowText.episodes(root.episode-count);
+                color: Theme.galet;
+                wrap: word-wrap;
+            }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: Theme.s3;
+                cancel-button := Button {
+                    horizontal-stretch: 1;
+                    text: "Annuler";
+                    focused: true;
+                    clicked => { root.cancel(); }
+                }
+                confirm-button := Button {
+                    horizontal-stretch: 1;
+                    text: "Supprimer";
+                    has-icon: true;
+                    icon: Icons.close;
+                    outline: Theme.corail;
+                    enabled: root.ready;
+                    clicked => { root.confirm(); }
+                }
+            }
+        }
+    }
+}

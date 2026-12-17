@@ -10,6 +10,9 @@ export enum ButtonKind { primary, secondary }
 export component Button inherits Rectangle {
     in property <string> text;
     in property <image> icon;
+    // Shows `icon`. Not derived from `icon` being set: rows keep their icon
+    // and hide it in a narrow layout (`has-icon: root.wide`, episode-row),
+    // which would otherwise need a conditional empty image (t-253).
     in property <bool> has-icon: false;
     // The icon after the label ("next" arrows) instead of before it.
     in property <bool> icon-after: false;

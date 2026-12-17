@@ -483,6 +483,8 @@ impl Catalogue {
         self.finish(result)
     }
     /// Called only after durable temporary-file publication by the media owner.
+    /// `NotFound` once its show is unfollowed; `InvalidState` while an erase
+    /// will visit `id`.
     pub(crate) fn finish_download(
         &mut self,
         id: EpisodeId,
@@ -509,6 +511,8 @@ impl Catalogue {
         }
         // Its show was unfollowed mid-download: the purge takes the temp.
         self.ensure_not_removed(episode.subscription.0)?;
+        // Or erased: the erase takes the temp (ADR-0053).
+        self.ensure_not_erasing(id)?;
         let (before, published) = (episode.state, episode.metadata.published);
         let subscription = episode.subscription;
         let after = EpisodeState {
@@ -789,6 +793,25 @@ impl Catalogue {
         next: Option<AudioState>,
         scratch: &mut [u8],
     ) -> Result<(), Error> {
+        self.rewrite_state(id, scratch, |state| {
+            match next {
+                Some(next) if !valid_transition(*state, next) => return Err(Error::InvalidState),
+                Some(next) => state.audio = next,
+                None => mark_read(state),
+            }
+            Ok(())
+        })?;
+        self.done()
+    }
+    /// Apply `change` to episode `id`'s state, with its indexes, in the
+    /// write transaction (opened if needed); nothing is written when it
+    /// changes nothing.
+    fn rewrite_state(
+        &mut self,
+        id: EpisodeId,
+        scratch: &mut [u8],
+        change: impl FnOnce(&mut EpisodeState) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         let (mut state, n, published, subscription) = {
             let (episode, n) = self.load(id, scratch)?.ok_or(Error::NotFound)?;
             (
@@ -799,14 +822,7 @@ impl Catalogue {
             )
         };
         let previous = state;
-        if let Some(next) = next {
-            if !valid_transition(state, next) {
-                return Err(Error::InvalidState);
-            }
-            state.audio = next;
-        } else {
-            mark_read(&mut state);
-        }
+        change(&mut state)?;
         if state == previous {
             return Ok(());
         }
@@ -829,8 +845,7 @@ impl Catalogue {
             id,
             Some((previous, published)),
             (state, published),
-        )?;
-        self.done()
+        )
     }
     /// The first evictable episode in the reclaim policy's order whose audio
     /// is not `active`, among the first `MAX_SCAN_RECORDS` index entries:
@@ -860,41 +875,6 @@ impl Catalogue {
         }
         Ok(None)
     }
-}
-
-/// Whether the reclaim policy may evict an episode in `state`.
-pub(crate) fn evictable(state: EpisodeState) -> bool {
-    state.read && state.audio == AudioState::Available
-}
-/// The eviction index key: the reclaim policy's order.
-pub(crate) fn evict_key(id: EpisodeId, published: Option<i64>) -> (u8, i64, u64) {
-    (u8::from(published.is_none()), published.unwrap_or(0), id.0)
-}
-/// Keep `EVICTABLE` in step with an episode write, in its transaction.
-fn reindex(
-    tx: &WriteTransaction,
-    subscription: SubscriptionId,
-    id: EpisodeId,
-    old: Option<(EpisodeState, Option<i64>)>,
-    (state, published): (EpisodeState, Option<i64>),
-) -> Result<(), Error> {
-    prune::reindex(tx, subscription, id, old, (state, published))?;
-    shows::reindex(tx, subscription, id, old, Some((state, published)))?;
-    let old = old
-        .filter(|&(s, _)| evictable(s))
-        .map(|(_, p)| evict_key(id, p));
-    let new = evictable(state).then(|| evict_key(id, published));
-    if old == new {
-        return Ok(());
-    }
-    let mut table = tx.open_table(EVICTABLE).map_err(db_error)?;
-    if let Some(key) = old {
-        table.remove(key).map_err(db_error)?;
-    }
-    if let Some(key) = new {
-        table.insert(key, ()).map_err(db_error)?;
-    }
-    Ok(())
 }
 
 /// Errors that may follow a write, or that leave the database suspect:
@@ -970,6 +950,13 @@ mod codec;
 use codec::{decode, encode};
 #[path = "catalogue_covers.rs"]
 mod covers;
+#[path = "catalogue_erase.rs"]
+mod erase;
+#[path = "catalogue_index.rs"]
+mod index;
+#[cfg(test)]
+use index::evictable;
+use index::{evict_key, reindex};
 #[path = "catalogue_periods.rs"]
 mod periods;
 #[path = "catalogue_prune.rs"]
@@ -981,6 +968,9 @@ mod sweep;
 #[path = "catalogue_unfollow.rs"]
 mod unfollow;
 pub use covers::CoverScan;
+pub(crate) use erase::Erase;
+#[cfg(test)]
+pub(crate) use erase::Erased;
 #[cfg(test)]
 pub(crate) use periods::first_day;
 pub use periods::{Month, PERIOD_KEYS, PERIOD_ROWS, UNDATED};

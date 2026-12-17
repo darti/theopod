@@ -82,5 +82,11 @@ pub(crate) const UNITS_USED: &str = "units_used";
 pub(crate) const SCHEMA_KEY: &str = "schema";
 /// Episodes with a lower id are in the show index; `u64::MAX` once all are.
 pub(crate) const SHOW_INDEXED: &str = "show_indexed";
+/// While every episode is being erased (ADR-0053): the next episode id the
+/// erase visits.
+pub(crate) const ERASE_NEXT: &str = "erase_next";
+/// While every episode is being erased (ADR-0053): the first episode id it
+/// leaves alone, the next id allocated when the erase was requested.
+pub(crate) const ERASE_END: &str = "erase_end";
 /// Present while [`LEGACY_SHOW_EPISODES`] is left to drain.
 pub(crate) const LEGACY_SHOW_INDEX: &str = "legacy_show_index";

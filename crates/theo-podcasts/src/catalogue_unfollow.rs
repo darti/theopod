@@ -9,8 +9,8 @@
 //! episode has (tombstones included), so a show index the backfill has not
 //! finished cannot hide one.
 use super::{
-    AudioState, Catalogue, EpisodeId, Error, IdentityKey, MAX_SCAN_RECORDS, SubscriptionId, View,
-    covers, db_error, decode, evict_key, number, prune::prune_key, shows::show_key,
+    Catalogue, EpisodeId, Error, IdentityKey, MAX_SCAN_RECORDS, SubscriptionId, View, covers,
+    db_error, decode, evict_key, index::holds_media, number, prune::prune_key, shows::show_key,
 };
 use crate::{
     radio_france::FeedUrl,
@@ -76,14 +76,6 @@ fn identity_range(sub: u64) -> (Bound<IdentityRow>, Bound<IdentityRow>) {
     (
         Bound::Included((sub, 0, [0; 32])),
         Bound::Included((sub, u8::MAX, [u8::MAX; 32])),
-    )
-}
-
-/// Whether the audio of an episode in `audio` may be on the card.
-fn holds_media(audio: AudioState) -> bool {
-    matches!(
-        audio,
-        AudioState::Downloading | AudioState::Available | AudioState::Deleting
     )
 }
 

@@ -209,9 +209,12 @@ impl DownloadSession {
         if episode.state.read || episode.state.audio != AudioState::Queued || media.active(job.id) {
             return Ok(Admit::Skip);
         }
-        // Its show was unfollowed: the purge forgets it (ADR-0052).
+        // Its show was unfollowed: the purge forgets it (ADR-0052). Or an
+        // erase in progress will mark it read (ADR-0053).
         let show = episode.subscription;
-        if cat.show_removed(show).map_err(MediaError::Catalogue)? {
+        if cat.show_removed(show).map_err(MediaError::Catalogue)?
+            || cat.erasing(job.id).map_err(MediaError::Catalogue)?
+        {
             return Ok(Admit::Skip);
         }
         if episode.metadata.enclosure != job.enclosure
@@ -534,11 +537,13 @@ impl DownloadSession {
         {
             return self.discard(cat, media, scratch).await;
         }
-        // Unfollowed mid-download: publishing would only give the purge a
-        // second file to unlink; it takes the temp file (ADR-0052).
+        // Unfollowed or erased mid-download: publishing would only give the
+        // purge or erase a second file to unlink; it takes the temp file
+        // (ADR-0052, ADR-0053).
         if cat
             .show_removed(episode.subscription)
             .map_err(MediaError::Catalogue)?
+            || cat.erasing(self.job.id).map_err(MediaError::Catalogue)?
         {
             return Ok(DownloadOutcome::RetryLater);
         }

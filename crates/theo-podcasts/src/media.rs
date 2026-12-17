@@ -160,3 +160,18 @@ pub(crate) fn end_batch<M: MediaStore, T>(
         (Err(error), _) => Err(MediaError::Catalogue(error)),
     }
 }
+
+/// Unlink `id`'s temp and published audio, inside a batch whose commit
+/// forgets them: a purge, erase or reclaim step (ADR-0022). Both unlinks
+/// are idempotent, so a step retried after a lost commit is harmless.
+pub(crate) async fn unlink_media<M: MediaStore>(
+    cat: &mut Catalogue,
+    media: &mut M,
+    id: EpisodeId,
+) -> Result<(), MediaError<M::Error>> {
+    media
+        .unlink_temp(cat, id)
+        .await
+        .map_err(MediaError::Media)?;
+    media.unlink_audio(cat, id).await.map_err(MediaError::Media)
+}

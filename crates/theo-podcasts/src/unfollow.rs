@@ -8,7 +8,7 @@
 //! reboot, so the owner repeats the step until [`PurgeStep::Done`].
 use crate::{
     catalogue::{Catalogue, EpisodeId, Purge},
-    media::{MediaError, MediaStore, end_batch},
+    media::{MediaError, MediaStore, end_batch, unlink_media},
 };
 
 /// What one [`purge_step`] did.
@@ -51,14 +51,7 @@ pub async fn purge_step<M: MediaStore>(
             cat.begin_batch().map_err(MediaError::Catalogue)?;
             let result = async {
                 if let Some(id) = owner {
-                    media
-                        .unlink_temp(cat, id)
-                        .await
-                        .map_err(MediaError::Media)?;
-                    media
-                        .unlink_audio(cat, id)
-                        .await
-                        .map_err(MediaError::Media)?;
+                    unlink_media(cat, media, id).await?;
                 }
                 cat.forget(subscription, &doomed)
                     .map_err(MediaError::Catalogue)

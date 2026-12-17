@@ -7,7 +7,8 @@
 //! database (ADR-0022) whose tables are in the private `tables` module.
 //! `provision::provision_v3` initializes a v3 card (destructive; explicit
 //! provisioning only). `listing` shapes the catalogue for the UI
-//! (ADR-0040); `unfollow` forgets an unfollowed show in steps (ADR-0052).
+//! (ADR-0040); `unfollow` forgets an unfollowed show in steps (ADR-0052);
+//! `erase` erases every episode's audio in steps (ADR-0053).
 #![no_std]
 extern crate alloc;
 pub mod body;
@@ -19,6 +20,7 @@ extern crate std;
 pub mod radio_france;
 
 pub mod download;
+pub mod erase;
 pub mod listing;
 pub mod media;
 #[cfg(test)]

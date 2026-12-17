@@ -54,3 +54,4 @@
 | [0050](0050-the-contract-carries-the-wall-clock.md) | The contract carries the wall clock | Accepted; firmware source pending (t-233) |
 | [0051](0051-store-wifi-networks-in-the-internal-flash.md) | Store Wi-Fi networks in the internal flash | Accepted; hardware confirmation pending; amends ADR-0018, ADR-0034, ADR-0049 |
 | [0052](0052-unfollow-a-show-then-purge-its-episodes-in-steps.md) | Unfollow a show, then purge its episodes in steps | Accepted |
+| [0053](0053-erase-every-episode-in-steps.md) | Erase every episode in steps | Accepted; runtime, contract and UI pending (t-382 to t-384) |

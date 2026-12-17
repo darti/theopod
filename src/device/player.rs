@@ -17,7 +17,7 @@ use esp_alloc::ExternalMemory;
 use esp_hal::xtensa_lx::timer::get_cycle_count;
 use theo_audio::{Format, Frame, Frames, Producer, Source, Track};
 use theo_podcasts::{
-    catalogue::EpisodeId,
+    catalogue::{EpisodeId, SubscriptionId},
     media::AUDIO_CHUNK,
     runtime::{Command, Reply},
 };
@@ -81,6 +81,8 @@ static SHIFT_S: AtomicI32 = AtomicI32::new(0);
 /// The episode playing or being opened; 0 when none (ids start at 1).
 /// No 64-bit atomics on Xtensa: an id past `u32::MAX` reads as none.
 static EPISODE: AtomicU32 = AtomicU32::new(0);
+/// Show of [`EPISODE`], 0 with it (t-378).
+static SHOW: AtomicU32 = AtomicU32::new(0);
 /// Seconds heard so far in [`EPISODE`].
 static POSITION_S: AtomicU32 = AtomicU32::new(0);
 /// Length of [`EPISODE`] in seconds; 0 until its first frame decodes.
@@ -91,28 +93,47 @@ static DURATION_S: AtomicU32 = AtomicU32::new(0);
 pub struct Status {
     /// The episode playing, or being opened or restarted after a seek.
     pub episode: Option<EpisodeId>,
+    /// Its show, even when the UI never listed the episode (t-378).
+    pub show: Option<SubscriptionId>,
     pub position_s: u32,
     pub duration_s: u32,
 }
 
 /// The player's current [`Status`].
 pub fn status() -> Status {
-    let id = EPISODE.load(Ordering::Acquire);
+    // `publish` stores the show, then the episode: an episode unchanged
+    // across the show's load names that show (one retry, then as read).
+    let mut id = EPISODE.load(Ordering::Acquire);
+    let mut show = SHOW.load(Ordering::Acquire);
+    let again = EPISODE.load(Ordering::Acquire);
+    if again != id {
+        id = again;
+        show = SHOW.load(Ordering::Acquire);
+    }
     Status {
         episode: (id != 0).then_some(EpisodeId(u64::from(id))),
+        show: (id != 0 && show != 0).then_some(SubscriptionId(u64::from(show))),
         position_s: POSITION_S.load(Ordering::Relaxed),
         duration_s: DURATION_S.load(Ordering::Relaxed),
     }
 }
 
-fn publish(episode: Option<EpisodeId>, position_s: u32, duration_s: u32) {
+fn publish(episode: Option<(EpisodeId, SubscriptionId)>, position_s: u32, duration_s: u32) {
     if episode.is_none() {
         // A seek asked of nothing playing is void.
         SEEK.store(0, Ordering::Release);
     }
     POSITION_S.store(position_s, Ordering::Relaxed);
     DURATION_S.store(duration_s, Ordering::Relaxed);
-    let id = episode.and_then(|id| u32::try_from(id.0).ok()).unwrap_or(0);
+    let (id, show) = episode.map_or((0, 0), |(id, show)| {
+        (
+            u32::try_from(id.0).unwrap_or(0),
+            u32::try_from(show.0).unwrap_or(0),
+        )
+    });
+    // The show first: a reader that sees the new episode sees its show. An
+    // id past `u32::MAX` reads as none, like the episode's.
+    SHOW.store(show, Ordering::Release);
     EPISODE.store(id, Ordering::Release);
 }
 
@@ -279,8 +300,13 @@ async fn play(
     producer: &mut Producer,
     buffers: &mut Buffers,
 ) -> Option<Request> {
-    let (id, len, position) = match storage::command(Command::PlayStart(id)).await {
-        Ok(Reply::Playing { id, len, position }) => (id, len, position),
+    let (id, show, len, position) = match storage::command(Command::PlayStart(id)).await {
+        Ok(Reply::Playing {
+            id,
+            show,
+            len,
+            position,
+        }) => (id, show, len, position),
         Ok(Reply::NothingToPlay) => {
             log::warn!("player: no downloaded episode");
             return None;
@@ -292,7 +318,7 @@ async fn play(
     };
     // Keep the status of a seek's restart: same episode, same place.
     if u64::from(EPISODE.load(Ordering::Acquire)) != id.0 {
-        publish(Some(id), position_s, duration_s);
+        publish(Some((id, show)), position_s, duration_s);
     }
     let mut sd = Sd {
         id,

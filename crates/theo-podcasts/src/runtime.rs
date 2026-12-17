@@ -179,10 +179,11 @@ pub enum Reply {
     /// tombstone sweep, show index or purge step): send the same command
     /// again.
     Pending,
-    /// `PlayStart`: the leased episode, its length and saved position (0
-    /// when none).
+    /// `PlayStart`: the leased episode, its show, its length and saved
+    /// position (0 when none).
     Playing {
         id: EpisodeId,
+        show: SubscriptionId,
         len: u64,
         position: u64,
     },
@@ -797,25 +798,34 @@ impl<M: MediaStore> Runtime<M> {
                 }
             }
         };
-        let available = self
+        let Some(show) = self
             .catalogue
             .get(id, scratch)
             .map_err(cat_error)?
-            .is_some_and(|e| e.state.audio == AudioState::Available);
+            .filter(|e| e.state.audio == AudioState::Available)
+            .map(|e| e.subscription)
+        else {
+            return Err(Error::Invalid);
+        };
         let published = self.catalogue.completed_audio_len(id).map_err(cat_error)?;
         let stored = self
             .media
             .audio_len(&mut self.catalogue, id)
             .await
             .map_err(|e| media_error::<M>(MediaError::Media(e)))?;
-        let len = match (available, published, stored) {
-            (true, Some(a), Some(b)) if a == b => a,
+        let len = match (published, stored) {
+            (Some(a), Some(b)) if a == b => a,
             _ => return Err(Error::Invalid),
         };
         let position = self.catalogue.playback_position(id).map_err(cat_error)?;
         self.media.lease(Some(id));
         self.playing = Some((id, len));
-        Ok(Reply::Playing { id, len, position })
+        Ok(Reply::Playing {
+            id,
+            show,
+            len,
+            position,
+        })
     }
     async fn read_audio(&mut self, id: EpisodeId, offset: u64, max: u32) -> Result<Reply, Error> {
         let (leased, len) = self.playing.ok_or(Error::Invalid)?;

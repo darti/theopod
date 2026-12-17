@@ -1053,6 +1053,7 @@ fn reply_name_each_variant_returns_its_variant_name() {
         (
             Reply::Playing {
                 id: EpisodeId(1),
+                show: SubscriptionId(1),
                 len: 1,
                 position: 0,
             },
@@ -1136,12 +1137,31 @@ fn play_start_none_picks_the_first_available_episode() {
             &[("a", false, bytes_of(10)), ("b", false, bytes_of(20))],
         );
         let mut scratch = [0; MAX_RECORD_BYTES];
-        let Ok(Reply::Playing { id, len, position }) =
-            owner.handle(Command::PlayStart(None), &mut scratch).await
+        let Ok(Reply::Playing {
+            id, len, position, ..
+        }) = owner.handle(Command::PlayStart(None), &mut scratch).await
         else {
             panic!()
         };
         assert_eq!((id, len, position), (ids[0], 10, 0));
+    });
+}
+
+// Regression (t-378): unfollow missed a playing episode the UI never
+// listed; the lease now names its show.
+#[test]
+fn play_start_names_the_episode_show() {
+    block_on(async {
+        let image = Image::new();
+        let (mut owner, ids) = playback_owner(&image, &[("a", false, bytes_of(10))]);
+        let mut scratch = [0; MAX_RECORD_BYTES];
+        let Ok(Reply::Playing { id, show, .. }) = owner
+            .handle(Command::PlayStart(Some(ids[0])), &mut scratch)
+            .await
+        else {
+            panic!()
+        };
+        assert_eq!((id, show), (ids[0], SubscriptionId(1)));
     });
 }
 

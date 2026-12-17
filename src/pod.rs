@@ -38,6 +38,7 @@ const VOLUME_STEP: u8 = 10;
 #[derive(Debug, Clone)]
 struct Paused {
     id: EpisodeId,
+    show: Option<SubscriptionId>,
     /// Shown position: where it stopped, moved by seeks while paused.
     position_s: u32,
     duration_s: u32,
@@ -232,6 +233,7 @@ fn connect(
         if let Some(id) = status.episode {
             s.borrow_mut().paused = Some(Paused {
                 id,
+                show: status.show,
                 position_s: status.position_s,
                 duration_s: status.duration_s,
                 shift_s: 0,
@@ -289,15 +291,11 @@ fn connect(
             return;
         }
         // The purge waits (`Busy`, ADR-0052) until the player drops its
-        // lease. `playing_show` misses an episode played before it was
-        // listed, so the playing or paused episode's show is checked too.
-        let current = s
-            .borrow()
-            .paused
-            .as_ref()
-            .map(|p| p.id)
-            .or(player::status().episode);
-        if library::playing_show() == Some(id) || current.and_then(listed_show) == Some(id) {
+        // lease. `playing_show` misses an episode never listed (t-378), so
+        // the show the player leased for the playing or paused one counts.
+        let paused = s.borrow().paused.as_ref().and_then(|p| p.show);
+        let current = paused.or_else(|| player::status().show);
+        if library::playing_show() == Some(id) || current == Some(id) {
             s.borrow_mut().paused = None;
             player::request(Request::Stop);
             library::play_show(None);

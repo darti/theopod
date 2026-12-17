@@ -11,6 +11,7 @@ use slint::{
     ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, Timer,
     TimerMode, VecModel, Weak,
 };
+use theo_audio::PausedSeek;
 use theo_podcasts::{
     catalogue::{AudioState, EpisodeId, SubscriptionId},
     cover::{COVER_SIDE, rgb565_to_rgb8},
@@ -39,30 +40,8 @@ const VOLUME_STEP: u8 = 10;
 struct Paused {
     id: EpisodeId,
     show: Option<SubscriptionId>,
-    /// Shown position: where it stopped, moved by seeks while paused.
-    position_s: u32,
-    duration_s: u32,
-    /// Seconds those seeks moved it, applied on resume (t-277).
-    shift_s: i32,
-}
-
-impl Paused {
-    /// Moves the shown position by `seconds` within the episode; ignored
-    /// while its length is unknown (paused before its first frame).
-    fn seek_by(&mut self, seconds: i32) {
-        if self.duration_s == 0 {
-            return;
-        }
-        let end = i64::from(self.duration_s);
-        let from = i64::from(self.position_s);
-        let target = (from + i64::from(seconds)).clamp(0, end);
-        let moved = (target - from).clamp(i64::from(i32::MIN), i64::from(i32::MAX));
-        // Both clamps keep these in range, so the fallbacks never apply.
-        self.shift_s = self
-            .shift_s
-            .saturating_add(i32::try_from(moved).unwrap_or_default());
-        self.position_s = u32::try_from(target).unwrap_or(self.duration_s);
-    }
+    /// Shown position, moved by seeks while paused (t-277, t-313).
+    seek: PausedSeek,
 }
 
 /// A drill-down as the contract's ids (t-286); -1 none.
@@ -234,9 +213,7 @@ fn connect(
             s.borrow_mut().paused = Some(Paused {
                 id,
                 show: status.show,
-                position_s: status.position_s,
-                duration_s: status.duration_s,
-                shift_s: 0,
+                seek: PausedSeek::new(status.position_s, status.duration_s),
             });
             player::request(Request::Stop);
         }
@@ -246,9 +223,9 @@ fn connect(
         if let Some(paused) = s.borrow_mut().paused.take() {
             player::request(Request::Resume {
                 id: paused.id,
-                shift_s: paused.shift_s,
-                position_s: paused.position_s,
-                duration_s: paused.duration_s,
+                shift_s: paused.seek.shift_s(),
+                position_s: paused.seek.position_s(),
+                duration_s: paused.seek.duration_s(),
             });
         }
     });
@@ -256,7 +233,7 @@ fn connect(
     pod.on_seek_by(move |seconds| {
         // Paused: the player is stopped, so the resume carries the seeks.
         if let Some(paused) = s.borrow_mut().paused.as_mut() {
-            paused.seek_by(seconds);
+            paused.seek.seek_by(seconds);
         } else if player::status().episode.is_some() {
             player::seek_by(seconds);
         }
@@ -361,8 +338,8 @@ fn push(pod: &Pod<'_>, state: &Rc<RefCell<State>>, models: &Models) {
         (Some(paused), _) => (
             PlaybackState::Paused,
             Some(paused.id),
-            paused.position_s,
-            paused.duration_s,
+            paused.seek.position_s(),
+            paused.seek.duration_s(),
         ),
         (None, Some(id)) => (
             PlaybackState::Playing,

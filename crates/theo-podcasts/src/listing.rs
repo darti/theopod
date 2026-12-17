@@ -51,7 +51,7 @@ impl EpisodeRow {
         Self {
             id: episode.id,
             subscription: episode.subscription,
-            title: truncated(episode.metadata.title),
+            title: displayed(episode.metadata.title),
             duration_seconds: episode.metadata.duration_seconds,
             published: episode.metadata.published,
             read: episode.state.read,
@@ -112,7 +112,7 @@ pub fn shows(catalogue: &mut Catalogue, after: Option<SubscriptionId>) -> Result
         // Cannot fail: a page holds at most `SHOW_PAGE`.
         let _ = rows.push(ShowRow {
             id: subscription.id,
-            title: subscription.title,
+            title: displayed(&subscription.title),
             unplayed: u32::try_from(unplayed).unwrap_or(u32::MAX),
         });
     })?;
@@ -310,6 +310,56 @@ pub struct Library {
     pub periods: Periods,
     /// The selected month's newest [`MAX_LISTED`], newest first.
     pub episodes: AllocVec<EpisodeRow>,
+}
+
+/// `text` fit for the screen (t-282): control characters become one space,
+/// bidi formatting and invisible characters are dropped (an override would
+/// reverse the rest of the row), the ends are trimmed, and it is cut on a
+/// char boundary to fit `N` bytes. Every title the UI shows goes through
+/// it; the catalogue keeps the feed's text.
+pub fn displayed<const N: usize>(text: &str) -> String<N> {
+    let mut out = String::<N>::new();
+    let mut space = false;
+    for c in text.chars() {
+        if invisible(c) {
+            continue;
+        }
+        if c.is_control() || c.is_whitespace() {
+            space = !out.is_empty();
+            continue;
+        }
+        if space && out.push(' ').is_err() {
+            break;
+        }
+        space = false;
+        if out.push(c).is_err() {
+            break;
+        }
+    }
+    // A space pushed before a char that did not fit.
+    if out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
+/// Unicode bidi formatting characters (marks, embeddings, overrides and
+/// isolates), and the invisible ones the fonts would draw as tofu: zero
+/// width space, word joiner, BOM, soft hyphen. ZWJ and ZWNJ stay (emoji
+/// sequences, some scripts).
+fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{200B}'
+            | '\u{2060}'
+            | '\u{FEFF}'
+            | '\u{00AD}'
+    )
 }
 
 /// `text` cut to `N` bytes on a char boundary.

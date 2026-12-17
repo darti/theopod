@@ -106,6 +106,51 @@ fn long_titles_are_cut_on_a_char_boundary() {
     assert_eq!(truncated::<2>("aé").as_str(), "a");
 }
 
+// Regression (t-282): feed titles reached the screen with control and bidi
+// characters (a right-to-left override reverses the rest of the row).
+#[test]
+fn displayed_strips_control_and_bidi_characters() {
+    assert_eq!(
+        displayed::<64>("Les\u{202E}Odyssées").as_str(),
+        "LesOdyssées"
+    );
+    assert_eq!(
+        displayed::<64>("\u{200F}a\u{2066}b\u{2069}\u{061C}c\u{200E}").as_str(),
+        "abc"
+    );
+    assert_eq!(
+        displayed::<64>("Une\nhistoire\t\r\nvraie").as_str(),
+        "Une histoire vraie"
+    );
+    assert_eq!(displayed::<64>("\u{0}\u{7}a\u{85}b\u{7F}").as_str(), "a b");
+    assert_eq!(displayed::<64>(" \n a \t ").as_str(), "a");
+    assert_eq!(
+        displayed::<64>("Émission · n°2 🎧").as_str(),
+        "Émission · n°2 🎧"
+    );
+    assert_eq!(displayed::<3>("aé b").as_str(), "aé");
+    assert_eq!(
+        displayed::<64>("a\u{200B}b\u{FEFF}c\u{AD}d\u{2060}").as_str(),
+        "abcd"
+    );
+    assert_eq!(displayed::<64>("👨\u{200D}👩").as_str(), "👨\u{200D}👩");
+    // Nothing printable left: an empty title (the catalogue never stores one).
+    assert_eq!(displayed::<64>("\u{202E}\n\u{7}").as_str(), "");
+}
+
+// Regression (t-282): the rows the UI binds carry the displayed title.
+#[test]
+fn listed_rows_show_displayed_titles() {
+    let image = Image::new();
+    let mut cat = image.create();
+    add(&mut cat, 1, 1, "Épisode\u{202E} 1\n");
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    let rows = episodes(&mut cat, SubscriptionId(1), None, None, &mut scratch)
+        .unwrap()
+        .rows;
+    assert_eq!(rows[0].title.as_str(), "Épisode 1");
+}
+
 /// Add an episode of `show` published on the 10th of `month` of `year`
 /// (`None`: undated); read when `read`.
 fn dated(cat: &mut Catalogue, show: u64, n: u32, date: Option<(i64, i64)>, read: bool) {

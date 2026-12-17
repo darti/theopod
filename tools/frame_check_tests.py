@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests frame-check.py's call edges and deepest chains (t-342).
+"""Tests frame-check.py's call edges and deepest chains (t-318, t-342).
 
 Usage: python3 -I tools/frame_check_tests.py
 """
@@ -18,6 +18,43 @@ SPEC.loader.exec_module(frame_check)
 def calls_of(dump):
     """Callees per function of a disassembly fixture."""
     return frame_check.parse(dump.splitlines())[1]
+
+
+class CallTests(unittest.TestCase):
+    DUMP = """\
+00006000 <R>:
+    6000:\tentry\ta1, 32
+    6003:\tcall8\t7000 <D>
+    6006:\tl32r\ta8, 5ffc (8000 <I>)
+    6009:\tcallx8\ta8
+    600c:\tcall4\t9000 <J>
+    600f:\tcall12\t9000 <J>
+    6012:\tretw.n
+00007000 <D>:
+    7000:\tentry\ta1, 64
+    7003:\tretw.n
+00008000 <I>:
+    8000:\tentry\ta1, 128
+    8003:\tretw.n
+00009000 <J>:
+    9000:\tentry\ta1, 4096
+    9003:\tretw.n
+"""
+
+    def calls(self):
+        # objdump prints the address the `l32r` loads (I's) in parentheses.
+        return calls_of(self.DUMP)["R"]
+
+    def test_call8_is_followed(self):
+        self.assertIn("D", self.calls())
+
+    def test_l32r_loaded_callx8_is_followed(self):
+        self.assertIn("I", self.calls())
+
+    def test_jump_table_call4_and_call12_are_ignored(self):
+        # Regression (t-314): call4/call12 in Rust and C bodies are inline
+        # data (jump tables), not calls.
+        self.assertNotIn("J", self.calls())
 
 
 class LiteralPoolTests(unittest.TestCase):

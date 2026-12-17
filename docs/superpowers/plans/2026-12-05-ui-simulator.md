@@ -1,5 +1,8 @@
 # UI Simulator Implementation Plan
 
+> Superseded on one point by the ADR-0034 amendment (t-230): `live-preview`
+> is now the opt-in `theo-sim/live-preview` feature, enabled by `just sim`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A macOS simulator (`just sim`) that runs the firmware's `ui/main.slint` at panel size, live-reloads it, and feeds it a fake podcast backend through a shared Slint contract.

@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 # Own entry: the workspace one carries `unsafe-single-threaded` (firmware).
-# `live-preview` is only enabled on the command line (see the Justfile).
+# `live-preview` is only enabled by `just sim`, through this crate's feature.
 # Bump `slint`, `i-slint-backend-winit` and `i-slint-backend-testing` together
 # with the workspace `slint` entry (root Cargo.toml).
 # X11 only: `backend-winit` (and `unstable-winit-030`, which implies it) pulls
@@ -34,6 +34,11 @@ theo-wifi.workspace = true
 heapless.workspace = true
 png.workspace = true
 snafu = { workspace = true, features = ["std"] }
+
+[features]
+# `just sim` (live reload). Declared so Cargo.lock records its dependencies
+# (t-230); `just sim` used to rewrite the lockfile.
+live-preview = ["slint/live-preview"]
 
 [build-dependencies]
 slint-build.workspace = true

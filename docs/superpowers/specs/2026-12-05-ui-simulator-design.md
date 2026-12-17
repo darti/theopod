@@ -1,5 +1,8 @@
 # UI simulator design (t-209)
 
+> Superseded on one point by the ADR-0034 amendment (t-230): `live-preview`
+> is now the opt-in `theo-sim/live-preview` feature, enabled by `just sim`.
+
 ## Intent
 
 Theo Pod is becoming a podcast player for a very bright 11-year-old. Its

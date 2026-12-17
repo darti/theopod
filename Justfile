@@ -211,7 +211,7 @@ frame-png log="target/frame.log" out="target/frame.png":
 # The watcher keeps ~3 descriptors per .slint file (kqueue): ~300 descriptors
 # with 78 files in ui/ by t-377, above macOS's default soft limit of 256.
 sim:
-    ulimit -n 10240 && SLINT_LIVE_PREVIEW=1 SLINT_SCALE_FACTOR=1 RUSTUP_TOOLCHAIN=stable cargo run -p theo-sim --features slint/live-preview --target {{host_target}} --target-dir target/sim-live
+    ulimit -n 10240 && SLINT_LIVE_PREVIEW=1 SLINT_SCALE_FACTOR=1 RUSTUP_TOOLCHAIN=stable cargo run -p theo-sim --features theo-sim/live-preview --target {{host_target}} --target-dir target/sim-live
 
 # Host UI simulator with the UI compiled in (no live reload).
 sim-static:

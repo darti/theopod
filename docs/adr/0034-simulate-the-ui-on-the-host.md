@@ -65,6 +65,15 @@ to it.
 - Struct, enum and callback signature changes reload and then the process
   exits: restart it.
 - No RGB565 quantisation: colours differ slightly from the panel.
+- Amendment (t-230, 2026-12-17): **`live-preview` is a theo-sim
+  feature.** As a bare `--features slint/live-preview` its packages were
+  missing from Cargo.lock, so every `just sim` rewrote the lockfile.
+  theo-sim now declares an opt-in `live-preview = ["slint/live-preview"]`
+  feature, which `just sim` enables, and Cargo.lock records its packages.
+  It supersedes the 2026-12-05 plan's "never in a `Cargo.toml`" rule. It
+  never goes into `default`, and `check`, `lint` and `test` never use
+  `--all-features`: the normal host build stays without the live-preview
+  stack.
 - Amendment (t-225, 2026-12-17): **fidelity limits.** The simulator
   validates layout and state flow (what each screen shows for a `Pod`
   state, navigation, focus), not what the board draws:

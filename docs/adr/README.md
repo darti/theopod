@@ -56,5 +56,5 @@
 | [0052](0052-unfollow-a-show-then-purge-its-episodes-in-steps.md) | Unfollow a show, then purge its episodes in steps | Accepted |
 | [0053](0053-erase-every-episode-in-steps.md) | Erase every episode in steps | Accepted; contract and UI pending (t-383, t-384) |
 | [0054](0054-keyboard-half-alphabet-pages.md) | Keyboard with half-alphabet pages | Accepted; supersedes ADR-0049's grid and pages; grid and pages superseded by ADR-0056 |
-| [0055](0055-a-finished-episode-is-marked-read.md) | A finished episode is marked read | Accepted; board check pending |
+| [0055](0055-a-finished-episode-is-marked-read.md) | A finished episode is marked read | Accepted; board-checked |
 | [0056](0056-two-level-keyboard.md) | Two-level keyboard on a Slint text field | Accepted; board check pending; supersedes ADR-0054's grid and ADR-0049's typed / erased contract |

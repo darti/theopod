@@ -45,6 +45,8 @@ otherwise. 1 and 2 are product choices.
   heard to the end follow the same rule.
 - Playing a read episode resumes from its saved position (0 when it was
   finished), on the board and in the simulator. The player side has no
-  host test: the board check is pending.
+  host test; it was checked on the board on 2026-12-18: episode 1, played
+  to its end over USB `PLAY`, stopped at frame 0 without a save warning
+  and showed « Déjà écouté ».
 - The fake backend has no `Differs` note left; each rule names the firmware
   code it mirrors.

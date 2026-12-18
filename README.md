@@ -334,6 +334,9 @@ USB Serial/JTAG connection. The local, newline-terminated setup commands are:
   before requesting its full available history. Other feed providers are rejected.
 - `UNFOLLOW <local-show-id>`: stop following a show; it leaves the library at
   once, and its episodes, audio and cover are deleted in background steps.
+- `ERASE`: delete every downloaded episode and mark every episode read, in
+  background steps; episodes published later download as usual. Playback or
+  a download in progress delays it until it ends.
 - `READ <local-episode-id>`: persist read state; available audio stays available.
 - `SYNC`: reconcile followed shows now. Reconnects and six hours awake also
   trigger sync; there is only one network transfer at a time.

@@ -3,6 +3,7 @@ use crate::{
     catalogue::{self, *},
     cover::{COVER_CHUNK, COVER_URL_BYTES},
     download::*,
+    erase::{EraseStep, erase_step},
     listing::{EpisodePage, PeriodPage, ShowPage},
     media::*,
     network_policy::{ContentRange, range_validator},
@@ -146,6 +147,14 @@ pub enum Command {
     /// again), `Busy` (its next episode is playing or downloading: send
     /// again later) or `Done` once none is left (ADR-0052).
     PurgeStep,
+    /// Erase every episode imported so far, in one commit recording the
+    /// walk: `Done`. Its episodes go through `EraseStep` (ADR-0053).
+    EraseAll,
+    /// One bounded step deleting the audio and marking episodes read:
+    /// `Pending` (send again), `Busy` (the next episode is playing or
+    /// downloading: send again later) or `Done` once the walk ended
+    /// (ADR-0053).
+    EraseStep,
 }
 #[derive(strum::IntoStaticStr)]
 pub enum Reply {
@@ -176,10 +185,10 @@ pub enum Reply {
     Downloaded(DownloadOutcome),
     /// `SyncChunk`: bytes consumed; send the rest again.
     Consumed(usize),
-    /// `DownloadStart`, `DownloadChunk`, `SyncEnd`, `IndexShows` or
-    /// `PurgeStep` made one bounded step (a commit, a reclaim scan, a
-    /// tombstone sweep, show index or purge step): send the same command
-    /// again.
+    /// `DownloadStart`, `DownloadChunk`, `SyncEnd`, `IndexShows`,
+    /// `PurgeStep` or `EraseStep` made one bounded step (a commit, a reclaim
+    /// scan, a tombstone sweep, show index, purge or erase step): send the
+    /// same command again.
     Pending,
     /// `PlayStart`: the leased episode, its show, its length and saved
     /// position (0 when none).
@@ -205,7 +214,8 @@ pub enum Reply {
     /// line like `Audio`: an inline 4 KiB here grew every task frame that
     /// passes a `Reply` by 15 KB (t-265).
     CoverChunk(Option<AudioChunk>),
-    /// `PurgeStep`: the next episode is in use; nothing was committed.
+    /// `PurgeStep` or `EraseStep`: the next episode is in use; nothing was
+    /// committed.
     Busy,
 }
 impl Command {
@@ -663,6 +673,30 @@ impl<M: MediaStore> Runtime<M> {
                 })
                 .await
             }
+            Command::EraseAll => {
+                apart(async move {
+                    self.catalogue.erase_all().map_err(cat_error)?;
+                    Ok(Reply::Done)
+                })
+                .await
+            }
+            Command::EraseStep => {
+                apart(async move {
+                    // The download in flight must be passed, or the step
+                    // would unlink its temp file under the session.
+                    let downloading = self.download.as_ref().map(DownloadSession::episode);
+                    let step =
+                        erase_step(&mut self.catalogue, &mut self.media, downloading, scratch)
+                            .await
+                            .map_err(media_error::<M>)?;
+                    Ok(match step {
+                        EraseStep::Done => Reply::Done,
+                        EraseStep::Pending => Reply::Pending,
+                        EraseStep::Busy => Reply::Busy,
+                    })
+                })
+                .await
+            }
             Command::IndexShows => {
                 apart(async move {
                     let done = self.catalogue.index_shows(scratch).map_err(cat_error)?;
@@ -911,6 +945,9 @@ fn media_error<M: MediaStore>(error: MediaError<M::Error>) -> Error {
 #[cfg(test)]
 #[path = "runtime_covers_tests.rs"]
 mod covers_tests;
+#[cfg(test)]
+#[path = "runtime_erase_tests.rs"]
+mod erase_tests;
 #[cfg(test)]
 #[path = "runtime_fault_tests.rs"]
 mod fault_tests;

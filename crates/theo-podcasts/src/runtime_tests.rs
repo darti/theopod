@@ -949,6 +949,8 @@ fn command_name_each_variant_returns_its_variant_name() {
         (Command::IndexShows, "IndexShows"),
         (Command::Unfollow(SubscriptionId(1)), "Unfollow"),
         (Command::PurgeStep, "PurgeStep"),
+        (Command::EraseAll, "EraseAll"),
+        (Command::EraseStep, "EraseStep"),
         (Command::Shows(None), "Shows"),
         (
             Command::Periods {

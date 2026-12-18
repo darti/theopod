@@ -50,6 +50,7 @@ pub mod subscriptions;
 pub mod unfollow;
 pub mod unit_media;
 pub(crate) mod units;
+pub mod walk;
 
 pub mod runtime;
 

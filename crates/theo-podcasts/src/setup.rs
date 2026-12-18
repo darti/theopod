@@ -14,6 +14,9 @@ pub enum SetupCommand {
     /// `UNFOLLOW <show id>`: stop following, then forget its episodes
     /// (ADR-0052).
     Unfollow(SubscriptionId),
+    /// `ERASE`: delete every downloaded episode and mark every episode
+    /// read; later ones download as usual (ADR-0053).
+    Erase,
     Read(EpisodeId),
     /// `PLAY` (the first downloaded episode) or `PLAY <id>`.
     Play(Option<EpisodeId>),
@@ -86,6 +89,7 @@ pub fn parse(line: &str) -> Result<SetupCommand, InvalidSetup> {
             "SYNC" => SetupCommand::Sync,
             "RETRY" => SetupCommand::Retry,
             "STATUS" => SetupCommand::Status,
+            "ERASE" => SetupCommand::Erase,
             _ => return Err(InvalidSetup),
         }
     })

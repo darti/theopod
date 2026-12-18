@@ -169,3 +169,11 @@ fn setup_parse_unfollow_takes_a_nonzero_show_id() {
     assert!(parse("UNFOLLOW x").is_err());
     assert!(parse("UNFOLLOW").is_err());
 }
+
+#[test]
+fn setup_parse_erase_takes_no_argument() {
+    assert!(matches!(parse("ERASE"), Ok(SetupCommand::Erase)));
+    assert!(matches!(parse("  ERASE\r"), Ok(SetupCommand::Erase)));
+    assert!(parse("ERASE 1").is_err());
+    assert!(parse("erase").is_err());
+}

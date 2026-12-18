@@ -1,9 +1,8 @@
 # theo-podcasts architecture
 
-`no_std` (alloc) crate holding the podcast domain: Radio France sources,
-a persistent catalogue, feed sync and audio download. It is HAL-independent
-and host-tested; the firmware (`src/device/`) supplies storage, network and
-the executor.
+`no_std` (alloc) crate holding the podcast domain: Radio France sources, a
+persistent catalogue, feed sync and audio download. HAL-independent and
+host-tested; the firmware (`src/device/`) supplies storage, network, executor.
 
 ## Storage side (runs only on the unique storage owner, core 1)
 
@@ -18,7 +17,8 @@ the executor.
 - `recovery`, `reclaim`: boot recovery by local identity; space-pressure
   reclamation. `playback`: saved playback positions. `subscriptions`:
   persisted follows, named by the title in their sync checkpoint.
-- `listing`: UI pages (ADR-0040 to 0042). `unfollow`: stepwise show purge.
+- `listing`: UI pages (ADR-0040 to 0042). `unfollow`, `erase`, `walk`:
+  stepwise show purge and erase of every episode, and their pacing.
 - `runtime`: `Runtime<M>` executes one `Command` at a time against the
   catalogue and media store and returns a `Reply`; it is the only entry
   point into the storage side (bounded, one catalogue commit per request).

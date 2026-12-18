@@ -65,6 +65,27 @@ pub async fn unfollow(show: SubscriptionId) -> Result<(), ()> {
         }
     }
 }
+/// Erases every episode imported so far: their audio is deleted and they
+/// are marked read in background steps of the library task (ADR-0053).
+pub async fn erase_all() -> Result<(), ()> {
+    match storage::command(Command::EraseAll).await {
+        Ok(Reply::Done) => {
+            log::info!("podcasts: erase of every episode requested");
+            // The bench has no library task: the next normal boot erases.
+            #[cfg(not(feature = "audio-bench"))]
+            crate::device::library::erase();
+            Ok(())
+        }
+        Ok(other) => {
+            log::warn!("podcasts: ERASE answered {}", other.name());
+            Err(())
+        }
+        Err(()) => {
+            log::warn!("podcasts: ERASE storage request failed");
+            Err(())
+        }
+    }
+}
 #[embassy_executor::task]
 async fn setup(usb: USB_DEVICE<'static>) {
     // Receive only. Serial log transmission stays with the existing logger.
@@ -84,6 +105,7 @@ async fn setup(usb: USB_DEVICE<'static>) {
                     }
                     Ok(SetupCommand::Follow(feed)) => follow(feed).await,
                     Ok(SetupCommand::Unfollow(show)) => unfollow(show).await,
+                    Ok(SetupCommand::Erase) => erase_all().await,
                     Ok(SetupCommand::Read(id)) => network::mark_read(id).await,
                     Ok(SetupCommand::Sync) => {
                         network::sync();

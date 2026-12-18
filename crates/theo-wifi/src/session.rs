@@ -4,7 +4,7 @@ use core::fmt;
 
 use crate::credentials::{Passphrase, Ssid};
 use crate::known::{KnownNetworks, MAX_KNOWN, Security, Seen};
-use crate::nearby::{MAX_NEARBY, Nearby};
+use crate::nearby::{Away, MAX_NEARBY, Nearby};
 
 /// Most access points one scan reports.
 pub const MAX_SEEN: usize = 32;
@@ -155,6 +155,9 @@ pub struct View {
     pub scanning: bool,
     /// Nearby networks, the current one excluded.
     pub nearby: heapless::Vec<Nearby, MAX_NEARBY>,
+    /// Stored networks the last completed scan did not find, the joined and
+    /// tried ones excluded, most recent first. Empty before a first scan.
+    pub away: heapless::Vec<Away, MAX_KNOWN>,
     /// Known networks whose passphrase was refused this session.
     pub rejected: heapless::Vec<Ssid, MAX_KNOWN>,
     /// The last failure, kept until a manual attempt or its network joins.
@@ -200,6 +203,8 @@ pub struct Session {
     attempt_id: u32,
     scanning: bool,
     last_seen: heapless::Vec<Seen, MAX_SEEN>,
+    /// A scan has completed: `last_seen` is a real answer.
+    scanned: bool,
     rejected: heapless::Vec<Ssid, MAX_KNOWN>,
     last_failure: Option<(Ssid, Failure)>,
     busy: bool,
@@ -228,6 +233,7 @@ impl Session {
             attempt_id: 0,
             scanning: false,
             last_seen: heapless::Vec::new(),
+            scanned: false,
             rejected: heapless::Vec::new(),
             last_failure: None,
             busy: false,
@@ -351,10 +357,21 @@ impl Session {
             state: self.state,
             scanning: self.scanning,
             nearby: crate::nearby::nearby(&self.last_seen, &self.known, self.current.as_ref()),
+            away: self.away(),
             rejected: self.rejected.clone(),
             last_failure: self.last_failure.clone(),
             attempt_id: self.attempt_id,
         }
+    }
+
+    /// Stored networks out of range; none until a scan has completed.
+    fn away(&self) -> heapless::Vec<Away, MAX_KNOWN> {
+        if !self.scanned {
+            return heapless::Vec::new();
+        }
+        let tried = self.attempt.as_ref().map(|a| &a.ssid);
+        let skip: heapless::Vec<&Ssid, 2> = self.current.iter().chain(tried).collect();
+        crate::nearby::away(&self.last_seen, &self.known, &skip)
     }
 
     /// The known networks.

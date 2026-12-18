@@ -28,8 +28,8 @@ pub mod wipe;
 
 pub use credentials::{CredentialError, Passphrase, Ssid};
 pub use known::{KnownNetwork, KnownNetworks, MAX_KNOWN, Security, Seen};
-pub use nearby::{MAX_NEARBY, Nearby, bars, nearby};
-pub use screen::{Held, Link, Row, Shade, Shown, connect_request, link, row_key};
+pub use nearby::{Away, MAX_NEARBY, Nearby, away, bars, nearby};
+pub use screen::{Held, Link, MAX_ROWS, Row, Shade, Shown, connect_request, link, row_key};
 pub use session::{Action, Actions, Event, Failure, MAX_SEEN, Request, Session, State, View};
 #[cfg(feature = "store")]
 pub use store::{STORE_BUFFER, Store, StoreError};

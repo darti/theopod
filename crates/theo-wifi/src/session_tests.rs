@@ -493,3 +493,6 @@ fn session_duplicate_access_points_join_with_the_strongest_security() {
 
 #[path = "session_failure_tests.rs"]
 mod failure;
+
+#[path = "session_away_tests.rs"]
+mod away_tests;

@@ -269,6 +269,7 @@ fn push_cancel_after_screen_connect_releases_held_on_cancel_ticket() {
         state: State::Offline,
         scanning: false,
         nearby: heapless::Vec::new(),
+        away: heapless::Vec::new(),
         rejected: heapless::Vec::new(),
         last_failure: None,
         attempt_id,

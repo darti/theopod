@@ -77,6 +77,7 @@ impl Session {
     pub(super) fn scan_done(&mut self, seen: heapless::Vec<Seen, MAX_SEEN>, actions: &mut Actions) {
         self.scanning = false;
         self.last_seen = seen;
+        self.scanned = true;
         if let Some(attempt) = self.attempt.as_ref() {
             if attempt.phase == Phase::Scanning {
                 match self.seen_security(&attempt.ssid) {

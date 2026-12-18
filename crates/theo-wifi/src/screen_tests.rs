@@ -26,6 +26,7 @@ fn view(state: State, attempt_id: u32, last_failure: Option<(&str, Failure)>) ->
         state,
         scanning: false,
         nearby: heapless::Vec::new(),
+        away: heapless::Vec::new(),
         rejected: heapless::Vec::new(),
         last_failure: last_failure.map(|(name, why)| (ssid(name), why)),
         attempt_id,
@@ -264,4 +265,48 @@ fn shown_rows_flag_secured_known_and_rejected() {
         ]
         .as_slice(),
     );
+}
+
+#[test]
+fn shown_away_rows_follow_nearby_with_zero_bars() {
+    let mut view = view(State::Offline, 0, None);
+    let _ = view.nearby.push(nearby("Cafe", Security::Open, false, 2));
+    let _ = view.away.push(Away {
+        ssid: ssid("Bureau"),
+        security: Security::Wpa2,
+    });
+    let _ = view.away.push(Away {
+        ssid: ssid("Gare"),
+        security: Security::Open,
+    });
+    let _ = view.rejected.push(ssid("Gare"));
+    let shown = Shown::of(&view);
+
+    let rows: Vec<(&str, bool, bool, bool, i32)> = shown
+        .rows
+        .iter()
+        .map(|r| (r.ssid, r.secured, r.known, r.rejected, r.bars))
+        .collect();
+    assert_that!(rows).is_equal_to(vec![
+        ("Cafe", false, false, false, 2),
+        ("Bureau", true, true, false, 0),
+        ("Gare", false, true, true, 0),
+    ]);
+}
+
+#[test]
+fn shown_rows_hold_a_full_nearby_list_and_every_stored_network() {
+    let mut view = view(State::Offline, 0, None);
+    for i in 0..MAX_NEARBY {
+        let _ = view
+            .nearby
+            .push(nearby(&format!("N{i}"), Security::Open, false, 1));
+    }
+    for i in 0..MAX_KNOWN {
+        let _ = view.away.push(Away {
+            ssid: ssid(&format!("K{i}")),
+            security: Security::Wpa2,
+        });
+    }
+    assert_that!(Shown::of(&view).rows.len()).is_equal_to(MAX_NEARBY + MAX_KNOWN);
 }

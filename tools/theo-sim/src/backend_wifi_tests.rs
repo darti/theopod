@@ -70,7 +70,7 @@ fn fake_wifi_wrong_password_is_wrong_password_and_reconnects_previous() {
     assert_that!(view.current).is_equal_to(Some(ssid("Maison-Box")));
     assert_that!(view.last_failure)
         .is_equal_to(Some((ssid("Livebox-12AB"), Failure::WrongPassword)));
-    assert_that!(stored(&wifi)).is_equal_to(vec!["Maison-Box".to_owned()]);
+    assert_that!(stored(&wifi)).is_equal_to(vec!["Bureau".to_owned(), "Maison-Box".to_owned()]);
 }
 
 #[test]
@@ -82,11 +82,14 @@ fn fake_wifi_right_password_saves_livebox() {
     secs(&mut wifi, 1);
     let view = wifi.view();
 
-    assert_that!(joining).is_equal_to(vec!["Maison-Box".to_owned()]);
+    assert_that!(joining).is_equal_to(vec!["Bureau".to_owned(), "Maison-Box".to_owned()]);
     assert_that!(view.state).is_equal_to(State::Connected);
     assert_that!(view.current).is_equal_to(Some(ssid("Livebox-12AB")));
-    assert_that!(stored(&wifi))
-        .is_equal_to(vec!["Maison-Box".to_owned(), "Livebox-12AB".to_owned()]);
+    assert_that!(stored(&wifi)).is_equal_to(vec![
+        "Bureau".to_owned(),
+        "Maison-Box".to_owned(),
+        "Livebox-12AB".to_owned(),
+    ]);
 }
 
 #[test]
@@ -103,7 +106,7 @@ fn fake_wifi_mamie_is_unreachable_after_20_seconds() {
     assert_that!(view.state).is_equal_to(State::Unreachable);
     assert_that!(view.attempt).is_none();
     assert_that!(view.last_failure).is_equal_to(Some((ssid("Mamie"), Failure::Unreachable)));
-    assert_that!(stored(&wifi)).is_equal_to(vec!["Maison-Box".to_owned()]);
+    assert_that!(stored(&wifi)).is_equal_to(vec!["Bureau".to_owned(), "Maison-Box".to_owned()]);
 }
 
 #[test]
@@ -150,5 +153,15 @@ fn fake_wifi_cancel_then_late_connect_is_not_saved() {
     assert_that!(view.state).is_equal_to(State::Connecting);
     assert_that!(view.attempt).is_equal_to(Some(ssid("Mamie")));
     assert_that!(view.current).is_none();
-    assert_that!(stored(&wifi)).is_equal_to(vec!["Maison-Box".to_owned()]);
+    assert_that!(stored(&wifi)).is_equal_to(vec!["Bureau".to_owned(), "Maison-Box".to_owned()]);
+}
+
+#[test]
+fn fake_wifi_bureau_is_stored_but_never_in_range() {
+    let wifi = booted();
+    let view = wifi.view();
+    let away: Vec<&str> = view.away.iter().map(|a| a.ssid.as_str()).collect();
+
+    assert_that!(away).is_equal_to(vec!["Bureau"]);
+    assert_that!(nearby(&wifi).contains(&"Bureau".to_owned())).is_false();
 }

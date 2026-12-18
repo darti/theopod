@@ -161,7 +161,7 @@ impl KnownNetworks {
     }
 
     /// Networks, least recent first.
-    pub fn iter(&self) -> impl Iterator<Item = &KnownNetwork> {
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &KnownNetwork> {
         self.entries.iter()
     }
 

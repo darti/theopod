@@ -3,8 +3,9 @@
 //! Shared by the simulator and the firmware bindings of `ui/pod.slint`.
 
 use crate::credentials::{Passphrase, Ssid};
+use crate::known::MAX_KNOWN;
 use crate::known::Security;
-use crate::nearby::{MAX_NEARBY, Nearby};
+use crate::nearby::{Away, MAX_NEARBY, Nearby};
 use crate::session::{Failure, Request, State, View};
 
 /// Coarse network state shown by the banner.
@@ -55,9 +56,12 @@ pub struct Row<'a> {
     pub known: bool,
     /// Whether its stored password was refused this session.
     pub rejected: bool,
-    /// Signal bars, 1 to 3.
+    /// Signal bars, 1 to 3; 0 when the network is out of range.
     pub bars: i32,
 }
+
+/// Most rows of `wifi-networks`: a full nearby list and every stored network.
+pub const MAX_ROWS: usize = MAX_NEARBY + MAX_KNOWN;
 
 /// The `Pod` Wi-Fi members for a [`View`]; bindings only copy the fields.
 ///
@@ -78,8 +82,9 @@ pub struct Shown<'a> {
     pub failure: Shade,
     /// `wifi-attempt-id`, saturated to a Slint `int`.
     pub attempt_id: i32,
-    /// `wifi-networks`, in the view's order.
-    pub rows: heapless::Vec<Row<'a>, MAX_NEARBY>,
+    /// `wifi-networks`: the nearby networks, then the stored ones out of range
+    /// (`bars` 0), each in the view's order.
+    pub rows: heapless::Vec<Row<'a>, MAX_ROWS>,
 }
 
 impl<'a> Shown<'a> {
@@ -92,8 +97,12 @@ impl<'a> Shown<'a> {
         };
         let mut rows = heapless::Vec::new();
         for nearby in &view.nearby {
-            // As many rows as nearby networks: always fits.
+            // `MAX_ROWS` holds both lists whole: always fits.
             let _ = rows.push(row(nearby, &view.rejected));
+        }
+        for away in &view.away {
+            // `MAX_ROWS` holds both lists whole: always fits.
+            let _ = rows.push(away_row(away, &view.rejected));
         }
         Self {
             current: name(view.current.as_ref()),
@@ -135,6 +144,17 @@ fn row<'a>(nearby: &'a Nearby, rejected: &[Ssid]) -> Row<'a> {
         known: nearby.known,
         rejected: rejected.contains(&nearby.ssid),
         bars: i32::from(nearby.bars),
+    }
+}
+
+/// The row of a stored network out of range: no signal.
+fn away_row<'a>(away: &'a Away, rejected: &[Ssid]) -> Row<'a> {
+    Row {
+        ssid: away.ssid.as_str(),
+        secured: away.security != Security::Open,
+        known: true,
+        rejected: rejected.contains(&away.ssid),
+        bars: 0,
     }
 }
 

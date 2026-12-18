@@ -1,7 +1,7 @@
 //! The nearby-networks list shown by the Settings screen.
 
 use crate::credentials::Ssid;
-use crate::known::{KnownNetworks, Security, Seen};
+use crate::known::{KnownNetworks, MAX_KNOWN, Security, Seen};
 
 /// Most rows of the nearby list.
 pub const MAX_NEARBY: usize = 12;
@@ -17,6 +17,15 @@ pub struct Nearby {
     pub known: bool,
     /// Signal bars, 1..=3.
     pub bars: u8,
+}
+
+/// A stored network the last scan did not find.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Away {
+    /// Network name.
+    pub ssid: Ssid,
+    /// Stored security.
+    pub security: Security,
 }
 
 /// Signal bars: RSSI >= -60 dBm is 3, >= -70 is 2, else 1.
@@ -74,6 +83,32 @@ pub fn nearby(
         let _ = rows.insert(pos, (row, ap.rssi));
     }
     rows.into_iter().map(|(row, _)| row).collect()
+}
+
+/// The stored networks absent from `seen`, most recent first.
+///
+/// `skip` lists the joined and tried networks, which are shown elsewhere.
+/// An unsupported access point is not listed by [`nearby`], so it does not
+/// count as seen: the network stays forgettable.
+pub fn away(
+    seen: &[Seen],
+    known: &KnownNetworks,
+    skip: &[&Ssid],
+) -> heapless::Vec<Away, MAX_KNOWN> {
+    known
+        .iter()
+        .rev()
+        .filter(|k| {
+            !skip.contains(&&k.ssid)
+                && !seen
+                    .iter()
+                    .any(|ap| ap.ssid == k.ssid && ap.security != Security::Unsupported)
+        })
+        .map(|k| Away {
+            ssid: k.ssid.clone(),
+            security: k.security,
+        })
+        .collect()
 }
 
 #[cfg(test)]

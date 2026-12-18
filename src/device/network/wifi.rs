@@ -87,6 +87,7 @@ pub fn view() -> (View, u32) {
             state: State::Offline,
             scanning: false,
             nearby: heapless::Vec::new(),
+            away: heapless::Vec::new(),
             rejected: heapless::Vec::new(),
             last_failure: None,
             attempt_id: 0,

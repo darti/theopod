@@ -3,6 +3,8 @@
 // unknown secured one, or one whose stored password was refused, asks its
 // password on the keyboard (title: the network). The whole list scrolls by
 // touch, 80 px rows; « Oublier » forgets a known network or the current one.
+// A stored network the scan did not find ends the list: name in galet, « Hors
+// de portée » under it, no bars (`bars` 0), « Oublier » only; touching it does nothing.
 //
 // Messages come from `wifi-failed-ssid` / `wifi-failure` (ui/pod.slint),
 // never from `wifi-state` alone. They show in corail on the current card
@@ -41,6 +43,8 @@ export global WifiCopy {
         return failure == WifiState.wrong-password ? "Mot de passe incorrect"
             : failure == WifiState.unreachable ? "Réseau injoignable" : "";
     }
+    // Instead of the signal bars of a stored network the scan did not find.
+    out property <string> out-of-range: "Hors de portée";
     // Under the heading: scanning, or a scan that found nothing.
     public pure function nearby(scanning: bool, count: int) -> string {
         return scanning ? "Recherche…" : count == 0 ? "Aucun réseau trouvé" : "";
@@ -84,6 +88,11 @@ export component Wifi inherits Rectangle {
     property <length> heading-y: root.pad + root.card-height + Theme.s2;
     property <length> rows-y: root.heading-y + Theme.touch-min + Theme.s1;
     property <int> count: Pod.wifi-networks.length;
+    // No network around: the stored ones out of range (`bars` 0, last in the
+    // list) come after the « Aucun réseau trouvé » line. While a scan runs the
+    // line is hidden but its slot stays, so the rows do not jump when it ends.
+    property <bool> no-nearby: root.count == 0 || Pod.wifi-networks[0].bars == 0;
+    property <int> shift: root.no-nearby ? 1 : 0;
     // The last `Connect` sent from the screen, and the attempt id then.
     property <bool> sent;
     property <string> sent-ssid;
@@ -153,6 +162,10 @@ export component Wifi inherits Rectangle {
     }
 
     function choose(network: WifiNetwork) {
+        if (network.bars == 0) {
+            // Out of range: only « Oublier » acts.
+            return;
+        }
         if (!network.secured || (network.known && !network.rejected)) {
             root.drop-typed();
             root.send(network.ssid);
@@ -224,7 +237,7 @@ export component Wifi inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 visible: !WifiScreen.asking;
-                content-height: root.rows-y + max(1, root.count) * root.pitch;
+                content-height: root.rows-y + max(1, root.count + root.shift) * root.pitch;
 
                 current := Rectangle {
                     x: Theme.list-margin;
@@ -295,7 +308,7 @@ export component Wifi inherits Rectangle {
                     }
                 }
 
-                if !Pod.wifi-scanning && root.count == 0: no-networks := TextBody {
+                if !Pod.wifi-scanning && root.no-nearby: no-networks := TextBody {
                     x: Theme.list-margin + Theme.s2;
                     y: root.rows-y;
                     width: parent.width - 2 * Theme.list-margin - Theme.s2;
@@ -307,7 +320,7 @@ export component Wifi inherits Rectangle {
 
                 for network[i] in Pod.wifi-networks: row := Row {
                     x: Theme.list-margin;
-                    y: root.rows-y + i * root.pitch;
+                    y: root.rows-y + (i + root.shift) * root.pitch;
                     width: parent.width - 2 * Theme.list-margin;
                     height: Theme.show-row-height;
                     clicked => { root.choose(network); }
@@ -320,11 +333,17 @@ export component Wifi inherits Rectangle {
                             horizontal-stretch: 1;
                             TextBody {
                                 text: network.ssid;
-                                color: row.ink;
+                                color: network.bars == 0 ? Theme.galet : row.ink;
                             }
                             if network.ssid == Pod.wifi-failed-ssid && Pod.wifi-failure != WifiState.offline: failure := TextSmall {
                                 text: WifiCopy.failure(Pod.wifi-failure);
                                 color: Theme.corail;
+                            }
+                            // Under the name, so a narrow row keeps its name; the
+                            // failure line, when there is one, takes the place.
+                            if network.bars == 0 && !(network.ssid == Pod.wifi-failed-ssid && Pod.wifi-failure != WifiState.offline): out-of-range := TextSmall {
+                                text: WifiCopy.out-of-range;
+                                color: Theme.galet;
                             }
                         }
                         if network.known: VerticalLayout {
@@ -335,9 +354,9 @@ export component Wifi inherits Rectangle {
                             alignment: center;
                             Icon { source: Icons.lock; color: Theme.galet; }
                         }
-                        VerticalLayout {
+                        if network.bars != 0: VerticalLayout {
                             alignment: center;
-                            SignalBars { bars: network.bars; }
+                            signal := SignalBars { bars: network.bars; }
                         }
                         if network.known: VerticalLayout {
                             alignment: center;

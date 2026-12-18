@@ -26,6 +26,8 @@ pub const TIMEOUT_SECONDS: u64 = 20;
 pub const PASSWORD: &str = "theo1234";
 /// The network stored at boot.
 const HOME: &str = "Maison-Box";
+/// Also stored at boot, never in the fake air: out of range (t-389).
+const AWAY: &str = "Bureau";
 /// Seconds between two `tick_minute` calls.
 const MINUTE: Duration = Duration::from_secs(60);
 
@@ -129,17 +131,20 @@ impl fmt::Debug for FakeWifi {
     }
 }
 
-/// The boot store: Maison-Box with the fake password.
+/// The boot store: Maison-Box, the most recent, and Bureau, out of range,
+/// both with the fake password.
 fn boot_store() -> KnownNetworks {
     let mut known = KnownNetworks::new();
-    if let (Ok(ssid), Ok(passphrase)) = (Ssid::new(HOME), Passphrase::new(PASSWORD)) {
-        known.remember(ssid, passphrase, Security::Wpa2);
+    for name in [AWAY, HOME] {
+        if let (Ok(ssid), Ok(passphrase)) = (Ssid::new(name), Passphrase::new(PASSWORD)) {
+            known.remember(ssid, passphrase, Security::Wpa2);
+        }
     }
     known
 }
 
 impl FakeWifi {
-    /// Boots the radio: Maison-Box is stored and a first scan starts.
+    /// Boots the radio: Maison-Box and Bureau are stored and a first scan starts.
     ///
     /// [`Scenario::NoWifi`] starts with the air off.
     #[must_use]

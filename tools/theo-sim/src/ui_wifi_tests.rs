@@ -693,3 +693,74 @@ fn wifi_password_crosses_halves_and_digits() {
     air.type_text("b");
     assert_that!(air.screen().get_password()).is_equal_to(SharedString::from("az09nb"));
 }
+
+/// The stored network the fake air does not have (t-389).
+const AWAY: &str = "Bureau";
+/// Tall enough for the away row, last of four: a row under the window's
+/// edge is not an element of the tree.
+const TALL: PhysicalSize = PhysicalSize::new(368, 640);
+
+#[test]
+fn wifi_away_row_is_out_of_range_and_can_be_forgotten() {
+    let air = Air::sized(Scenario::Normal, TALL);
+    air.open();
+
+    let rows = air.ui.window.global::<Pod>().get_wifi_networks();
+    let row = rows.row_data(air.row(AWAY)).expect("the away row");
+    assert_that!(row.bars).is_equal_to(0);
+    assert_that!(row.known).is_true();
+    assert_that!(count(&air, "Wifi::out-of-range")).is_equal_to(1);
+    let line = air.ui.element("Wifi::out-of-range", 0);
+    let away = air.ui.element("Wifi::row", air.row(AWAY));
+    let (top, bottom) = (
+        away.absolute_position().y,
+        away.absolute_position().y + away.size().height,
+    );
+    assert_that!(line.absolute_position().y).is_greater_than_or_equal_to(top);
+    assert_that!(line.absolute_position().y + line.size().height).is_less_than_or_equal_to(bottom);
+    assert_that!(count(&air, "Wifi::signal")).is_equal_to(rows.row_count() - 1);
+    assert_that!(count(&air, "Wifi::forget")).is_equal_to(1);
+    assert_that!(air.ui.element("Wifi::forget", 0).size().height).is_greater_than_or_equal_to(48.0);
+}
+
+#[test]
+fn wifi_tap_away_row_does_nothing() {
+    let air = Air::sized(Scenario::Normal, TALL);
+    air.open();
+    air.tap_row(AWAY);
+
+    assert_that!(air.keyboard()).is_false();
+    assert_that!(air.ui.calls()).is_equal_to(calls(&["wifi-scan"]));
+}
+
+#[test]
+fn wifi_forget_away_row_removes_it() {
+    let air = Air::sized(Scenario::Normal, TALL);
+    air.open();
+    air.ui.tap_id("Wifi::forget", 0);
+    air.sync();
+
+    assert_that!(air.ui.calls()).is_equal_to(calls(&["wifi-scan", "wifi-forget Bureau"]));
+    let rows = air.ui.window.global::<Pod>().get_wifi_networks();
+    let left: Vec<String> = (0..rows.row_count())
+        .filter_map(|i| rows.row_data(i))
+        .map(|row| row.ssid.to_string())
+        .collect();
+    assert_that!(left.contains(&AWAY.to_owned())).is_false();
+    assert_that!(count(&air, "Wifi::forget")).is_equal_to(0);
+}
+
+// Regression (t-389): « Aucun réseau trouvé » was keyed on the model being
+// empty, so stored networks out of range hid it; it shows above them.
+#[test]
+fn wifi_away_rows_do_not_hide_aucun_reseau_trouve_and_come_below_it() {
+    let air = Air::new(Scenario::NoWifi);
+    air.open();
+    air.run(5);
+
+    assert_that!(count(&air, "Wifi::no-networks")).is_equal_to(1);
+    let notice = air.ui.element("Wifi::no-networks", 0);
+    let first = air.ui.element("Wifi::row", 0);
+    assert_that!(first.absolute_position().y)
+        .is_greater_than_or_equal_to(notice.absolute_position().y + notice.size().height);
+}

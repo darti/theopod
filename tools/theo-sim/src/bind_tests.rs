@@ -105,6 +105,8 @@ fn apply_maps_each_intent_to_its_backend_method() {
     assert_that!(b.volume()).is_equal_to(42);
     apply(&mut b, Intent::MarkPlayed(101));
     assert_that!(b.episode(101).map(|e| e.played)).is_equal_to(Some(true));
+    apply(&mut b, Intent::EraseAll);
+    assert_that!(b.episode(201).map(|e| e.played)).is_equal_to(Some(true));
     apply(&mut b, Intent::Unfollow(1));
     assert_that!(b.episode(101)).is_none();
 }

@@ -1,7 +1,7 @@
 # ADR-0053: Erase every episode in steps
 
-- Status: Accepted (catalogue, t-381; runtime and serial `ERASE`, t-382);
-  contract and UI pending (t-383, t-384)
+- Status: Accepted (catalogue, t-381; runtime and serial `ERASE`, t-382;
+  contract `Pod.erase-all`, t-383); UI pending (t-384)
 - Date: 2026-12-17
 - Related: t-344 (parent); ADR-0022 (bounded catalogue work), ADR-0030
   (media leases), ADR-0052 (unfollow purge, same step pattern)
@@ -63,8 +63,10 @@ has 500 sector commands.
   same walk driver as the purge: one step per turn, 5 ms apart (100 ms
   while playing), `Busy` pausing it 2 s, a failure 5 s. Both walks share
   the turn, the purge first: it forgets episodes the erase would
-  otherwise rewrite. A walk that ends lists the library again (the purge
-  too, from t-382). The first `Busy` and the first failure of a streak
+  otherwise rewrite. `Pod.erase-all()` queues the request on the library
+  task, then stops playback (t-383); theo-sim marks every episode read and
+  without audio at once. A walk that ends lists the library again (the
+  purge too, from t-382). The first `Busy` and the first failure of a streak
   are logged. The pacing lives in `theo_podcasts::walk`, host-tested.
 - **Corrupt counters.** Both are written in one commit. A lone counter
   counts as no erase rather than a fatal error, which would disable every

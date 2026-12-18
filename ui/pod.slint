@@ -195,6 +195,10 @@ export global Pod {
     // Stops following the show `id` (t-374, ADR-0052): the backend stops its
     // playback, clears a selection of it and lists without it.
     callback unfollow(int);
+    // Deletes every episode's audio and marks it read (t-383, ADR-0053):
+    // the backend stops playback; shows, selection and positions stay, and
+    // episodes published later download.
+    callback erase-all();
 
     in property <bool> alarm-enabled;
     in property <[AlarmDay]> alarm-week-a;

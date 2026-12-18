@@ -286,15 +286,31 @@ fn connect(
         let paused = s.borrow().paused.as_ref().and_then(|p| p.show);
         let current = paused.or_else(|| player::status().show);
         if library::playing_show() == Some(id) || current == Some(id) {
-            s.borrow_mut().paused = None;
-            player::request(Request::Stop);
-            library::play_show(None);
+            stop(&s);
         }
         // A plain `if`: the shared borrow ends before `select` borrows mutably.
         if s.borrow().selected.show == show {
             selector.select(|_| Selected::NONE);
         }
     });
+    let s = state.clone();
+    pod.on_erase_all(move || {
+        // Queued first: a dropped erase leaves playback be. The walk starts
+        // on a later turn of the library task, so playback stops before it;
+        // it waits (`Busy`, ADR-0053) until the player drops its lease.
+        if !library::send(Action::EraseAll) {
+            log::warn!("pod: erase-all dropped");
+            return;
+        }
+        stop(&s);
+    });
+}
+
+/// Stops playback: the player, the paused episode and the playing show.
+fn stop(state: &RefCell<State>) {
+    state.borrow_mut().paused = None;
+    player::request(Request::Stop);
+    library::play_show(None);
 }
 
 /// The title of `id` among the listed episodes.

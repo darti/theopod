@@ -35,6 +35,8 @@ pub enum Intent {
     MarkPlayed(i32),
     /// `unfollow(id)`.
     Unfollow(i32),
+    /// `erase-all()`.
+    EraseAll,
 }
 
 /// Applies an intent to the backend; negative ids are ignored.
@@ -68,6 +70,7 @@ pub fn apply(backend: &mut fake::Backend, intent: Intent) {
                 backend.unfollow(id);
             }
         }
+        Intent::EraseAll => backend.erase_all(),
     }
 }
 
@@ -347,6 +350,7 @@ pub fn connect(backend: &Rc<RefCell<fake::Backend>>, pod: &Pod<'_>) {
     pod.on_resume(bare(Intent::Resume));
     pod.on_volume_up(bare(Intent::VolumeUp));
     pod.on_volume_down(bare(Intent::VolumeDown));
+    pod.on_erase_all(bare(Intent::EraseAll));
 }
 
 #[cfg(test)]

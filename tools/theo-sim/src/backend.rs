@@ -534,6 +534,8 @@ impl Backend {
 
 #[path = "backend_alarm.rs"]
 mod backend_alarm;
+#[path = "backend_erase.rs"]
+mod erase;
 #[path = "backend_periods.rs"]
 mod periods;
 #[path = "backend_unfollow.rs"]

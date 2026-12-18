@@ -33,6 +33,9 @@ pub enum Action {
     /// Stop following this show, then purge it in background steps
     /// (ADR-0052).
     Unfollow(SubscriptionId),
+    /// Erase every episode: delete its audio and mark it read, in
+    /// background steps (ADR-0053).
+    EraseAll,
     /// Something changed (an episode stopped, a show was selected): list again.
     Refresh,
 }
@@ -352,6 +355,12 @@ async fn act(action: Action) {
             // `unfollow` wakes the purge, which lists again.
             if crate::podcasts::unfollow(show).await.is_err() {
                 log::warn!("library: show {} not unfollowed", show.0);
+            }
+        }
+        Action::EraseAll => {
+            // `erase_all` wakes the erase walk, which lists again.
+            if crate::podcasts::erase_all().await.is_err() {
+                log::warn!("library: erase of every episode not requested");
             }
         }
         Action::Refresh => {}

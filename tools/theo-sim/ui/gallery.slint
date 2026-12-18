@@ -6,7 +6,7 @@ import { Theme } from "../../../ui/theme.slint";
 import { TextGrand, TextGrandSmall, TextHeadline, TextTitle, TextBody, TextSmall, TextLabel, TextMeta, TextCaption, Charset } from "../../../ui/text.slint";
 import { Icons } from "../../../ui/icons.slint";
 import { Icon, Button, ButtonKind, RoundButton, Row, Badge, Toggle, Banner, ProgressBar, DotRing, StatusBar, Keyboard } from "../../../ui/components.slint";
-import { NetworkState } from "../../../ui/pod.slint";
+import { NetworkState, Pod } from "../../../ui/pod.slint";
 import { Wifi } from "../../../ui/screens/wifi.slint";
 
 // Page 1: buttons, round buttons, badges, switches.
@@ -224,14 +224,13 @@ export component GalleryWindow inherits Window {
     out property <int> page-count: 6;
     property <bool> wide: root.width > root.height;
 
-    // Page 4, the keyboard (t-341): its text is edited in Rust by
-    // `bind_keyboard` (ADR-0049); OK and Retour only count.
+    // Page 4, the keyboard (t-341, t-390): its keys become window key
+    // events through `bind_keyboard` (ADR-0056); ✓ and Retour only count.
     in-out property <string> keyboard-text;
     in property <int> keyboard-max: 32;
     in-out property <int> accepted-count: 0;
     in-out property <int> cancelled-count: 0;
-    callback keyboard-typed(string);
-    callback keyboard-erased();
+    out property <bool> keyboard-masked: keyboard.masked;
 
     // The header button: the next page, the keyboard reset on entry.
     public function next-page() {
@@ -326,9 +325,10 @@ export component GalleryWindow inherits Window {
                 wide: root.wide;
                 secret: true;
                 placeholder: "Nom du réseau";
-                text: root.keyboard-text;
-                typed(key) => { root.keyboard-typed(key); }
-                erased => { root.keyboard-erased(); }
+                text <=> root.keyboard-text;
+                max-length: root.keyboard-max;
+                key(key) => { Pod.keyboard-key(key); }
+                erase => { Pod.keyboard-erase(); }
                 accepted => { root.accepted-count += 1; }
                 cancelled => { root.cancelled-count += 1; }
             }

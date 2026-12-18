@@ -237,17 +237,19 @@ export global Pod {
     callback wifi-connect(string, string);
     callback wifi-forget(string);
     callback wifi-cancel();
+    // The keyboard (ADR-0056): one character (or " ") typed at the field's
+    // cursor, or the character before it erased.
+    callback keyboard-key(string);
+    callback keyboard-erase();
 }
 
-// Text editing for a keyboard's owner (ADR-0049, t-342): Slint has no
-// substring, so the backend binds these to `theo_text` and `theo_wifi`.
-// Pure: no state, nothing logged.
+// The keyboard's text (ADR-0056, t-390): a key does not edit a string. The
+// owner relays `Keyboard.key` / `Keyboard.erase` to `Pod.keyboard-key` /
+// `Pod.keyboard-erase`, and the backend turns them into window key events
+// (the character, or Backspace) dispatched after the current event handler
+// returns, never inside it: the focused `TextInput` then edits at its
+// cursor. Nothing here is logged: the text may be a password.
 export global TextEdit {
-    // (text, key, max characters, max bytes): `text` + `key`, or `text`
-    // unchanged when the key would pass either maximum.
-    pure callback append(string, string, int, int) -> string;
-    // `text` without its last character.
-    pure callback erase(string) -> string;
     // Whether `text` is a valid WPA password: 8..=63 printable ASCII
     // characters or 64 hex digits.
     pure callback passphrase-valid(string) -> bool;

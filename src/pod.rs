@@ -9,7 +9,7 @@ use core::cell::RefCell;
 
 use slint::{
     ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, Timer,
-    TimerMode, VecModel, Weak,
+    TimerMode, VecModel, Weak, platform::software_renderer::MinimalSoftwareWindow,
 };
 use theo_audio::PausedSeek;
 use theo_podcasts::{
@@ -27,7 +27,7 @@ use crate::{
         player::{self, Request},
         set_volume, volume,
     },
-    wifi_ui,
+    keyboard_ui, wifi_ui,
 };
 
 /// Push period: at most 4 property changes a second.
@@ -100,6 +100,14 @@ struct State {
 /// Keeps the binding alive: dropping it stops the pushes.
 pub struct Binding {
     _timer: Timer,
+    keys: keyboard_ui::Queue,
+}
+
+impl Binding {
+    /// Dispatches the keyboard's queued keys to `window` (ADR-0056).
+    pub fn drain_keys(&self, window: &MinimalSoftwareWindow) {
+        self.keys.drain(window);
+    }
 }
 
 /// The models bound to the `Pod` list properties.
@@ -130,6 +138,8 @@ pub fn bind(ui: &MainWindow) -> Binding {
     let wifi = wifi_ui::Screen::new();
     wifi_ui::connect(&pod, &wifi);
     wifi_ui::connect_edit(&ui.global::<TextEdit>());
+    let keys = keyboard_ui::Queue::default();
+    keys.connect(&pod);
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, TICK, move || {
         if let Some(ui) = window.upgrade() {
@@ -138,7 +148,10 @@ pub fn bind(ui: &MainWindow) -> Binding {
             wifi_ui::push(&pod, &wifi);
         }
     });
-    Binding { _timer: timer }
+    Binding {
+        _timer: timer,
+        keys,
+    }
 }
 
 /// The selection changes: the lists and `selected-*` follow at once,

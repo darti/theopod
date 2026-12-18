@@ -451,7 +451,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let device = MainWindow::new()?;
     let control = ControlWindow::new()?;
     let gallery = GalleryWindow::new()?;
-    bind_keyboard::connect(&gallery);
+    bind_keyboard::connect_keys(&gallery.global::<Pod>(), &gallery);
     bind_wifi::gallery_sample(&gallery.global::<Pod>());
 
     let (width, height) = Orientation::Portrait.size();
@@ -463,6 +463,7 @@ fn main() -> Result<(), slint::PlatformError> {
     bind::connect(&backend, &device.global::<Pod>());
     bind_wifi::connect(&backend, &device.global::<Pod>());
     bind_keyboard::connect_edit(&device.global::<TextEdit>());
+    bind_keyboard::connect_keys(&device.global::<Pod>(), &device);
     let alarm_models = AlarmModels::install(&device.global::<Pod>());
     bind_alarm::connect(&backend, &device.global::<Pod>());
 

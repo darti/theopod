@@ -31,7 +31,7 @@ import { AlarmPeriod } from "screens/alarm-period.slint";
 import { AlarmPlaylist } from "screens/alarm-playlist.slint";
 import { AlarmRinging } from "screens/alarm-ring.slint";
 import { Settings } from "screens/settings.slint";
-import { Wifi } from "screens/wifi.slint";
+import { Wifi, WifiScreen } from "screens/wifi.slint";
 import { Unfollow } from "screens/unfollow.slint";
 
 // `episodes` is an opened show, at the level `Pod` selected (`level`);
@@ -68,6 +68,16 @@ export component MainWindow inherits Window {
     changed ring => {
         if (root.ring == AlarmRing.ringing) {
             root.screen-off = false;
+        }
+        // The open Wi-Fi keyboard holds the window focus: close it so BOOT and
+        // PWR reach the alarm (t-390).
+        if (root.ring != AlarmRing.idle) {
+            wifi.close-keyboard();
+        }
+    }
+    changed screen => {
+        if (root.screen != Screen.wifi) {
+            wifi.close-keyboard();
         }
     }
 
@@ -209,6 +219,15 @@ export component MainWindow inherits Window {
     }
 
     Charset { }
+
+    // The keyboard's field takes the focus when it opens (t-390); when it
+    // closes the focus is gone with it, so BOOT and PWR come back here.
+    property <bool> keyboard-open: WifiScreen.asking;
+    changed keyboard-open => {
+        if (!root.keyboard-open) {
+            keys.focus();
+        }
+    }
 
     keys := FocusScope {
         // A release counts only after its own press: a release with no press

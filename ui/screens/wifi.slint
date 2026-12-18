@@ -187,7 +187,9 @@ export component Wifi inherits Rectangle {
         root.close-keyboard();
     }
 
-    function close-keyboard() {
+    // Also called by the owner when the alarm rings or the screen changes: the
+    // field must not keep BOOT and PWR (t-390).
+    public function close-keyboard() {
         WifiScreen.asking = false;
         WifiScreen.password = "";
     }
@@ -389,12 +391,11 @@ export component Wifi inherits Rectangle {
                 wide: root.wide;
                 secret: true;
                 placeholder: "Mot de passe";
-                text: WifiScreen.password;
+                text <=> WifiScreen.password;
+                max-length: root.max-password;
                 ready: TextEdit.passphrase-valid(WifiScreen.password);
-                typed(key) => {
-                    WifiScreen.password = TextEdit.append(WifiScreen.password, key, root.max-password, root.max-password);
-                }
-                erased => { WifiScreen.password = TextEdit.erase(WifiScreen.password); }
+                key(key) => { Pod.keyboard-key(key); }
+                erase => { Pod.keyboard-erase(); }
                 accepted => { root.accept(); }
                 cancelled => { root.close-keyboard(); }
             }

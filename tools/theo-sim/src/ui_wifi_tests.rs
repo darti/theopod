@@ -37,6 +37,7 @@ impl Air {
         let wifi = Rc::new(RefCell::new(FakeWifi::new(scenario)));
         bind_keyboard::connect_edit(&ui.window.global::<TextEdit>());
         let pod = ui.window.global::<Pod>();
+        bind_keyboard::connect_keys(&pod, &ui.window);
         let (log, w) = (ui.calls.clone(), wifi.clone());
         pod.on_wifi_scan(move || {
             log.borrow_mut().push("wifi-scan".to_owned());
@@ -100,38 +101,30 @@ impl Air {
         self.sync();
     }
 
-    /// Types `text` (lowercase letters and digits) on the keyboard, from
-    /// a–m and back to it: a–m 0, n–z 1, the digits 2 (t-380).
+    /// Types `text` (lowercase letters and digits) on the keyboard: a
+    /// group, then its key, a pause past the debounce after each tap, so
+    /// the key events of the bridge reach the field (t-390).
     fn type_text(&self, text: &str) {
-        let (mut sheet, mut half) = (0, 0);
-        let mut go = |to: usize| {
-            if sheet <= 1 && to <= 1 && sheet != to {
-                self.ui.tap_id("Keyboard::half", 0);
-                half = to;
-            } else if sheet <= 1 && to == 2 {
-                self.ui.tap_id("Keyboard::page", 0);
-            } else if sheet == 2 && to <= 1 {
-                self.ui.tap_id("Keyboard::page", 0);
-                if half != to {
-                    self.ui.tap_id("Keyboard::half", 0);
-                    half = to;
-                }
+        const GROUPS: [&str; 4] = ["abcdefghi", "jklmnopqr", "stuvwxyz", "1234567890"];
+        let tap = |id: &str, nth: usize| {
+            self.ui.tap_id(id, nth);
+            for _ in 0..3 {
+                mock_elapsed_time(Duration::from_millis(10));
             }
-            sheet = to;
         };
         for c in text.chars() {
-            let (to, key) = match c {
-                'a'..='m' => (0, c as usize - 'a' as usize),
-                'n'..='z' => (1, c as usize - 'n' as usize),
-                '1'..='9' => (2, c as usize - '1' as usize),
-                '0' => (2, 9),
-                _ => panic!("no key for {c:?}"),
-            };
-            go(to);
-            self.ui.tap_id("Keyboard::key", key);
+            let (group, nth) = GROUPS
+                .iter()
+                .enumerate()
+                .find_map(|(g, keys)| keys.chars().position(|k| k == c).map(|n| (g, n)))
+                .unwrap_or_else(|| panic!("no key for {c:?}"));
+            tap("Keyboard::cell", group);
+            if group == 3 && nth == 9 {
+                tap("Keyboard::second", 0);
+            } else {
+                tap("Keyboard::cell", nth);
+            }
         }
-        go(0);
-        mock_elapsed_time(Duration::ZERO);
     }
 
     /// Taps OK on the keyboard.
@@ -419,7 +412,7 @@ fn gallery_wifi_pages_show_list_then_keyboard() {
     install_backend();
     let gallery = crate::GalleryWindow::new().expect("create the gallery");
     gallery.window().set_size(PORTRAIT);
-    bind_keyboard::connect(&gallery);
+    bind_keyboard::connect_keys(&gallery.global::<Pod>(), &gallery);
     bind_wifi::gallery_sample(&gallery.global::<Pod>());
     gallery.show().expect("show the gallery");
     let count = |id: &str| ElementHandle::find_by_element_id(&gallery, id).count();
@@ -680,12 +673,12 @@ fn wifi_landscape_refused_password_says_so_in_the_header() {
     assert_that!(ly).is_greater_than_or_equal_to(hy);
     assert_that!(ly + lh).is_less_than_or_equal_to(hy + hh);
     assert_that!(line.size().width).is_greater_than(0.0);
-    assert_that!(air.ui.element("Keyboard::key", 0).size().height)
+    assert_that!(air.ui.element("Keyboard::cell", 0).size().height)
         .is_greater_than_or_equal_to(48.0);
 }
 
 #[test]
-fn wifi_password_crosses_halves_and_digits() {
+fn wifi_password_crosses_groups_and_digits() {
     let air = Air::new(Scenario::Normal);
     air.open();
     air.tap_row("Livebox-12AB");
@@ -763,4 +756,68 @@ fn wifi_away_rows_do_not_hide_aucun_reseau_trouve_and_come_below_it() {
     let first = air.ui.element("Wifi::row", 0);
     assert_that!(first.absolute_position().y)
         .is_greater_than_or_equal_to(notice.absolute_position().y + notice.size().height);
+}
+
+// Regression (t-390): BOOT with the field focused reaches the keyboard's
+// `accepted` once, not twice through the root scope.
+#[test]
+fn wifi_boot_on_the_keyboard_accepts_once() {
+    let air = Air::new(Scenario::Normal);
+    air.open();
+    air.tap_row("Livebox-12AB");
+    air.type_text(PASSWORD);
+    air.ui.boot();
+    air.sync();
+
+    assert_that!(air.ui.calls()).is_equal_to(calls(&[
+        "wifi-scan",
+        &format!("wifi-connect Livebox-12AB {PASSWORD}"),
+    ]));
+}
+
+// PWR on the field: the keyboard's own scope turns Escape into `cancelled`
+// (the root scope is a sibling), which closes it and drops the text.
+#[test]
+fn wifi_pwr_on_the_keyboard_closes_it() {
+    let air = Air::new(Scenario::Normal);
+    air.open();
+    air.tap_row("Livebox-12AB");
+    air.type_text("theo");
+    air.ui.pwr();
+
+    assert_that!(air.keyboard()).is_false();
+    assert_that!(air.screen().get_password()).is_equal_to(SharedString::new());
+}
+
+// Regression (t-390): a refused password comes back with the cursor at the
+// end, so the next key appends.
+#[test]
+fn wifi_refused_password_reopens_with_the_cursor_at_the_end() {
+    let air = Air::new(Scenario::Normal);
+    air.open();
+    air.tap_row("Livebox-12AB");
+    air.type_text(WRONG);
+    air.ok();
+    air.run(CONNECT_SECONDS + 1);
+    air.type_text("a");
+
+    assert_that!(air.screen().get_password()).is_equal_to(SharedString::from(format!("{WRONG}a")));
+}
+
+// Regression (t-390): a ringing alarm takes BOOT and PWR back from an open
+// keyboard: it closes, the text is dropped, and BOOT reaches the alarm.
+#[test]
+fn wifi_alarm_ringing_closes_the_keyboard_and_returns_the_buttons() {
+    let air = Air::new(Scenario::Normal);
+    air.open();
+    air.tap_row("Livebox-12AB");
+    air.type_text("theo");
+    air.ui
+        .window
+        .global::<Pod>()
+        .set_alarm_ring(AlarmRing::Ringing);
+    mock_elapsed_time(Duration::from_millis(100));
+
+    assert_that!(air.keyboard()).is_false();
+    assert_that!(air.screen().get_password()).is_equal_to(SharedString::new());
 }

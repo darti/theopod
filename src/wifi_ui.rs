@@ -118,20 +118,8 @@ pub fn connect(pod: &Pod<'_>, screen: &Rc<Screen>) {
     });
 }
 
-/// Binds the `TextEdit` global to `theo_text` (ADR-0049); pure, nothing
-/// logged: the text may be a password.
+/// Binds the `TextEdit` global; pure, nothing logged: the text may be a
+/// password.
 pub fn connect_edit(edit: &TextEdit<'_>) {
-    // `max_chars` reads any Slint `int` maximum, a negative one as zero.
-    edit.on_append(|text, key, max_chars, max_bytes| {
-        let (chars, bytes) = (
-            theo_text::max_chars(max_chars),
-            theo_text::max_chars(max_bytes),
-        );
-        let key = theo_text::fitting_key(&text, &key, chars, bytes);
-        let mut edited = text;
-        edited.push_str(key);
-        edited
-    });
-    edit.on_erase(|text| theo_text::erased(&text).into());
     edit.on_passphrase_valid(|text| Passphrase::new(&text).is_ok());
 }

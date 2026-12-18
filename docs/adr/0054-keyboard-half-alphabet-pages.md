@@ -1,6 +1,6 @@
 # ADR-0054: Keyboard with half-alphabet pages
 
-- Status: Accepted
+- Status: Accepted; grid and pages superseded by ADR-0056 (t-390)
 - Date: 2026-12-17
 - Related: t-380 (t-385, t-386); supersedes the grid and pages of ADR-0049;
   ADR-0039 (accessibility stripped), ADR-0051 (Wi-Fi screen)

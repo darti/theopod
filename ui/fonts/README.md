@@ -16,8 +16,8 @@ Sources from `https://github.com/google/fonts` (`main`), SHA-256:
 
 Committed files, SHA-256 (a rebuilt or swapped file shows up here):
 
-- `Nunito-Medium.ttf`: `4f36eb43fb2123c1ec2a781b2b58c276086de2b7f17a36a6b9aae1fcef9b0cea`
-- `Nunito-SemiBold.ttf`: `03f3016d64510222248d620f77f59df22eea2dd79d1f78d5a46f58b044aa47d3`
+- `Nunito-Medium.ttf`: `e76541d4b025d20b1c7d2c535316c3481626dfb2e9e6287c6c05a4b5c266e6c9`
+- `Nunito-SemiBold.ttf`: `7f4bb1f62164519bb2fb27bed418fd068b84ff715344b4d1422a5fdefc3be37f`
 - `Fredoka-Medium.ttf`: `b22be124391dad2cfec8b986febbd9bf3a908ff9efc57c61066bf5bee1933a0b`
 
 Licences: the OFL texts are `Nunito-LICENSE.txt` and `Fredoka-LICENSE.txt`;
@@ -25,3 +25,7 @@ they ship with every firmware build distributed from this repository. The
 review is manual: `cargo deny` sees only Rust crates.
 
 Neither font has "→" (U+2192): use the arrow icons.
+
+The two Nunito files also map "●" (U+25CF) to their bullet glyph (t-390,
+fonttools 4.55.3, cmap only): Slint draws a masked `TextInput` with that
+fixed character, which neither font had.

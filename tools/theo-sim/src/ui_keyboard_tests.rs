@@ -1,7 +1,7 @@
-//! The on-screen keyboard (t-341) on the gallery's Clavier page, edited
-//! through `bind_keyboard` like the firmware will (ADR-0049).
+//! The two-level on-screen keyboard (t-390, ADR-0056) on the gallery's
+//! Clavier page, its keys relayed as window key events by `bind_keyboard`
+//! like the firmware does.
 
-use std::cell::Cell;
 use std::time::Duration;
 
 use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
@@ -12,33 +12,28 @@ use speculoos::prelude::*;
 use super::find::{centre, element, tap_at};
 use super::{LANDSCAPE, PORTRAIT, install_backend};
 use crate::keys::KEYBOARD_PAGE;
-use crate::{GalleryWindow, bind_keyboard};
+use crate::{GalleryWindow, Pod, bind_keyboard};
 
 #[path = "ui_keyboard_touch_tests.rs"]
 mod touch;
 
-/// The letter sheets (t-380): a–m, n–z.
-const HALVES: [&str; 2] = ["abcdefghijklm", "nopqrstuvwxyz"];
-/// The symbol sheets 2 to 4, in key order.
-const SYMBOL_PAGES: [&[&str]; 3] = [
-    &[
-        "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", ",", "-", "_", "@", "!", "?",
-    ],
-    &[
-        "'", "#", "&", "*", "+", "/", ":", ";", "=", "$", "%", "(", ")", "~", "^", "\\", "|",
-    ],
-    &[
-        "[", "]", "{", "}", "<", ">", "\"", "`", "é", "è", "ê", "à", "ç", "ù", "ô", "î",
-    ],
+/// The nine groups of level 1, as the keyboard lays them out; the ninth is
+/// the space bar.
+const GROUPS: [&str; 9] = [
+    "abcdefghi",
+    "jklmnopqr",
+    "stuvwxyz",
+    "1234567890",
+    "@#&_-+=*",
+    ".,;:!?'",
+    "()[]{}<>/",
+    "$%^~|`\"\\",
+    " ",
 ];
 
-/// The gallery on its Clavier page, its text edited by `bind_keyboard`.
-/// The sheet is tracked here (the build has no accessible labels to read,
-/// ADR-0039): taps on `half` and `page` go through `half` and `page`.
+/// The gallery on its Clavier page, fed by `bind_keyboard`.
 struct Gallery {
     window: GalleryWindow,
-    sheet: Cell<usize>,
-    last_half: Cell<usize>,
 }
 
 impl Gallery {
@@ -46,131 +41,67 @@ impl Gallery {
         install_backend();
         let window = GalleryWindow::new().expect("create the gallery");
         window.window().set_size(size);
-        bind_keyboard::connect(&window);
+        bind_keyboard::connect_keys(&window.global::<Pod>(), &window);
         window.set_page(KEYBOARD_PAGE);
         window.show().expect("show the gallery");
-        Self {
-            window,
-            sheet: Cell::new(0),
-            last_half: Cell::new(0),
-        }
+        Self { window }
     }
 
     fn element(&self, id: &str, nth: usize) -> ElementHandle {
         element(&self.window, &format!("Keyboard::{id}"), nth)
     }
 
-    fn count(&self, id: &str) -> usize {
-        ElementHandle::find_by_element_id(&self.window, &format!("Keyboard::{id}")).count()
-    }
-
-    fn tap(&self, id: &str, nth: usize) {
-        let (x, y) = centre(&self.element(id, nth));
-        tap_at(self.window.window(), x, y);
-    }
-
-    /// Taps the character key `nth` of the current sheet.
-    fn key(&self, nth: usize) {
-        self.tap("key", nth);
-    }
-
-    /// The half key: the other letters, or the next symbol sheet.
-    fn half(&self) {
-        self.tap("half", 0);
-        let sheet = self.sheet.get();
-        if sheet <= 1 {
-            self.sheet.set(1 - sheet);
-            self.last_half.set(1 - sheet);
-        } else {
-            self.sheet.set(2 + (sheet - 1) % 3);
-        }
-    }
-
-    /// The page key: `123` from the letters, `abc` back to the last half.
-    fn page(&self) {
-        self.tap("page", 0);
-        let next = if self.sheet.get() <= 1 {
-            2
-        } else {
-            self.last_half.get()
-        };
-        self.sheet.set(next);
-    }
-
-    /// Leaves the Clavier page and comes back: the keyboard is reset.
-    fn reenter(&self) {
-        self.window.invoke_next_page();
-        while self.window.get_page() != KEYBOARD_PAGE {
-            self.window.invoke_next_page();
-        }
-        self.sheet.set(0);
-        self.last_half.set(0);
-    }
-
-    /// Goes to `sheet` with the half and page keys.
-    fn go(&self, sheet: usize) {
-        if self.sheet.get() == sheet {
-            return;
-        }
-        let letters = |s: usize| s <= 1;
-        match (letters(self.sheet.get()), letters(sheet)) {
-            (true, true) => self.half(),
-            (true, false) | (false, true) => self.page(),
-            (false, false) => {}
-        }
-        while self.sheet.get() != sheet {
-            self.half();
-        }
-    }
-
-    /// Taps the lowercase letter `letter`, from any sheet.
-    fn letter(&self, letter: char) {
-        let half = usize::from(letter >= 'n');
-        let nth = HALVES[half].find(letter).expect("a lowercase letter");
-        self.go(half);
-        self.key(nth);
-    }
-
-    /// Types `c`, from any sheet: capitals with ⇧, symbols on their sheet.
-    fn type_char(&self, c: char) {
-        if c == ' ' {
-            if !matches!(self.sheet.get(), 0 | 1 | 4) {
-                self.go(0);
-            }
-            self.tap("space", 0);
-        } else if c.is_ascii_uppercase() {
-            self.letter(c.to_ascii_lowercase());
-            // Typed lowercase: replace it by the capital.
-            self.tap("backspace", 0);
-            self.tap("shift", 0);
-            self.letter(c.to_ascii_lowercase());
-        } else if c.is_ascii_lowercase() {
-            self.letter(c);
-        } else {
-            let key = c.to_string();
-            let (page, nth) = SYMBOL_PAGES
-                .iter()
-                .enumerate()
-                .find_map(|(p, keys)| keys.iter().position(|k| *k == key).map(|n| (p, n)))
-                .unwrap_or_else(|| panic!("no key for {c:?}"));
-            self.go(2 + page);
-            self.key(nth);
-        }
-    }
-
-    fn text(&self) -> String {
-        self.window.get_keyboard_text().to_string()
+    fn rect(&self, id: &str, nth: usize) -> (f32, f32, f32, f32) {
+        rect(&self.element(id, nth))
     }
 
     /// Advances the mock clock by `ms` in 10 ms steps.
-    fn hold(&self, ms: u64) {
+    fn wait(&self, ms: u64) {
         for _ in 0..ms / 10 {
             mock_elapsed_time(Duration::from_millis(10));
         }
     }
 
-    fn rect(&self, id: &str, nth: usize) -> (f32, f32, f32, f32) {
-        rect(&self.element(id, nth))
+    /// A tap on the centre of the element, then a pause past the debounce.
+    fn tap(&self, id: &str, nth: usize) {
+        let (x, y) = centre(&self.element(id, nth));
+        self.tap_xy(x, y);
+    }
+
+    fn tap_xy(&self, x: f32, y: f32) {
+        tap_at(self.window.window(), x, y);
+        self.wait(30);
+    }
+
+    /// Types `c` from level 1: its group, then its key; capitals with ⇧.
+    fn type_char(&self, c: char) {
+        if c == ' ' {
+            self.tap("cell", 8);
+            return;
+        }
+        let lower = c.to_ascii_lowercase();
+        let (group, nth) = GROUPS
+            .iter()
+            .enumerate()
+            .find_map(|(g, keys)| keys.chars().position(|k| k == lower).map(|n| (g, n)))
+            .unwrap_or_else(|| panic!("no key for {c:?}"));
+        if c.is_ascii_uppercase() {
+            self.tap("first", 0);
+        }
+        self.tap("cell", group);
+        if group == 3 && nth == 9 {
+            self.tap("second", 0);
+        } else {
+            self.tap("cell", nth);
+        }
+    }
+
+    fn type_str(&self, text: &str) {
+        text.chars().for_each(|c| self.type_char(c));
+    }
+
+    fn text(&self) -> String {
+        self.window.get_keyboard_text().to_string()
     }
 }
 
@@ -181,279 +112,169 @@ fn rect(element: &ElementHandle) -> (f32, f32, f32, f32) {
     (at.x, at.y, at.x + size.width, at.y + size.height)
 }
 
-fn overlap(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
-    a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3
-}
-
-/// The controls of `sheet`, beside its character keys.
-fn controls(sheet: usize) -> &'static [&'static str] {
-    match sheet {
-        0 | 1 => &["shift", "half", "page", "space", "ok", "backspace", "eye"],
-        4 => &["half", "page", "space", "ok", "backspace", "eye"],
-        _ => &["half", "page", "ok", "backspace", "eye"],
-    }
-}
-
-/// The character keys of `sheet`.
-fn sheet_keys(sheet: usize) -> Vec<String> {
-    match sheet {
-        0 | 1 => HALVES[sheet].chars().map(String::from).collect(),
-        _ => SYMBOL_PAGES[sheet - 2]
-            .iter()
-            .map(|k| (*k).to_owned())
-            .collect(),
-    }
-}
-
-/// Every key of the current sheet and its controls: at least 48x48, in the
-/// window, apart.
-fn keys_fit(gallery: &Gallery, size: PhysicalSize) {
-    let sheet = gallery.sheet.get();
-    let count = sheet_keys(sheet).len();
-    assert_that!(gallery.count("key")).is_equal_to(count);
-    let mut rects: Vec<_> = (0..count).map(|i| gallery.rect("key", i)).collect();
-    for id in controls(sheet) {
-        assert_that!(gallery.count(id)).named(id).is_equal_to(1);
-        rects.push(gallery.rect(id, 0));
-    }
-    if sheet >= 2 {
-        assert_that!(gallery.count("shift")).is_equal_to(0);
-    }
-    let (width, height) = (size.width as f32, size.height as f32);
-    for (i, r) in rects.iter().enumerate() {
-        assert_that!(r.2 - r.0).is_greater_than_or_equal_to(48.0);
-        assert_that!(r.3 - r.1).is_greater_than_or_equal_to(48.0);
-        assert_that!(r.0 >= 0.0 && r.1 >= 0.0 && r.2 <= width && r.3 <= height).is_true();
-        for other in &rects[i + 1..] {
-            assert_that!(overlap(*r, *other)).is_false();
-        }
-    }
-}
-
-fn keys_are_at_least_48_px(size: PhysicalSize) {
-    let gallery = Gallery::new(size);
-    for sheet in 0..5 {
-        gallery.go(sheet);
-        keys_fit(&gallery, size);
-    }
-    gallery.go(0);
-    gallery.tap("shift", 0);
-    keys_fit(&gallery, size);
-}
-
 #[test]
-fn keyboard_keys_are_at_least_48_px_portrait() {
-    keys_are_at_least_48_px(PORTRAIT);
-}
-
-#[test]
-fn keyboard_keys_are_at_least_48_px_landscape() {
-    keys_are_at_least_48_px(LANDSCAPE);
-}
-
-fn key_order(size: PhysicalSize) {
-    let gallery = Gallery::new(size);
-    gallery.window.set_keyboard_max(80);
-    let mut expected = String::new();
-    for sheet in 0..5 {
-        gallery.go(sheet);
-        let keys = sheet_keys(sheet);
-        for i in 0..keys.len() {
-            gallery.key(i);
-        }
-        expected.push_str(&keys.concat());
-    }
-    assert_that!(gallery.text()).is_equal_to(expected);
-}
-
-// Regression (t-341): `~ ^ \ | [ ] { } < > "` and the backtick had no key,
-// so a Wi-Fi password using one could not be typed.
-#[test]
-fn keyboard_types_every_printable_ascii_character() {
+fn keyboard_types_a_20_character_mixed_password() {
     let gallery = Gallery::new(PORTRAIT);
-    gallery.window.set_keyboard_max(128);
-    let expected: String = (' '..='~').chain("éèêàçùôî".chars()).collect();
-    for c in expected.chars() {
-        gallery.type_char(c);
-    }
-    assert_that!(gallery.text()).is_equal_to(expected);
+    let password = "Ab3-x9.Zk_q+M7e!Tp2$";
+    assert_that!(password.chars().count()).is_equal_to(20);
+    gallery.type_str(password);
+    assert_that!(gallery.text()).is_equal_to(password.to_owned());
 }
 
 #[test]
-fn keyboard_key_order_portrait() {
-    key_order(PORTRAIT);
-}
-
-#[test]
-fn keyboard_key_order_landscape() {
-    key_order(LANDSCAPE);
-}
-
-#[test]
-fn keyboard_typing_fills_the_field() {
+fn keyboard_types_a_space_and_every_group() {
     let gallery = Gallery::new(PORTRAIT);
-    gallery.letter('h');
-    gallery.letter('i');
-    assert_that!(gallery.text()).is_equal_to("hi".to_string());
+    gallery.window.set_keyboard_max(100);
+    let all: String = GROUPS[..8].concat();
+    gallery.type_str(&all);
+    gallery.type_char(' ');
+    assert_that!(gallery.text()).is_equal_to(format!("{all} "));
+}
+
+/// At least 110 px wide and `min_height` high. The gallery's header leaves
+/// the landscape keyboard less room than the device's Wi-Fi screen, which
+/// `wifi_landscape_refused_password_says_so_in_the_header` holds to 55.
+fn keys_are_big_enough(size: PhysicalSize, min_height: f32) {
+    let gallery = Gallery::new(size);
+    let mut keys: Vec<_> = (0..9).map(|i| gallery.rect("cell", i)).collect();
+    keys.extend(["first", "second", "ok"].map(|id| gallery.rect(id, 0)));
+    for (i, r) in keys.iter().enumerate() {
+        assert_that!(r.2 - r.0)
+            .named(&format!("key {i} width"))
+            .is_greater_than_or_equal_to(110.0);
+        assert_that!(r.3 - r.1)
+            .named(&format!("key {i} height"))
+            .is_greater_than_or_equal_to(min_height);
+    }
+}
+
+#[test]
+fn keyboard_keys_are_big_enough_portrait() {
+    keys_are_big_enough(PORTRAIT, 55.0);
+}
+
+#[test]
+fn keyboard_keys_are_big_enough_landscape() {
+    keys_are_big_enough(LANDSCAPE, 48.0);
+}
+
+// Regression (t-390): the cursor could not be moved in the field; a tap in
+// it now places the cursor, and the next key inserts there.
+#[test]
+fn keyboard_cursor_moves_in_the_field() {
+    let gallery = Gallery::new(PORTRAIT);
+    gallery.type_str("abcd");
+    let input = gallery.rect("input", 0);
+    gallery.tap_xy(input.0 + 1.0, (input.1 + input.3) / 2.0);
+    gallery.type_char('x');
+    assert_that!(gallery.text()).is_equal_to("xabcd".to_owned());
+    gallery.tap("second", 0);
+    assert_that!(gallery.text()).is_equal_to("abcd".to_owned());
 }
 
 #[test]
 fn keyboard_shift_capitalises_one_letter() {
     let gallery = Gallery::new(PORTRAIT);
-    gallery.tap("shift", 0);
-    gallery.letter('a');
-    gallery.letter('b');
-    assert_that!(gallery.text()).is_equal_to("Ab".to_string());
+    gallery.tap("first", 0);
+    gallery.type_char('a');
+    gallery.type_char('b');
+    assert_that!(gallery.text()).is_equal_to("Ab".to_owned());
 }
 
 #[test]
-fn keyboard_triple_shift_unlocks() {
+fn keyboard_shift_double_tap_locks_and_a_tap_lifts() {
     let gallery = Gallery::new(PORTRAIT);
-    gallery.tap("shift", 0);
-    gallery.tap("shift", 0);
-    gallery.letter('a');
-    gallery.letter('b');
-    gallery.tap("shift", 0);
-    gallery.letter('c');
-    assert_that!(gallery.text()).is_equal_to("ABc".to_string());
+    gallery.tap("first", 0);
+    gallery.tap("first", 0); // within 400 ms (30 ms each): locked
+    gallery.type_char('a');
+    gallery.type_char('b');
+    gallery.tap("first", 0); // lifts
+    gallery.type_char('c');
+    // `type_char` lowercase taps: the lock shows capitals.
+    assert_that!(gallery.text()).is_equal_to("ABc".to_owned());
 }
 
 #[test]
-fn keyboard_shift_drops_on_page_change() {
+fn keyboard_shift_slow_second_tap_lifts() {
     let gallery = Gallery::new(PORTRAIT);
-    gallery.tap("shift", 0);
-    gallery.page();
-    gallery.page();
-    gallery.letter('a');
-    assert_that!(gallery.text()).is_equal_to("a".to_string());
+    gallery.tap("first", 0);
+    gallery.wait(500);
+    gallery.tap("first", 0);
+    gallery.type_char('a');
+    assert_that!(gallery.text()).is_equal_to("a".to_owned());
 }
 
 #[test]
-fn keyboard_backspace_removes_an_accent_whole() {
+fn keyboard_ignores_a_press_right_after_a_release() {
     let gallery = Gallery::new(PORTRAIT);
-    gallery.type_char('é');
-    assert_that!(gallery.text()).is_equal_to("é".to_string());
-    gallery.tap("backspace", 0);
+    let (x, y) = centre(&gallery.element("cell", 0));
+    tap_at(gallery.window.window(), x, y); // enters the group
+    tap_at(gallery.window.window(), x, y); // within 25 ms: bounce
+    gallery.wait(30);
     assert_that!(gallery.text()).is_equal_to(String::new());
+    gallery.tap("cell", 0);
+    assert_that!(gallery.text()).is_equal_to("a".to_owned());
 }
 
 #[test]
-fn keyboard_backspace_on_empty_keeps_empty() {
+fn keyboard_backspace_erases_and_a_hold_clears() {
     let gallery = Gallery::new(PORTRAIT);
-    gallery.tap("backspace", 0);
-    assert_that!(gallery.text()).is_equal_to(String::new());
-}
+    gallery.type_str("abc");
+    gallery.tap("second", 0);
+    assert_that!(gallery.text()).is_equal_to("ab".to_owned());
 
-#[test]
-fn keyboard_held_backspace_repeats() {
-    let gallery = Gallery::new(PORTRAIT);
-    gallery.window.set_keyboard_text("abcdef".into());
-    let (x, y) = centre(&gallery.element("backspace", 0));
+    let (x, y) = centre(&gallery.element("second", 0));
     let position = LogicalPosition::new(x, y);
     let window = gallery.window.window();
     window.dispatch_event(WindowEvent::PointerPressed {
         position,
         button: PointerEventButton::Left,
     });
-    // 4 repeats in 1 s (one every 250 ms), none more on release.
-    gallery.hold(1000);
+    gallery.wait(600);
+    assert_that!(gallery.text()).is_equal_to(String::new());
     window.dispatch_event(WindowEvent::PointerReleased {
         position,
         button: PointerEventButton::Left,
     });
-    assert_that!(gallery.text()).is_equal_to("ab".to_string());
+    gallery.wait(30);
+    // The release did not erase on top of the clear: type to prove the
+    // field is usable and empty.
+    gallery.type_char('z');
+    assert_that!(gallery.text()).is_equal_to("z".to_owned());
+}
+
+#[test]
+fn keyboard_empty_cell_of_level_two_goes_back() {
+    let gallery = Gallery::new(PORTRAIT);
+    gallery.tap("cell", 2); // s-z: eight keys, the ninth is empty
+    gallery.tap("cell", 8);
+    assert_that!(gallery.text()).is_equal_to(String::new());
+    gallery.tap("cell", 2); // group again, not the key `u`
+    gallery.tap("cell", 0);
+    assert_that!(gallery.text()).is_equal_to("s".to_owned());
+}
+
+#[test]
+fn keyboard_digit_group_has_the_zero_on_the_backspace_cell() {
+    let gallery = Gallery::new(PORTRAIT);
+    gallery.type_char('0');
+    assert_that!(gallery.text()).is_equal_to("0".to_owned());
+}
+
+#[test]
+fn keyboard_clears_the_field_after_a_minute_idle() {
+    let gallery = Gallery::new(PORTRAIT);
+    gallery.type_str("ab");
+    mock_elapsed_time(Duration::from_secs(61));
+    assert_that!(gallery.text()).is_equal_to(String::new());
 }
 
 #[test]
 fn keyboard_max_length_stops_typing() {
     let gallery = Gallery::new(PORTRAIT);
-    gallery.window.set_keyboard_max(2);
-    for letter in ['a', 'b', 'c'] {
-        gallery.letter(letter);
-    }
-    assert_that!(gallery.text()).is_equal_to("ab".to_string());
-    gallery.tap("backspace", 0);
-    assert_that!(gallery.text()).is_equal_to("a".to_string());
-}
-
-#[test]
-fn keyboard_space_types_a_space() {
-    let gallery = Gallery::new(PORTRAIT);
-    gallery.letter('a');
-    gallery.tap("space", 0);
-    gallery.letter('b');
-    assert_that!(gallery.text()).is_equal_to("a b".to_string());
-}
-
-#[test]
-fn keyboard_placeholder_shows_when_empty() {
-    let gallery = Gallery::new(PORTRAIT);
-    assert_that!(gallery.count("placeholder")).is_equal_to(1);
-    gallery.letter('a');
-    assert_that!(gallery.count("placeholder")).is_equal_to(0);
-}
-
-#[test]
-fn keyboard_long_text_shows_its_end() {
-    let gallery = Gallery::new(PORTRAIT);
-    gallery.window.set_keyboard_max(64);
-    for _ in 0..40 {
-        gallery.letter('m');
-    }
-    let shown = gallery.rect("shown", 0);
-    let viewport = gallery.rect("viewport", 0);
-    assert_that!(shown.2).is_less_than_or_equal_to(viewport.2 + 0.5);
-    assert_that!(shown.2).is_greater_than_or_equal_to(viewport.2 - 0.5);
-    assert_that!(shown.0).is_less_than(viewport.0);
-}
-
-#[test]
-fn keyboard_eye_masks_and_unmasks() {
-    let gallery = Gallery::new(PORTRAIT);
-    gallery.letter('a');
-    gallery.letter('b');
-    let shown_width = |g: &Gallery| g.element("shown", 0).size().width;
-    assert_that!(shown_width(&gallery)).is_greater_than(0.0);
-    assert_that!(gallery.count("dot")).is_equal_to(0);
-    gallery.tap("eye", 0);
-    // Hidden, the text is in no Text: the field's is empty, only dots show.
-    assert_that!(shown_width(&gallery)).is_equal_to(0.0);
-    assert_that!(gallery.count("dot")).is_equal_to(2);
-    gallery.tap("eye", 0);
-    assert_that!(shown_width(&gallery)).is_greater_than(0.0);
-    assert_that!(gallery.count("dot")).is_equal_to(0);
-}
-
-#[test]
-fn keyboard_reset_on_entry_unmasks() {
-    let gallery = Gallery::new(PORTRAIT);
-    gallery.letter('a');
-    gallery.tap("eye", 0);
-    assert_that!(gallery.count("dot")).is_equal_to(1);
-    gallery.window.set_page(0);
-    gallery.window.invoke_next_page();
-    gallery.window.invoke_next_page();
-    gallery.window.invoke_next_page();
-    assert_that!(gallery.window.get_page()).is_equal_to(KEYBOARD_PAGE);
-    assert_that!(gallery.count("dot")).is_equal_to(0);
-}
-
-#[test]
-fn keyboard_key_types_on_release() {
-    let gallery = Gallery::new(PORTRAIT);
-    let (x, y) = centre(&gallery.element("key", 0));
-    let position = LogicalPosition::new(x, y);
-    let window = gallery.window.window();
-    window.dispatch_event(WindowEvent::PointerPressed {
-        position,
-        button: PointerEventButton::Left,
-    });
-    assert_that!(gallery.text()).is_equal_to(String::new());
-    window.dispatch_event(WindowEvent::PointerReleased {
-        position,
-        button: PointerEventButton::Left,
-    });
-    assert_that!(gallery.text()).is_equal_to("a".to_string());
+    gallery.window.set_keyboard_max(3);
+    gallery.type_str("abcde");
+    assert_that!(gallery.text()).is_equal_to("abc".to_owned());
 }
 
 #[test]
@@ -466,146 +287,41 @@ fn keyboard_boot_accepts_and_pwr_cancels() {
 }
 
 #[test]
-fn keyboard_page_is_the_one_the_simulator_routes() {
-    let gallery = Gallery::new(PORTRAIT);
-    assert_that!(gallery.window.get_keyboard_page()).is_equal_to(KEYBOARD_PAGE);
-}
-
-#[test]
 fn keyboard_ok_key_accepts() {
     let gallery = Gallery::new(PORTRAIT);
     gallery.tap("ok", 0);
     assert_that!(gallery.window.get_accepted_count()).is_equal_to(1);
-    assert_that!(gallery.window.get_cancelled_count()).is_equal_to(0);
 }
 
-/// Left on the third symbol sheet, from n–z with ⇧ locked, the page comes
-/// back on lowercase a–m.
+// Regression (t-390): the brief asks for dots; the field opened in clear.
 #[test]
-fn keyboard_reset_on_entry_returns_to_lowercase_letters() {
+fn keyboard_password_starts_masked_and_the_eye_shows_it() {
     let gallery = Gallery::new(PORTRAIT);
-    gallery.half();
-    gallery.tap("shift", 0);
-    gallery.tap("shift", 0);
-    gallery.page();
-    gallery.half();
-    gallery.reenter();
-    gallery.key(0);
-    assert_that!(gallery.text()).is_equal_to("a".to_string());
+    gallery.type_str("ab");
+    assert_that!(gallery.window.get_keyboard_masked()).is_true();
+    gallery.tap("eye", 0);
+    assert_that!(gallery.window.get_keyboard_masked()).is_false();
+    gallery.tap("eye", 0);
+    assert_that!(gallery.window.get_keyboard_masked()).is_true();
 }
 
 #[test]
-fn keyboard_reset_returns_to_the_first_half() {
+fn keyboard_eye_is_there_for_a_password() {
     let gallery = Gallery::new(PORTRAIT);
-    gallery.half();
-    gallery.page();
-    gallery.reenter();
-    gallery.page();
-    gallery.page();
-    gallery.key(0);
-    assert_that!(gallery.text()).is_equal_to("a".to_string());
+    gallery.type_str("ab");
+    gallery.tap("eye", 0);
+    gallery.tap("eye", 0);
+    assert_that!(gallery.text()).is_equal_to("ab".to_owned());
 }
 
+// Entering the page by the header button resets the keyboard and gives the
+// field the focus, whatever page had it before.
 #[test]
-fn keyboard_half_key_types_the_other_half() {
+fn keyboard_entering_the_page_focuses_the_field() {
     let gallery = Gallery::new(PORTRAIT);
-    gallery.half();
-    gallery.key(0);
-    gallery.half();
-    gallery.key(0);
-    assert_that!(gallery.text()).is_equal_to("na".to_string());
-}
-
-#[test]
-fn keyboard_shift_survives_a_half_change_then_lifts() {
-    let gallery = Gallery::new(PORTRAIT);
-    gallery.tap("shift", 0);
-    gallery.half();
-    gallery.letter('n');
-    gallery.letter('o');
-    assert_that!(gallery.text()).is_equal_to("No".to_string());
-}
-
-#[test]
-fn keyboard_locked_shift_survives_halves_and_symbols() {
-    let gallery = Gallery::new(PORTRAIT);
-    gallery.tap("shift", 0);
-    gallery.tap("shift", 0);
-    gallery.letter('n');
-    gallery.type_char('1');
-    gallery.letter('o');
-    gallery.letter('a');
-    assert_that!(gallery.text()).is_equal_to("N1OA".to_string());
-}
-
-#[test]
-fn keyboard_symbol_half_cycles_three_sheets() {
-    let gallery = Gallery::new(PORTRAIT);
-    gallery.page();
-    gallery.key(0);
-    for _ in 0..3 {
-        gallery.half();
-        gallery.key(0);
-    }
-    assert_that!(gallery.text()).is_equal_to("1'[1".to_string());
-}
-
-#[test]
-fn keyboard_abc_returns_to_the_last_half() {
-    let gallery = Gallery::new(PORTRAIT);
-    gallery.page();
-    gallery.page();
-    gallery.key(0);
-    gallery.half();
-    gallery.page();
-    gallery.half();
-    gallery.page();
-    gallery.key(0);
-    assert_that!(gallery.text()).is_equal_to("an".to_string());
-}
-
-#[test]
-fn keyboard_third_symbol_sheet_has_a_space() {
-    let gallery = Gallery::new(PORTRAIT);
-    gallery.go(4);
-    gallery.key(0);
-    gallery.tap("space", 0);
-    gallery.key(1);
-    assert_that!(gallery.text()).is_equal_to("[ ]".to_string());
-}
-
-/// Rows and columns of the character keys: cell `i` of a 5 × 4 grid.
-fn grid_is_five_by_four(size: PhysicalSize) -> Gallery {
-    let gallery = Gallery::new(size);
-    let top = |i: usize| gallery.rect("key", i).1;
-    let left = |i: usize| gallery.rect("key", i).0;
-    for i in 1..5 {
-        assert_that!(top(i)).is_equal_to(top(0));
-    }
-    assert_that!(top(5)).is_greater_than(top(0));
-    assert_that!(left(5)).is_equal_to(left(0));
-    assert_that!(top(10)).is_greater_than(top(5));
-    assert_that!(top(10)).is_equal_to(top(12));
-    // The bottom row: page (cell 15) under key 10, OK (cell 19) beside it.
-    assert_that!(gallery.rect("page", 0).1).is_greater_than(top(10));
-    assert_that!(gallery.rect("page", 0).0).is_equal_to(left(0));
-    assert_that!(gallery.rect("ok", 0).1).is_equal_to(gallery.rect("page", 0).1);
-    assert_that!(gallery.rect("key", 0).1).is_greater_than(gallery.rect("backspace", 0).3);
-    gallery
-}
-
-#[test]
-fn keyboard_portrait_grid_has_five_columns_and_four_rows() {
-    let gallery = grid_is_five_by_four(PORTRAIT);
-    let key = gallery.rect("key", 0);
-    assert_that!(key.2 - key.0).is_greater_than_or_equal_to(64.0);
-    assert_that!((key.3 - key.1 - 64.0).abs()).is_less_than(0.5);
-}
-
-#[test]
-fn keyboard_landscape_grid_has_five_columns_and_four_rows() {
-    let gallery = grid_is_five_by_four(LANDSCAPE);
-    let key = gallery.rect("key", 0);
-    assert_that!(key.2 - key.0).is_greater_than_or_equal_to(64.0);
-    assert_that!(key.3 - key.1).is_greater_than_or_equal_to(48.0);
+    gallery.window.set_page(KEYBOARD_PAGE - 1);
+    gallery.window.invoke_next_page();
+    assert_that!(gallery.window.get_page()).is_equal_to(KEYBOARD_PAGE);
+    gallery.type_char('a');
+    assert_that!(gallery.text()).is_equal_to("a".to_owned());
 }

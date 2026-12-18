@@ -1,7 +1,8 @@
 # ADR-0049: On-screen keyboard contract
 
 - Status: Accepted; used by the firmware Wi-Fi screen (t-342, ADR-0051);
-  grid and pages superseded by ADR-0054 (t-380)
+  grid and pages superseded by ADR-0054 (t-380); typed / erased
+  contract superseded by ADR-0056 (t-390)
 - Date: 2026-12-14
 - Related: t-341, t-342 (Wi-Fi), t-343 (search), ADR-0034 (UI contract and
   simulator), ADR-0037 (design system), ADR-0039 (accessibility stripped)

@@ -1,114 +1,147 @@
-// On-screen keyboard (t-341, ADR-0049; grid and pages t-380, ADR-0054): an
-// alphabetical grid of big keys under a one-line field, for a child typing
-// a Wi-Fi password or a show name. 5 columns × 4 rows in both orientations,
-// keys up to 64 px high.
+// On-screen keyboard (t-390, ADR-0056): two levels on a 3 × 4 grid, and its
+// field, a Slint `TextInput`. Level 1 shows nine groups of characters, then
+// ⇧, ⌫ and ✓; a tap on a group shows its characters on level 2, one per key
+// (then ← ⌫ ✓); a tap on one types it and goes back to level 1. The ninth
+// group is the space bar.
 //
-// The keyboard does not own the text (Slint has no substring): it reports
-// each key with `typed` and `erased`, and the owner edits its text with
-// `theo_text` (maximum length included) and feeds it back through `text`.
+// The keyboard never edits the text itself: a key emits `key(string)` or
+// `erase()`, which the owner relays to `Pod.keyboard-key` /
+// `Pod.keyboard-erase`; the firmware (or the simulator) turns them into
+// window key events, so the focused field inserts or erases at its cursor,
+// and a tap in the field moves that cursor. A hold on ⌫ clears the field
+// (`text` is two-way bound to the owner's, so the owner sees it).
 //
-// Sheets: a–m and n–z (the half key swaps them), then three symbol sheets
-// (`123`: digits and punctuation, the ASCII symbols, the accented letters)
-// cycled by the half key, which names the next one (`2/3`, `3/3`, `1/3`).
-// ⇧ types one capital; a second tap locks it (lagon outline), a third lifts
-// it. ⇧ survives a change of half; going to the symbols lifts an unlocked ⇧
-// (a locked one shows again back on the letters).
+// Keys act on release and turn écume while the finger is down. A press
+// less than 25 ms after a release is ignored (bounce). Touch areas
+// partition the keyboard: each key's reaches halfway to its neighbours, the
+// outer columns reach the screen sides and the bottom row reaches down to
+// the screen edge (`reach`): no overlap, no dead zone (t-380, t-390).
 //
-// Keys act on release and turn écume while the finger is down (PressArea).
-// Each key's touch area covers half the gaps around it; the bottom row's
-// reaches down to the screen edge (`reach`). ⌫ repeats while held, faster
-// after 1.5 s, like the time picker.
+// ✓ stays dimmed, and BOOT (Return, which the field takes as `accepted`)
+// does nothing, until the owner says the text is `ready`.
 //
-// OK stays dimmed, and BOOT does nothing, until the owner says the text
-// is `ready` (a valid Wi-Fi password, t-342).
+// The keyboard empties its field after 60 s without a touch; the owner
+// empties it on ✓ and on leaving.
 
 import { Theme } from "../theme.slint";
-import { TextTitle, TextBody, TextLabel } from "../text.slint";
+import { TextTitle, TextCaption, TextBody } from "../text.slint";
 import { Icons } from "../icons.slint";
-import { Icon, PressArea } from "base.slint";
+import { Icon } from "base.slint";
 
-// One key: a label or an icon, inverted while pressed.
+// One key: a label or an icon, inverted while pressed. Its touch area is
+// the key plus the margins `tl`, `tr`, `tt`, `tb` (outward).
 component KeyCap inherits Rectangle {
     in property <string> label;
     in property <image> icon;
     in property <bool> has-icon: false;
-    // Small label (the page keys) instead of the 26 px character.
+    // The group keys: a small label instead of the 26 px character.
     in property <bool> small: false;
+    // Nothing drawn (an empty cell of level 2), still a touch area.
+    in property <bool> blank: false;
     in property <color> fill: Theme.abysse;
     in property <color> ink: Theme.ecume;
     in property <color> outline: transparent;
-    in property <bool> accelerate: false;
     in property <bool> enabled: true;
-    // Touch margin on every side (half the gap to the next key).
-    in property <length> pad: 0px;
-    // Extra touch margin below (the bottom row, down to the screen edge).
-    in property <length> reach: 0px;
+    // A release just happened: presses are ignored (bounce).
+    in property <bool> settling: false;
+    // A 500 ms hold fires `held` instead of `activated`.
+    in property <bool> holdable: false;
+    in property <length> tl: 0px;
+    in property <length> tr: 0px;
+    in property <length> tt: 0px;
+    in property <length> tb: 0px;
     callback activated();
+    callback held();
+    callback released();
 
     property <bool> down: touch.inside && root.enabled;
     property <color> fg: root.down ? Theme.nuit : root.ink;
 
     border-radius: Theme.radius-banner;
-    background: root.down ? Theme.ecume : root.fill;
-    border-width: root.outline != transparent ? Theme.focus-ring : 0px;
+    background: root.blank ? transparent : root.down ? Theme.ecume : root.fill;
+    border-width: root.outline != transparent && !root.blank ? Theme.focus-ring : 0px;
     border-color: root.outline;
 
-    if !root.has-icon && !root.small: TextTitle {
+    if !root.blank && !root.has-icon && !root.small: TextTitle {
         text: root.label;
         color: root.fg;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    if !root.has-icon && root.small: TextLabel {
+    if !root.blank && !root.has-icon && root.small: TextCaption {
         text: root.label;
         color: root.fg;
         horizontal-alignment: center;
         vertical-alignment: center;
+        overflow: clip;
     }
-    if root.has-icon: Icon {
+    if !root.blank && root.has-icon: Icon {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         source: root.icon;
         color: root.fg;
     }
 
-    touch := PressArea {
-        x: -root.pad;
-        y: -root.pad;
-        width: root.width + 2 * root.pad;
-        height: root.height + 2 * root.pad + root.reach;
-        enabled: root.enabled;
-        accelerate: root.accelerate;
-        activated => { root.activated(); }
+    touch := TouchArea {
+        x: -root.tl;
+        y: -root.tt;
+        width: root.width + root.tl + root.tr;
+        height: root.height + root.tt + root.tb;
+        enabled: root.enabled && !root.settling;
+        // Down and still inside the key's own area.
+        out property <bool> inside: self.pressed
+            && self.mouse-x >= 0 && self.mouse-x <= self.width
+            && self.mouse-y >= 0 && self.mouse-y <= self.height;
+        property <bool> fired;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                self.fired = false;
+            } else if (event.kind == PointerEventKind.up) {
+                root.released();
+            }
+        }
+        clicked => {
+            if (!self.fired) {
+                root.activated();
+            }
+        }
+        Timer {
+            interval: 500ms;
+            running: root.holdable && touch.inside && root.enabled;
+            triggered => {
+                touch.fired = true;
+                root.held();
+            }
+        }
     }
 }
 
 export component Keyboard inherits Rectangle {
-    // Landscape: a 48 px field instead of 56 px, so the 4 key rows keep
-    // 48 px.
+    // Kept for the owner's layout (the field is 44 px in both orientations).
     in property <bool> wide;
-    in property <string> text;
+    in-out property <string> text <=> input.text;
     in property <string> placeholder;
-    // A password: the eye hides it behind dots (shown by default, so a
-    // child typing alone sees the mistakes).
+    // A password: hidden behind dots by default (the user's brief); the eye
+    // shows or hides it (t-390).
     in property <bool> secret;
-    // Whether OK accepts the text; dimmed otherwise.
+    // Whether ✓ accepts the text; dimmed otherwise.
     in property <bool> ready: true;
+    // The most characters the field takes (the owner's rule).
+    in property <int> max-length: 256;
     // The owner's margin between the keyboard's bottom and the screen edge:
     // the bottom row's touch area covers it, since touches near the edge
     // land below what is drawn (t-288, t-380).
     in property <length> reach: 0px;
-    // One character, or " ".
-    callback typed(string);
-    callback erased();
+    // One character, already capitalised, or " ".
+    callback key(string);
+    callback erase();
     callback accepted();
     callback cancelled();
 
     // BOOT is Entrée.
     public function boot() {
-        if (root.ready) {
-            root.accepted();
-        }
+        root.confirm();
     }
 
     // PWR is Retour.
@@ -116,233 +149,355 @@ export component Keyboard inherits Rectangle {
         root.cancelled();
     }
 
-    // Back to a–m, ⇧ lifted, the text shown.
+    // Level 1, ⇧ lifted, the text masked, the field focused.
     public function reset() {
-        root.sheet = 0;
-        root.last-half = 0;
-        root.caps = 0;
-        root.hidden = false;
+        root.level = 0;
+        root.shift = 0;
+        root.hidden = true;
+        root.last-char = "";
+        input.focus();
     }
 
-    // 0 a–m, 1 n–z, 2 to 4 the symbol sheets.
-    property <int> sheet: 0;
-    // The letter sheet `abc` returns to.
-    property <int> last-half: 0;
+    // 0 groups, 1 the characters of `group`.
+    property <int> level: 0;
+    property <int> group: 0;
     // 0 lifted, 1 one capital, 2 locked.
-    property <int> caps: 0;
-    property <bool> hidden: false;
-    property <bool> masked: root.secret && root.hidden;
-    property <bool> letters: root.sheet <= 1;
-    property <bool> upper: root.letters && root.caps > 0;
-    // The text's length in characters. Wrapped in `max`: a `for` over a
-    // bare `character-count` (even through a property, which the compiler
-    // inlines) makes Slint 1.18 generate Rust that does not compile.
-    property <int> length: max(0, root.text.character-count);
+    property <int> shift: 0;
+    property <bool> hidden: true;
+    // Whether the field shows dots, read by the gallery's tests.
+    out property <bool> masked: root.secret && root.hidden;
+    // The last character typed, shown for a second (a password hides it).
+    property <string> last-char: "";
+    property <bool> settling: false;
+    property <bool> second-tap: false;
+    // Wrapped in `max`: a bare `character-count` in a `for` does not
+    // compile to Rust in Slint 1.18.
+    property <int> length: max(0, input.text.character-count);
 
-    // With the letters, every printable ASCII character has a key (a WPA
-    // password may use any). The digits stay together on the first sheet.
-    property <[string]> first-half: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"];
-    property <[string]> second-half: ["n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];
-    property <[string]> digits: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", ",", "-", "_", "@", "!", "?"];
-    property <[string]> marks: ["'", "#", "&", "*", "+", "/", ":", ";", "=", "$", "%", "(", ")", "~", "^", "\\", "|"];
-    property <[string]> others: ["[", "]", "{", "}", "<", ">", "\"", "`", "é", "è", "ê", "à", "ç", "ù", "ô", "î"];
-    property <[string]> keys: root.sheet == 0 ? root.first-half
-        : root.sheet == 1 ? root.second-half
-        : root.sheet == 2 ? root.digits
-        : root.sheet == 3 ? root.marks : root.others;
-    // The space bar: 3 cells on the letters, 1 on the last symbol sheet,
-    // none on the other two.
-    property <bool> has-space: root.letters || root.sheet == 4;
+    // Groups 0 to 2 are the letters, 3 the digits, 8 the space.
+    property <[[string]]> groups: [
+        ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+        ["j", "k", "l", "m", "n", "o", "p", "q", "r"],
+        ["s", "t", "u", "v", "w", "x", "y", "z"],
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+        ["@", "#", "&", "_", "-", "+", "=", "*"],
+        [".", ",", ";", ":", "!", "?", "'"],
+        ["(", ")", "[", "]", "{", "}", "<", ">", "/"],
+        ["$", "%", "^", "~", "|", "`", "\"", "\\"],
+        [" "],
+    ];
+    property <[string]> group-labels: ["abcdefghi", "jklmnopqr", "stuvwxyz", "0123456789", "@#&_-+=*", ".,;:!?'", "()[]{}<>/", "$%^~|`\"\\", "espace"];
+    property <bool> letters: root.group <= 2;
+    property <bool> upper: root.shift > 0 && (root.level == 0 || root.letters);
+    // The layer shown in the field: `abc` / `ABC`, `123`, symbols.
+    property <string> layer: root.level == 1 && root.group == 3 ? "123"
+        : root.level == 1 && root.group >= 4 ? "#&@" : root.shift > 0 ? "ABC" : "abc";
+    property <string> info: root.length + " · " + root.layer
+        + (root.secret && root.last-char != "" ? " · " + root.last-char : "");
+    // In the digits group the `0` takes the ⌫ cell.
+    property <bool> zero-cell: root.level == 1 && root.group == 3;
 
-    // The grid: 5 × 4 cells, numbered row by row. Character keys from cell
-    // 0; the controls on fixed cells: on the letters ⇧ 13, half 14, page
-    // 15, space 16 to 18; on the symbols (space 16), half 17, page 18; OK 19.
-    property <int> cols: 5;
-    property <int> rows: 4;
-    property <length> field-height: root.wide ? Theme.touch-min : 56px;
+    // The grid: 3 columns × 4 rows, cells numbered row by row.
+    property <length> field-height: 44px;
     property <length> grid-top: root.field-height + Theme.s2;
-    property <length> key-w: (root.width - 2 * Theme.list-margin - (root.cols - 1) * Theme.s1) / root.cols;
-    property <length> key-h: min(64px, (root.height - root.grid-top - (root.rows - 1) * Theme.s1) / root.rows);
+    property <length> key-w: (root.width - 2 * Theme.list-margin - 2 * Theme.s1) / 3;
+    property <length> key-h: (root.height - root.grid-top - 3 * Theme.s1) / 4;
     // Half the gap: neighbouring touch areas meet in its middle.
     property <length> pad: Theme.s1 / 2;
-    // Below the bottom row: what the keyboard leaves under it, then the
-    // owner's margin.
-    property <length> slack: max(0px, root.height - (root.grid-top + root.rows * root.key-h + (root.rows - 1) * Theme.s1));
-    property <length> bottom-reach: root.slack + root.reach;
-    property <int> bottom-row: (root.rows - 1) * root.cols;
 
     function cell-x(i: int) -> length {
-        Theme.list-margin + Math.mod(i, root.cols) * (root.key-w + Theme.s1)
+        Theme.list-margin + Math.mod(i, 3) * (root.key-w + Theme.s1)
     }
     function cell-y(i: int) -> length {
-        root.grid-top + Math.floor(i / root.cols) * (root.key-h + Theme.s1)
+        root.grid-top + Math.floor(i / 3) * (root.key-h + Theme.s1)
     }
-    function cell-reach(i: int) -> length {
-        i >= root.bottom-row ? root.bottom-reach : 0px
+    function reach-left(i: int) -> length {
+        Math.mod(i, 3) == 0 ? Theme.list-margin : root.pad
     }
-    function go(sheet: int) {
-        if (sheet >= 2 && root.caps == 1) {
-            root.caps = 0;
+    function reach-right(i: int) -> length {
+        Math.mod(i, 3) == 2 ? Theme.list-margin : root.pad
+    }
+    function reach-down(i: int) -> length {
+        i >= 9 ? root.reach : root.pad
+    }
+    function cased(s: string) -> string {
+        root.upper ? s.to-uppercase() : s
+    }
+
+    function touched() {
+        idle.restart();
+    }
+    // Types `c` if the field has room, then back to the groups.
+    function type(c: string) {
+        if (root.length < root.max-length) {
+            root.key(c);
+            root.last-char = c;
+            last.restart();
         }
-        if (sheet <= 1) {
-            root.last-half = sheet;
+        if (root.shift == 1 && root.letters && root.level == 1) {
+            root.shift = 0;
         }
-        root.sheet = sheet;
+        root.level = 0;
     }
-    function press(key: string) {
-        root.typed(key);
-        if (root.caps == 1) {
-            root.caps = 0;
+    function tap-cell(i: int) {
+        root.touched();
+        if (root.level == 0) {
+            if (i == 8) {
+                root.type(" ");
+            } else {
+                root.group = i;
+                root.level = 1;
+            }
+        } else if (root.groups[root.group][i] == "") {
+            root.level = 0;
+        } else {
+            root.type(root.cased(root.groups[root.group][i]));
+        }
+    }
+    function tap-shift() {
+        root.touched();
+        if (root.shift == 2) {
+            root.shift = 0;
+        } else if (root.shift == 1 && root.second-tap) {
+            root.shift = 2;
+            root.second-tap = false;
+        } else if (root.shift == 1) {
+            root.shift = 0;
+        } else {
+            root.shift = 1;
+            root.second-tap = true;
+            double-tap.restart();
+        }
+    }
+    function confirm() {
+        if (root.ready) {
+            root.accepted();
+        }
+    }
+    function on-release() {
+        root.settling = true;
+        settle.restart();
+    }
+    // The field is emptied; the keyboard is back on level 1.
+    function clear() {
+        input.text = "";
+        root.last-char = "";
+        root.level = 0;
+    }
+
+    init => {
+        input.set-selection-offsets(root.length, root.length);
+        input.focus();
+    }
+
+    settle := Timer {
+        interval: 25ms;
+        running: root.settling;
+        triggered => { root.settling = false; }
+    }
+    double-tap := Timer {
+        interval: 400ms;
+        running: root.second-tap;
+        triggered => { root.second-tap = false; }
+    }
+    last := Timer {
+        interval: 1s;
+        running: root.last-char != "";
+        triggered => { root.last-char = ""; }
+    }
+    // 60 s without a touch.
+    idle := Timer {
+        interval: 60s;
+        running: root.length > 0 || root.level != 0 || root.shift != 0;
+        triggered => {
+            root.clear();
+            root.shift = 0;
         }
     }
 
-    // The field: the end of the text stays visible (the text slides left
-    // past the edge), then the eye and ⌫.
-    field := Rectangle {
-        x: Theme.list-margin;
+    // PWR is Escape: the field takes the focus, so the button's key does not
+    // reach the screen's own scope (a sibling); this one bubbles it to
+    // `cancelled`, on release after its own press, as the screen's does.
+    FocusScope {
+        x: 0px;
         y: 0px;
-        width: root.width - 2 * Theme.list-margin;
+        width: root.width;
         height: root.field-height;
-        border-radius: Theme.radius-banner;
-        background: Theme.abysse;
-
-        property <length> buttons: (root.secret ? 2 : 1) * Theme.touch-min;
-
-        viewport := Rectangle {
-            x: Theme.s4;
-            width: parent.width - Theme.s4 - parent.buttons - Theme.s1;
-            clip: true;
-            shown := TextBody {
-                x: min(0px, parent.width - self.width);
-                width: self.preferred-width;
-                height: parent.height;
-                overflow: clip;
-                vertical-alignment: center;
-                // Masked, the text is in no `Text`: only the dots below.
-                text: root.masked ? "" : root.text;
-            }
-            if root.masked: Rectangle {
-                property <length> pitch: 10px + Theme.s1;
-                x: min(0px, parent.width - root.length * self.pitch);
-                width: root.length * self.pitch;
-                for i in root.length: dot := Rectangle {
-                    x: i * parent.pitch;
-                    y: (parent.height - self.height) / 2;
-                    width: 10px;
-                    height: 10px;
-                    border-radius: 5px;
-                    background: Theme.ecume;
+        focus-on-click: false;
+        forward-focus: input;
+        property <bool> pwr-down;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (!event.repeat) {
+                    self.pwr-down = true;
                 }
+                return accept;
             }
-            if root.text.is-empty: placeholder := TextBody {
-                x: 0px;
+            reject
+        }
+        key-released(event) => {
+            if (event.text == Key.Escape) {
+                let down = self.pwr-down;
+                self.pwr-down = false;
+                if (down) {
+                    root.cancelled();
+                }
+                return accept;
+            }
+            reject
+        }
+
+        // The field: the text (a `TextInput`, so a tap moves its cursor), the
+        // count and layer, the eye.
+        field := Rectangle {
+            x: Theme.list-margin;
+            y: 0px;
+            width: root.width - 2 * Theme.list-margin;
+            height: root.field-height;
+            border-radius: Theme.radius-banner;
+            background: Theme.abysse;
+
+            property <length> info-width: 96px;
+            property <length> eye-width: root.secret ? Theme.touch-min : 0px;
+
+            if input.text == "": placeholder := TextBody {
+                x: Theme.s4;
+                width: parent.width - Theme.s4 - parent.info-width - parent.eye-width;
                 height: parent.height;
                 text: root.placeholder;
                 color: Theme.galet;
                 vertical-alignment: center;
             }
-        }
-        if root.secret: eye := KeyCap {
-            x: parent.width - 2 * Theme.touch-min;
-            y: (parent.height - self.height) / 2;
-            width: Theme.touch-min;
-            height: Theme.touch-min;
-            fill: transparent;
-            has-icon: true;
-            icon: root.hidden ? Icons.eye : Icons.eye-off;
-            activated => { root.hidden = !root.hidden; }
-        }
-        backspace := KeyCap {
-            x: parent.width - Theme.touch-min;
-            y: (parent.height - self.height) / 2;
-            width: Theme.touch-min;
-            height: Theme.touch-min;
-            fill: transparent;
-            has-icon: true;
-            icon: Icons.backspace;
-            accelerate: true;
-            activated => { root.erased(); }
+            input := TextInput {
+                x: Theme.s4;
+                width: parent.width - Theme.s4 - parent.info-width - parent.eye-width;
+                height: parent.height;
+                font-family: "Nunito";
+                font-weight: 500;
+                font-size: 24px;
+                color: Theme.ecume;
+                vertical-alignment: center;
+                input-type: root.masked ? InputType.password : InputType.text;
+                single-line: true;
+                wrap: no-wrap;
+                accepted => { root.confirm(); }
+                edited => { root.touched(); }
+                cursor-position-changed(position) => { root.touched(); }
+            }
+            info := TextCaption {
+                x: parent.width - parent.eye-width - parent.info-width;
+                width: parent.info-width - Theme.s2;
+                height: parent.height;
+                text: root.info;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            if root.secret: eye := KeyCap {
+                x: parent.width - Theme.touch-min;
+                y: (parent.height - self.height) / 2;
+                width: Theme.touch-min;
+                height: Theme.touch-min;
+                fill: transparent;
+                has-icon: true;
+                icon: root.hidden ? Icons.eye : Icons.eye-off;
+                settling: root.settling;
+                released => { root.on-release(); }
+                activated => {
+                    root.touched();
+                    root.hidden = !root.hidden;
+                }
+            }
         }
     }
 
-    for k[i] in root.keys: key := KeyCap {
+    for i in 9: cell := KeyCap {
         x: root.cell-x(i);
         y: root.cell-y(i);
         width: root.key-w;
         height: root.key-h;
-        pad: root.pad;
-        reach: root.cell-reach(i);
-        label: root.upper ? k.to-uppercase() : k;
-        activated => { root.press(self.label); }
+        tl: root.reach-left(i);
+        tr: root.reach-right(i);
+        tt: root.pad;
+        tb: root.pad;
+        small: root.level == 0;
+        blank: root.level == 1 && root.groups[root.group][i] == "";
+        label: root.level == 0 ? root.cased(root.group-labels[i]) : root.cased(root.groups[root.group][i]);
+        settling: root.settling;
+        released => { root.on-release(); }
+        activated => { root.tap-cell(i); }
     }
 
-    if root.letters: shift := KeyCap {
-        x: root.cell-x(13);
-        y: root.cell-y(13);
+    // Cell 9: ⇧ on the groups, ← on the characters.
+    first := KeyCap {
+        x: root.cell-x(9);
+        y: root.cell-y(9);
         width: root.key-w;
         height: root.key-h;
-        pad: root.pad;
+        tl: root.reach-left(9);
+        tr: root.reach-right(9);
+        tt: root.pad;
+        tb: root.reach-down(9);
         has-icon: true;
-        icon: Icons.arrow-up;
-        ink: root.caps > 0 ? Theme.lagon : Theme.ecume;
-        outline: root.caps == 2 ? Theme.lagon : transparent;
-        activated => { root.caps = Math.mod(root.caps + 1, 3); }
+        icon: root.level == 0 ? Icons.arrow-up : Icons.back;
+        ink: root.level == 0 && root.shift > 0 ? Theme.lagon : Theme.ecume;
+        outline: root.level == 0 && root.shift == 2 ? Theme.lagon : transparent;
+        fill: root.level == 0 && root.shift == 1 ? Theme.ecume : Theme.abysse;
+        settling: root.settling;
+        released => { root.on-release(); }
+        activated => {
+            if (root.level == 0) {
+                root.tap-shift();
+            } else {
+                root.touched();
+                root.level = 0;
+            }
+        }
     }
-    // The other half of the alphabet, or the next symbol sheet.
-    half := KeyCap {
-        property <int> cell: root.letters ? 14 : 17;
-        x: root.cell-x(self.cell);
-        y: root.cell-y(self.cell);
+    // Cell 10: ⌫, or `0` in the digits group.
+    second := KeyCap {
+        x: root.cell-x(10);
+        y: root.cell-y(10);
         width: root.key-w;
         height: root.key-h;
-        pad: root.pad;
-        reach: root.cell-reach(self.cell);
-        small: true;
-        label: root.sheet == 0 ? "n–z" : root.sheet == 1 ? "a–m" : root.sheet == 2 ? "2/3" : root.sheet == 3 ? "3/3" : "1/3";
-        activated => { root.go(root.letters ? 1 - root.sheet : root.sheet == 4 ? 2 : root.sheet + 1); }
-    }
-    page := KeyCap {
-        property <int> cell: root.letters ? 15 : 18;
-        x: root.cell-x(self.cell);
-        y: root.cell-y(self.cell);
-        width: root.key-w;
-        height: root.key-h;
-        pad: root.pad;
-        reach: root.cell-reach(self.cell);
-        small: true;
-        label: root.letters ? "123" : "abc";
-        activated => { root.go(root.letters ? 2 : root.last-half); }
-    }
-    if root.has-space: space := KeyCap {
-        property <int> span: root.letters ? 3 : 1;
-        x: root.cell-x(16);
-        y: root.cell-y(16);
-        width: self.span * root.key-w + (self.span - 1) * Theme.s1;
-        height: root.key-h;
-        pad: root.pad;
-        reach: root.cell-reach(16);
-        activated => { root.press(" "); }
-        Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: parent.height - Theme.s4 - self.height;
-            width: min(parent.width - 2 * Theme.s3, 48px);
-            height: 3px;
-            border-radius: 1.5px;
-            background: Theme.galet;
+        tl: root.reach-left(10);
+        tr: root.reach-right(10);
+        tt: root.pad;
+        tb: root.reach-down(10);
+        has-icon: !root.zero-cell;
+        icon: Icons.backspace;
+        label: "0";
+        holdable: !root.zero-cell;
+        settling: root.settling;
+        released => { root.on-release(); }
+        held => {
+            root.touched();
+            root.clear();
+        }
+        activated => {
+            if (root.zero-cell) {
+                root.tap-cell(9);
+            } else {
+                root.touched();
+                root.erase();
+            }
         }
     }
     ok := KeyCap {
-        x: root.cell-x(19);
-        y: root.cell-y(19);
+        x: root.cell-x(11);
+        y: root.cell-y(11);
         width: root.key-w;
         height: root.key-h;
-        pad: root.pad;
-        reach: root.cell-reach(19);
-        small: true;
-        label: "OK";
+        tl: root.reach-left(11);
+        tr: root.reach-right(11);
+        tt: root.pad;
+        tb: root.reach-down(11);
+        has-icon: true;
+        icon: Icons.check;
         enabled: root.ready;
         fill: root.ready ? Theme.lagon : Theme.abysse;
         ink: root.ready ? Theme.nuit : Theme.galet;
+        settling: root.settling;
+        released => { root.on-release(); }
         activated => { root.accepted(); }
     }
 }

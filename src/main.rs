@@ -32,6 +32,8 @@ extern crate alloc;
 mod device;
 mod input;
 #[cfg(not(feature = "audio-bench"))]
+mod keyboard_ui;
+#[cfg(not(feature = "audio-bench"))]
 mod pod;
 mod podcasts;
 mod slint_backend;
@@ -158,7 +160,7 @@ async fn main(spawner: Spawner) {
     slint::platform::set_platform(Box::new(TheoPlatform::new(window.clone()))).unwrap();
     let ui = MainWindow::new().unwrap();
     #[cfg(not(feature = "audio-bench"))]
-    let _pod = pod::bind(&ui);
+    let pod_binding = pod::bind(&ui);
     // Showing the window is what requests the first redraw.
     ui.show().unwrap();
 
@@ -196,6 +198,10 @@ async fn main(spawner: Spawner) {
         }
         let frame_start = Instant::now();
         slint::platform::update_timers_and_animations();
+        // The keys the last events queued (ADR-0056), in the field before
+        // the frame is drawn; never dispatched from inside a callback.
+        #[cfg(not(feature = "audio-bench"))]
+        pod_binding.drain_keys(&window);
         let mut dirty = FrameRows::new(size.1);
         let drawn = window.draw_if_needed(|renderer| {
             if rotate_pending {
@@ -305,12 +311,18 @@ async fn main(spawner: Spawner) {
                     dump_pending = true;
                 }
                 dispatch_button(&window, event);
+                // A key queued before this button lands before it acts.
+                #[cfg(not(feature = "audio-bench"))]
+                pod_binding.drain_keys(&window);
             }
             ButtonMessage::Stop => stop = true,
         };
         let mut on_touch = |event| {
             finger_down = matches!(event, TouchEvent::Pressed(_) | TouchEvent::Moved(_));
             dispatch_touch(&window, event, rotation, panel);
+            // The key a tap queued is in the field before the next touch.
+            #[cfg(not(feature = "audio-bench"))]
+            pod_binding.drain_keys(&window);
         };
         match select4(
             wake_up,

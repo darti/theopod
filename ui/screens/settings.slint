@@ -1,6 +1,7 @@
 // Paramètres (t-341), opened from the Library's gear: Wi-Fi (t-342), adding
-// a show and erasing the episodes. The last two are not active yet; their
-// actions come with t-343 and t-344, which extend `ui/pod.slint`.
+// a show and erasing every episode (t-384, its confirmation in
+// erase.slint). Adding a show is not active yet: it comes with t-343,
+// which extends `ui/pod.slint`.
 //
 // Focus: none. BOOT does nothing; PWR and the header go back to the
 // Library.
@@ -44,6 +45,7 @@ export component Settings inherits Rectangle {
     in property <bool> wide;
     callback back();
     callback wifi();
+    callback erase();
 
     VerticalLayout {
         header := Header {
@@ -71,11 +73,10 @@ export component Settings inherits Rectangle {
                 label: "Ajouter une émission";
                 enabled: false;
             }
-            // MVP: t-344
             erase := SettingsRow {
                 icon: Icons.close;
-                label: "Effacer les épisodes";
-                enabled: false;
+                label: "Supprimer tous les épisodes";
+                clicked => { root.erase(); }
             }
         }
     }

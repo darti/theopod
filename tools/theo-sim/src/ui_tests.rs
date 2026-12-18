@@ -49,6 +49,9 @@ mod clock;
 #[path = "ui_unfollow_tests.rs"]
 mod unfollow;
 
+#[path = "ui_erase_tests.rs"]
+mod erase;
+
 #[path = "ui_volume_tests.rs"]
 mod volume;
 
@@ -376,6 +379,8 @@ impl Ui {
 
         let log = calls.clone();
         pod.on_unfollow(move |id| log.borrow_mut().push(format!("unfollow {id}")));
+        let log = calls.clone();
+        pod.on_erase_all(move || log.borrow_mut().push("erase-all".to_owned()));
 
         window.show().expect("show the main window");
         Self {

@@ -1,0 +1,72 @@
+// Supprimer tous les épisodes (t-384, ADR-0053): confirms erasing every
+// episode from Paramètres. Annuler goes back to Paramètres, Supprimer calls
+// `Pod.erase-all`.
+//
+// Focus: Annuler, so BOOT cannot delete by mistake; Supprimer is touch
+// only. BOOT, PWR, the header, a removed card and 30 s after opening go
+// back to Paramètres: nothing is deleted. Only this question times out
+// (t-344): it erases the whole library, Ne plus suivre a single show.
+
+import { Theme } from "../theme.slint";
+import { TextTitle, TextBody } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Button } from "../components.slint";
+import { Header } from "common.slint";
+
+export component EraseAll inherits Rectangle {
+    // Supprimer waits for the SD card.
+    in property <bool> ready: true;
+    callback cancel();
+    callback confirm();
+
+    // Left open, the question gives up: a timeout never deletes.
+    Timer {
+        interval: 30s;
+        running: root.visible;
+        triggered => { root.cancel(); }
+    }
+
+    VerticalLayout {
+        header := Header {
+            title: "Tout supprimer";
+            back => { root.cancel(); }
+        }
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding-left: Theme.screen-margin;
+            padding-right: Theme.screen-margin;
+            padding-top: Theme.s4;
+            padding-bottom: Theme.s4;
+            spacing: Theme.s3;
+            TextTitle {
+                // A no-break space before "?".
+                text: "Supprimer tous les épisodes\u{a0}?";
+                wrap: word-wrap;
+            }
+            TextBody {
+                text: "Ils seront effacés de la carte et comptés comme écoutés. Les prochains épisodes seront téléchargés comme d'habitude.";
+                color: Theme.galet;
+                wrap: word-wrap;
+            }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: Theme.s3;
+                cancel-button := Button {
+                    horizontal-stretch: 1;
+                    text: "Annuler";
+                    focused: true;
+                    clicked => { root.cancel(); }
+                }
+                confirm-button := Button {
+                    horizontal-stretch: 1;
+                    text: "Supprimer";
+                    has-icon: true;
+                    icon: Icons.close;
+                    outline: Theme.corail;
+                    enabled: root.ready;
+                    clicked => { root.confirm(); }
+                }
+            }
+        }
+    }
+}

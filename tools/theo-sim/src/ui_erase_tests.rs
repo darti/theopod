@@ -1,0 +1,157 @@
+//! Supprimer tous les épisodes (t-384): the Paramètres row and its
+//! confirmation. Only Supprimer erases; Annuler, BOOT, PWR, the header and
+//! a removed card and the 30 s timeout go back to Paramètres.
+//!
+//! On Paramètres, PWR goes back to the Library, where BOOT opens the show
+//! (`select-show 1`); still on the confirmation, the same two keys leave
+//! no call: the tests tell the two screens apart that way.
+
+use std::time::Duration;
+
+use i_slint_backend_testing::mock_elapsed_time;
+
+use super::settings::settings_ui;
+use super::*;
+
+const ROW: &str = "Settings::erase";
+const CONFIRM: &str = "EraseAll::confirm-button";
+const CANCEL: &str = "EraseAll::cancel-button";
+const HEADER: &str = "EraseAll::header";
+
+impl Ui {
+    /// Opens the confirmation from Paramètres.
+    fn ask_erase(&self) {
+        self.open_settings();
+        self.tap_id(ROW, 0);
+    }
+
+    /// PWR then BOOT, the screen probe: from Paramètres they log
+    /// `select-show 1` (the Library, then the show), from the question
+    /// nothing (Paramètres, where BOOT does nothing).
+    fn pwr_then_boot(&self) {
+        self.pwr();
+        self.boot();
+    }
+}
+
+fn library_then_show() -> Vec<String> {
+    vec!["select-show 1".to_owned()]
+}
+
+#[test]
+fn ui_erase_confirmed_erases_and_goes_to_the_library() {
+    let ui = settings_ui(PORTRAIT);
+    ui.ask_erase();
+    ui.tap_id(CONFIRM, 0);
+    ui.boot(); // The Library: open the show.
+
+    assert_that!(ui.calls()).is_equal_to(vec!["erase-all".to_owned(), "select-show 1".to_owned()]);
+}
+
+#[test]
+fn ui_erase_confirmed_in_landscape_erases_all() {
+    let ui = settings_ui(LANDSCAPE);
+    ui.ask_erase();
+    ui.tap_id(CONFIRM, 0);
+
+    assert_that!(ui.calls()).is_equal_to(vec!["erase-all".to_owned()]);
+}
+
+#[test]
+fn ui_erase_cancelled_goes_back_to_settings() {
+    let ui = settings_ui(PORTRAIT);
+    ui.ask_erase();
+    ui.tap_id(CANCEL, 0);
+    ui.pwr_then_boot();
+
+    assert_that!(ui.calls()).is_equal_to(library_then_show());
+}
+
+#[test]
+fn ui_erase_boot_cancels_never_deletes() {
+    let ui = settings_ui(PORTRAIT);
+    ui.ask_erase();
+    ui.boot(); // Annuler holds the focus.
+    ui.pwr_then_boot();
+
+    assert_that!(ui.calls()).is_equal_to(library_then_show());
+}
+
+#[test]
+fn ui_erase_pwr_goes_back_to_settings() {
+    let ui = settings_ui(PORTRAIT);
+    ui.ask_erase();
+    ui.pwr();
+    ui.pwr_then_boot();
+
+    assert_that!(ui.calls()).is_equal_to(library_then_show());
+}
+
+#[test]
+fn ui_erase_header_goes_back_to_settings() {
+    let ui = settings_ui(PORTRAIT);
+    ui.ask_erase();
+    ui.tap_id(HEADER, 0);
+    ui.pwr_then_boot();
+
+    assert_that!(ui.calls()).is_equal_to(library_then_show());
+}
+
+#[test]
+fn ui_erase_stays_open_before_the_timeout() {
+    let ui = settings_ui(PORTRAIT);
+    ui.ask_erase();
+    mock_elapsed_time(Duration::from_secs(29));
+    ui.pwr_then_boot(); // PWR: Paramètres; BOOT does nothing there.
+
+    assert_that!(ui.calls()).is_empty();
+}
+
+#[test]
+fn ui_erase_timeout_goes_back_to_settings_without_deleting() {
+    let ui = settings_ui(PORTRAIT);
+    ui.ask_erase();
+    mock_elapsed_time(Duration::from_secs(31));
+    ui.pwr_then_boot();
+
+    assert_that!(ui.calls()).is_equal_to(library_then_show());
+}
+
+// The timer restarts with each opening: a second question gets its 30 s.
+#[test]
+fn ui_erase_timeout_restarts_on_each_opening() {
+    let ui = settings_ui(PORTRAIT);
+    ui.ask_erase();
+    mock_elapsed_time(Duration::from_secs(20));
+    ui.pwr(); // Paramètres.
+    ui.tap_id(ROW, 0);
+    mock_elapsed_time(Duration::from_secs(20));
+    ui.tap_id(CONFIRM, 0);
+
+    assert_that!(ui.calls()).is_equal_to(vec!["erase-all".to_owned()]);
+}
+
+#[test]
+fn ui_erase_without_a_card_cannot_delete() {
+    let ui = settings_ui(PORTRAIT);
+    ui.pod().set_storage_ready(false);
+    ui.ask_erase();
+    ui.tap_id(CONFIRM, 0); // Greyed: ignored, still on the question.
+    ui.pod().set_storage_ready(true);
+    ui.tap_id(CONFIRM, 0);
+
+    assert_that!(ui.calls()).is_equal_to(vec!["erase-all".to_owned()]);
+}
+
+#[test]
+fn ui_erase_card_removed_goes_back_to_settings() {
+    let ui = settings_ui(PORTRAIT);
+    ui.ask_erase();
+    ui.pod().set_storage_ready(false);
+    ui.settle();
+    // Back in: without a card, BOOT on the Library opens nothing.
+    ui.pod().set_storage_ready(true);
+    ui.pwr_then_boot();
+
+    assert_that!(ui.calls()).is_equal_to(library_then_show());
+}

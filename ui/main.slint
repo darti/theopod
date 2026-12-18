@@ -33,10 +33,12 @@ import { AlarmRinging } from "screens/alarm-ring.slint";
 import { Settings } from "screens/settings.slint";
 import { Wifi, WifiScreen } from "screens/wifi.slint";
 import { Unfollow } from "screens/unfollow.slint";
+import { EraseAll } from "screens/erase.slint";
 
 // `episodes` is an opened show, at the level `Pod` selected (`level`);
-// `unfollow` confirms unfollowing it.
-enum Screen { library, episodes, unfollow, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi }
+// `unfollow` confirms unfollowing it; `erase` confirms erasing every
+// episode.
+enum Screen { library, episodes, unfollow, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi, erase }
 enum Level { years, months, episodes }
 
 export component MainWindow inherits Window {
@@ -116,6 +118,11 @@ export component MainWindow inherits Window {
             if (root.screen == Screen.episodes || root.screen == Screen.unfollow) {
                 root.screen = Screen.library;
             }
+            // Supprimer greys out anyway: the question goes back to where
+            // it was asked.
+            if (root.screen == Screen.erase) {
+                root.screen = Screen.settings;
+            }
             root.player-from = Screen.library;
         }
     }
@@ -160,6 +167,9 @@ export component MainWindow inherits Window {
         } else if (root.screen == Screen.unfollow) {
             // Annuler holds the focus: BOOT never deletes.
             root.screen = Screen.episodes;
+        } else if (root.screen == Screen.erase) {
+            // Annuler holds the focus here too.
+            root.screen = Screen.settings;
         } else if (root.screen == Screen.library) {
             library.activate();
         } else if (root.screen == Screen.episodes) {
@@ -180,7 +190,7 @@ export component MainWindow inherits Window {
             alarm-playlist.activate();
         } else if (root.screen == Screen.settings) {
             // Its own branch, or BOOT would reach Lecture's play/pause.
-            // MVP: t-343, t-344 activate the focused row here.
+            // MVP: t-343 activates « Ajouter une émission » here.
         } else if (root.screen == Screen.wifi) {
             wifi.boot();
         } else {
@@ -195,6 +205,8 @@ export component MainWindow inherits Window {
             root.screen-off = true;
         } else if (root.screen == Screen.unfollow) {
             root.screen = Screen.episodes;
+        } else if (root.screen == Screen.erase) {
+            root.screen = Screen.settings;
         } else if (root.screen == Screen.episodes) {
             if (root.level == Level.years) {
                 root.screen = Screen.library;
@@ -440,6 +452,27 @@ export component MainWindow inherits Window {
                 wifi => {
                     wifi.open();
                     root.screen = Screen.wifi;
+                }
+                erase => { root.screen = Screen.erase; }
+            }
+            erase := EraseAll {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.erase;
+                ready: Pod.storage-ready;
+                cancel => { root.screen = Screen.settings; }
+                // MVP: t-394 shows the erase's progress and failure.
+                confirm => {
+                    Pod.erase-all();
+                    root.screen = Screen.library;
                 }
             }
             wifi := Wifi {

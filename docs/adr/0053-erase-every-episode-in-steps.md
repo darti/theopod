@@ -1,7 +1,7 @@
 # ADR-0053: Erase every episode in steps
 
 - Status: Accepted (catalogue, t-381; runtime and serial `ERASE`, t-382;
-  contract `Pod.erase-all`, t-383); UI pending (t-384)
+  contract `Pod.erase-all`, t-383; Paramètres confirmation, t-384)
 - Date: 2026-12-17
 - Related: t-344 (parent); ADR-0022 (bounded catalogue work), ADR-0030
   (media leases), ADR-0052 (unfollow purge, same step pattern)

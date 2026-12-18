@@ -1,18 +1,19 @@
 //! Paramètres (t-341): opened from the Library's gear; Wi-Fi opens its
-//! screen (t-342, `ui_wifi_tests.rs`), the two other rows are not active
-//! yet. PWR and the header go back to the Library; BOOT does nothing.
+//! screen (t-342, `ui_wifi_tests.rs`), erasing its confirmation (t-384,
+//! `ui_erase_tests.rs`); adding a show is not active yet. PWR and the
+//! header go back to the Library; BOOT does nothing.
 
 use super::*;
 
 impl Ui {
     /// Opens Paramètres from the Library's gear.
-    fn open_settings(&self) {
+    pub(super) fn open_settings(&self) {
         self.tap_id("Library::settings-button", 0);
     }
 }
 
 /// One downloaded episode, nothing playing.
-fn settings_ui(size: PhysicalSize) -> Ui {
+pub(super) fn settings_ui(size: PhysicalSize) -> Ui {
     Ui::with(
         vec![episode(101, DownloadState::Downloaded)],
         &[],
@@ -106,16 +107,14 @@ fn ui_settings_header_tap_goes_back() {
     assert_that!(ui.calls()).is_equal_to(vec!["select-show 1".to_owned()]);
 }
 
-/// A tap on each inactive row stays on Paramètres: PWR then goes back to
+/// A tap on the inactive row stays on Paramètres: PWR then goes back to
 /// the Library.
 #[test]
-fn ui_settings_inactive_rows_stay_on_settings() {
+fn ui_settings_inactive_row_stays_on_settings() {
     let ui = settings_ui(PORTRAIT);
     ui.open_settings();
-    for row in ["Settings::add-show", "Settings::erase"] {
-        ui.tap_id(row, 0);
-        ui.boot();
-    }
+    ui.tap_id("Settings::add-show", 0);
+    ui.boot();
     ui.pwr();
     ui.boot();
 

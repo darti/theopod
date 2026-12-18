@@ -27,13 +27,13 @@ fn charging(percent: i32) -> String {
 }
 
 impl Ui {
-    fn pod(&self) -> Pod<'_> {
+    pub(super) fn pod(&self) -> Pod<'_> {
         self.window.global::<Pod>()
     }
 
     /// Runs the `changed` handlers, as the firmware's event loop does
     /// between two updates.
-    fn settle(&self) {
+    pub(super) fn settle(&self) {
         mock_elapsed_time(Duration::ZERO);
     }
 

@@ -84,10 +84,12 @@ pub enum Command {
         max: u32,
     },
     /// Save `position` (0 clears it) for `id` and release the lease if `id`
-    /// holds it.
+    /// holds it. `finished` (the end was heard) also marks it read
+    /// (ADR-0055).
     PlayStop {
         id: EpisodeId,
         position: u64,
+        finished: bool,
     },
     /// One bounded step filling the show index of a migrated catalogue:
     /// `Pending` (send again) or `Done` once complete, which reads nothing
@@ -759,7 +761,11 @@ impl<M: MediaStore> Runtime<M> {
             Command::ReadAudio { id, offset, max } => {
                 apart(self.read_audio(*id, *offset, *max)).await
             }
-            Command::PlayStop { id, position } => {
+            Command::PlayStop {
+                id,
+                position,
+                finished,
+            } => {
                 apart(async move {
                     // Regression (t-199): a failed save returned before this
                     // release, so the episode stayed leased until reboot.
@@ -770,6 +776,11 @@ impl<M: MediaStore> Runtime<M> {
                     self.catalogue
                         .save_playback_position(*id, *position, scratch)
                         .map_err(cat_error)?;
+                    // Two commits: a failed mark (or a crash between) leaves
+                    // it rewound but unread, as before ADR-0055.
+                    if *finished {
+                        self.catalogue.mark_read(*id, scratch).map_err(cat_error)?;
+                    }
                     Ok(Reply::Done)
                 })
                 .await
@@ -903,6 +914,9 @@ mod covers_tests;
 #[cfg(test)]
 #[path = "runtime_fault_tests.rs"]
 mod fault_tests;
+#[cfg(test)]
+#[path = "runtime_played_tests.rs"]
+mod played_tests;
 #[cfg(test)]
 #[path = "runtime_shows_tests.rs"]
 mod shows_tests;

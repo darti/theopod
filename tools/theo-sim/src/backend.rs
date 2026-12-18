@@ -263,9 +263,8 @@ impl Backend {
             .episodes
             .iter_mut()
             // Mirrors `next_job` (theo-podcasts runtime.rs): one download at
-            // a time, the first queued in catalogue order. Differs (t-388):
-            // the firmware skips read episodes, this one does not.
-            .find(|e| e.download == Download::Queued)
+            // a time, the first unread queued in catalogue order (t-388).
+            .find(|e| !e.played && e.download == Download::Queued)
         {
             e.download = Download::Downloading(0);
         }
@@ -301,8 +300,8 @@ impl Backend {
         self.episodes.iter_mut().find(|e| e.id == id)
     }
 
-    /// Differs (t-388): at the end the firmware saves position 0 (player.rs,
-    /// end of episode) but does not mark the episode read.
+    /// Mirrors the end of episode in player.rs: `PlayStop` saves position 0
+    /// and, when `finished`, marks the episode read (t-388, ADR-0055).
     fn finish_current(&mut self) {
         if let Some(e) = self.current_mut() {
             e.played = true;
@@ -405,19 +404,13 @@ impl Backend {
         self.volume = u8::try_from(percent.clamp(0, 100)).unwrap_or(100);
     }
 
-    /// Marks an episode played and rewinds it; unknown ids are ignored.
+    /// Marks an episode played; unknown ids are ignored.
     ///
-    /// Differs (t-388): the firmware's `Catalogue::mark_read` only sets
-    /// `read`; it neither rewinds nor stops playback.
+    /// Mirrors `Catalogue::mark_read` (theo-podcasts catalogue.rs): only
+    /// `read` changes; the position and playback stay (t-388, ADR-0055).
     pub fn mark_played(&mut self, episode: u32) {
-        let Some(e) = self.episodes.iter_mut().find(|e| e.id == episode) else {
-            return;
-        };
-        e.played = true;
-        e.position_s = 0;
-        if self.current == Some(episode) {
-            self.current = None;
-            self.playback = Playback::Stopped;
+        if let Some(e) = self.episodes.iter_mut().find(|e| e.id == episode) {
+            e.played = true;
         }
     }
 

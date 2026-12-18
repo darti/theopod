@@ -5,8 +5,9 @@
 //! index through `ReadAudio` requests, decodes AAC access units with
 //! [`AacDecoder`] into the PCM ring, which [`audio_out::feed`] drains to I2S.
 //! On a stop or at the end it saves the position (`PlayStop`, an AAC frame
-//! index) and releases the lease. The codec is mono: both slots carry
-//! `(L + R) / 2`. Large buffers live in PSRAM, never on core1's stack.
+//! index), marks a finished episode read (ADR-0055) and releases the
+//! lease. The codec is mono: both slots carry `(L + R) / 2`. Large buffers
+//! live in PSRAM, never on core1's stack.
 
 use core::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 
@@ -338,11 +339,12 @@ async fn play(
     match storage::command(Command::PlayStop {
         id,
         position: saved,
+        finished: outcome.finished,
     })
     .await
     {
         Ok(Reply::Done) => {}
-        _ => log::warn!("player: position {saved} not saved"),
+        _ => log::warn!("player: position {saved} (or read mark) not saved"),
     }
     log::info!(
         "player: stopped at frame {saved}; {} requests, slowest {} ms",
@@ -359,6 +361,8 @@ struct Outcome {
     position: Option<u64>,
     /// The frame a seek restarts from: saved instead of `position`.
     seek_to: Option<u64>,
+    /// The end was heard: the episode is rewound and marked read (t-388).
+    finished: bool,
 }
 
 /// Sniffs and parses the episode's MP4 index.
@@ -468,9 +472,12 @@ async fn decode(
                 if !started && rate != 0 {
                     started = audio_out::start(rate).await;
                 }
+                // Heard to the end: rewind and mark read (t-388). Without
+                // output nothing was heard, so the position stays.
                 if started {
                     drain(producer).await;
                     index = 0;
+                    outcome.finished = true;
                 }
                 break;
             }

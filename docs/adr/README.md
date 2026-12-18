@@ -56,3 +56,4 @@
 | [0052](0052-unfollow-a-show-then-purge-its-episodes-in-steps.md) | Unfollow a show, then purge its episodes in steps | Accepted |
 | [0053](0053-erase-every-episode-in-steps.md) | Erase every episode in steps | Accepted; runtime, contract and UI pending (t-382 to t-384) |
 | [0054](0054-keyboard-half-alphabet-pages.md) | Keyboard with half-alphabet pages | Accepted; supersedes ADR-0049's grid and pages |
+| [0055](0055-a-finished-episode-is-marked-read.md) | A finished episode is marked read | Accepted; board check pending |

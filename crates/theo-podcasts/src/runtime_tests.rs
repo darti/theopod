@@ -1004,6 +1004,7 @@ fn command_name_each_variant_returns_its_variant_name() {
             Command::PlayStop {
                 id: EpisodeId(1),
                 position: 0,
+                finished: false,
             },
             "PlayStop",
         ),
@@ -1295,7 +1296,8 @@ fn play_stop_saves_the_position_across_reopen_and_releases_the_lease() {
                 .handle(
                     Command::PlayStop {
                         id: ids[0],
-                        position: 321
+                        position: 321,
+                        finished: false,
                     },
                     &mut scratch
                 )
@@ -1335,6 +1337,7 @@ fn play_stop_of_a_non_leased_episode_saves_without_touching_the_lease() {
                 Command::PlayStop {
                     id: ids[1],
                     position: 8,
+                    finished: false,
                 },
                 &mut scratch,
             )
@@ -1346,7 +1349,8 @@ fn play_stop_of_a_non_leased_episode_saves_without_touching_the_lease() {
                 .handle(
                     Command::PlayStop {
                         id: EpisodeId(99),
-                        position: 8
+                        position: 8,
+                        finished: false,
                     },
                     &mut scratch
                 )
@@ -1381,6 +1385,7 @@ fn leased_episode_is_not_reclaimed_while_playing() {
                 Command::PlayStop {
                     id: ids[0],
                     position: 0,
+                    finished: false,
                 },
                 &mut scratch,
             )
@@ -1412,6 +1417,7 @@ fn play_stop_whose_save_fails_still_releases_the_lease() {
                 Command::PlayStop {
                     id: gone,
                     position: 5,
+                    finished: false,
                 },
                 &mut scratch,
             )

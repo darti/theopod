@@ -52,7 +52,14 @@ fn unfollow_hides_the_show_and_purge_steps_wait_for_playback_then_forget_it() {
         assert!(matches!(busy, Ok(Reply::Busy)), "the playing episode");
         assert!(path.exists());
         owner
-            .handle(Command::PlayStop { id, position: 0 }, &mut scratch)
+            .handle(
+                Command::PlayStop {
+                    id,
+                    position: 0,
+                    finished: false,
+                },
+                &mut scratch,
+            )
             .await
             .unwrap();
         let mut steps = 0;

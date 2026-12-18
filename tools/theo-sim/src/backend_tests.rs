@@ -174,6 +174,17 @@ fn backend_queued_starts_when_none_downloading() {
 }
 
 #[test]
+fn backend_queued_played_episode_is_skipped() {
+    // Regression (t-388): the sim downloaded a queued episode even once
+    // played; `next_job` skips read episodes.
+    let mut b = online(Scenario::Normal);
+    b.mark_played(NEXT);
+    secs(&mut b, 19);
+    assert_that!(download(&b, NEXT)).is_equal_to(Some(Download::Queued));
+    assert_that!(download(&b, NEXT + 1)).is_equal_to(Some(Download::Downloading(0)));
+}
+
+#[test]
 fn backend_offline_tick_keeps_downloads() {
     let mut b = Backend::new(Scenario::NoWifi);
     secs(&mut b, 600);
@@ -306,11 +317,12 @@ fn backend_play_other_keeps_previous_position() {
 }
 
 #[test]
-fn backend_play_played_episode_starts_at_zero() {
+fn backend_play_marked_played_episode_resumes_saved_position() {
+    // Regression (t-388): marking played no longer rewinds the episode.
     let mut b = Backend::new(Scenario::Normal);
     b.mark_played(PARTIAL);
     b.play(PARTIAL);
-    assert_that!(position(&b, PARTIAL)).is_equal_to(Some(0));
+    assert_that!(position(&b, PARTIAL)).is_equal_to(Some(600));
     assert_that!(b.playback()).is_equal_to(Playback::Playing);
 }
 
@@ -499,24 +511,31 @@ fn backend_mark_played_updates_unplayed_count() {
 }
 
 #[test]
-fn backend_mark_played_clears_position_and_is_idempotent() {
+fn backend_mark_played_keeps_position_and_is_idempotent() {
+    // Regression (t-388): the sim rewound the episode; `mark_read` only
+    // sets `read`.
     let mut b = Backend::new(Scenario::Normal);
     b.mark_played(PARTIAL);
-    assert_that!(position(&b, PARTIAL)).is_equal_to(Some(0));
+    assert_that!(position(&b, PARTIAL)).is_equal_to(Some(600));
     b.mark_played(PARTIAL);
     b.mark_played(999);
-    assert_that!(position(&b, PARTIAL)).is_equal_to(Some(0));
+    assert_that!(position(&b, PARTIAL)).is_equal_to(Some(600));
     assert_that!(b.episode(PARTIAL).map(|e| e.played)).is_equal_to(Some(true));
     assert_that!(b.unplayed(NORMAL_SHOW_ONE)).is_equal_to(4);
 }
 
 #[test]
-fn backend_mark_played_on_playing_stops() {
+fn backend_mark_played_on_playing_keeps_playing() {
+    // Regression (t-388): the sim stopped playback; marking read leaves the
+    // firmware's player alone.
     let mut b = Backend::new(Scenario::Normal);
     b.play(FRESH);
+    secs(&mut b, 3);
     b.mark_played(FRESH);
-    assert_that!(b.playback()).is_equal_to(Playback::Stopped);
-    assert_that!(b.now_playing()).is_none();
+    assert_that!(b.playback()).is_equal_to(Playback::Playing);
+    assert_that!(playing_id(&b)).is_equal_to(Some(FRESH));
+    secs(&mut b, 1);
+    assert_that!(position(&b, FRESH)).is_equal_to(Some(4));
 }
 
 #[test]

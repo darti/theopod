@@ -16,10 +16,12 @@ use theo_podcasts::{
     catalogue::{AudioState, EpisodeId, SubscriptionId},
     cover::{COVER_SIDE, rgb565_to_rgb8},
     listing::{EpisodeRow, PeriodRow, Periods, ShowRow},
+    walk::WalkStatus,
 };
 
 use crate::{
-    DownloadState, Episode, MainWindow, NetworkState, Period, PlaybackState, Pod, Show, TextEdit,
+    DownloadState, Episode, EraseState, MainWindow, NetworkState, Period, PlaybackState, Pod, Show,
+    TextEdit,
     device::{
         battery,
         library::{self, Action, Selection, Snapshot},
@@ -300,6 +302,7 @@ fn connect(
         // it waits (`Busy`, ADR-0053) until the player drops its lease.
         if !library::send(Action::EraseAll) {
             log::warn!("pod: erase-all dropped");
+            library::erase_failed();
             return;
         }
         stop(&s);
@@ -401,6 +404,11 @@ fn push(pod: &Pod<'_>, state: &Rc<RefCell<State>>, models: &Models) {
         Link::Offline => NetworkState::Offline,
         Link::Connecting => NetworkState::Connecting,
         Link::Online => NetworkState::Online,
+    });
+    pod.set_erase_state(match library::erase_status() {
+        WalkStatus::Idle => EraseState::Idle,
+        WalkStatus::Running => EraseState::Erasing,
+        WalkStatus::Failing => EraseState::Failed,
     });
     let battery = battery::state();
     // Unknown: the last known level stays, for the banner's thresholds.

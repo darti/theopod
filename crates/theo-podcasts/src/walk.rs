@@ -35,6 +35,38 @@ pub enum StepOutcome {
     FirstFailure,
 }
 
+/// Where a walk stands, for the user (t-394).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum WalkStatus {
+    /// Done for the last request.
+    #[default]
+    Idle = 0,
+    /// Steps remain, possibly paused while an episode is in use.
+    Running = 1,
+    /// The last step for the last request failed; the walk retries.
+    Failing = 2,
+}
+
+impl WalkStatus {
+    /// The status as stored in an atomic byte.
+    #[must_use]
+    pub const fn to_u8(self) -> u8 {
+        self as u8
+    }
+
+    /// The status stored by [`Self::to_u8`]; `None` for any other byte.
+    #[must_use]
+    pub const fn from_u8(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Idle),
+            1 => Some(Self::Running),
+            2 => Some(Self::Failing),
+            _ => None,
+        }
+    }
+}
+
 /// One walk's progress as its driver sees it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WalkState {
@@ -60,6 +92,20 @@ impl WalkState {
             && self
                 .paused
                 .is_none_or(|(until, at)| at != requests || now >= until)
+    }
+
+    /// Where the walk stands with `requests` committed so far: running
+    /// until a `Done` asked after the last request, failing while the last
+    /// step, asked for that request, failed (a newer request runs).
+    #[must_use]
+    pub fn status(&self, requests: u32) -> WalkStatus {
+        if self.done_at == Some(requests) {
+            WalkStatus::Idle
+        } else if self.failing && self.paused.is_some_and(|(_, at)| at == requests) {
+            WalkStatus::Failing
+        } else {
+            WalkStatus::Running
+        }
     }
 
     /// Records the `reply` to a step asked with `asked` requests at `now`.

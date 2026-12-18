@@ -20,6 +20,7 @@ use theo_podcasts::{
     cover::{COVER_BYTES, COVER_CHUNK, COVER_CHUNKS, CoverPixels, CoverRead, cover_read_due},
     listing::{Library, MAX_LISTED, Periods},
     runtime::{Command, Reply},
+    walk::WalkStatus,
 };
 
 use self::walks::{Walk, WalkDriver};
@@ -128,6 +129,21 @@ pub fn purge() {
 pub fn erase() {
     Walk::Erase.request();
     let _ = send(Action::Refresh);
+}
+
+/// Where the erase of every episode stands, for the UI (t-394). Running
+/// without a card shows failing: no step runs until it is back.
+#[must_use]
+pub fn erase_status() -> WalkStatus {
+    match walks::erase_status() {
+        WalkStatus::Running if !storage_ready() => WalkStatus::Failing,
+        status => status,
+    }
+}
+
+/// Shows an erase request that was lost or refused as failing (t-394).
+pub fn erase_failed() {
+    walks::erase_failed();
 }
 
 /// Lists `selection` from now on; the next poll picks it up even when the
@@ -361,6 +377,7 @@ async fn act(action: Action) {
             // `erase_all` wakes the erase walk, which lists again.
             if crate::podcasts::erase_all().await.is_err() {
                 log::warn!("library: erase of every episode not requested");
+                erase_failed();
             }
         }
         Action::Refresh => {}

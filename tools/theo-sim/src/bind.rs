@@ -6,7 +6,7 @@ use std::rc::Rc;
 use slint::{Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use theo_sim::backend as fake;
 
-use crate::{DownloadState, Episode, NetworkState, Period, PlaybackState, Pod, Show};
+use crate::{DownloadState, Episode, EraseState, NetworkState, Period, PlaybackState, Pod, Show};
 
 /// A request raised by the UI through a `Pod` callback.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,6 +254,15 @@ pub fn now_playing_cover(backend: &fake::Backend) -> Image {
 }
 
 /// A [`COVER_SIDE`] square of one colour.
+/// The contract's state for the fake erase's status.
+fn erase_state(status: fake::EraseStatus) -> EraseState {
+    match status {
+        fake::EraseStatus::Idle => EraseState::Idle,
+        fake::EraseStatus::Erasing => EraseState::Erasing,
+        fake::EraseStatus::Failed => EraseState::Failed,
+    }
+}
+
 fn solid_cover([r, g, b]: [u8; 3]) -> Image {
     let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::new(COVER_SIDE, COVER_SIDE);
     buffer.make_mut_slice().fill(Rgb8Pixel { r, g, b });
@@ -293,6 +302,7 @@ pub fn push(backend: &fake::Backend, models: &PodModels, pod: &Pod<'_>) {
         fake::Network::Connecting => NetworkState::Connecting,
         fake::Network::Online => NetworkState::Online,
     });
+    pod.set_erase_state(erase_state(backend.erase_status()));
     pod.set_battery_percent(i32::from(backend.battery_percent()));
     pod.set_charging(backend.charging());
     pod.set_clock_synced(backend.clock_synced());

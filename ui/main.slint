@@ -12,9 +12,9 @@
 // (ADR-0008). Navigation is presentation state, kept here; `Pod` holds the
 // domain state (ADR-0034).
 
-export { Pod, Show, Period, Episode, DownloadState, PlaybackState, NetworkState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing, WifiState, WifiNetwork, TextEdit } from "pod.slint";
+export { Pod, Show, Period, Episode, DownloadState, PlaybackState, NetworkState, EraseState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing, WifiState, WifiNetwork, TextEdit } from "pod.slint";
 
-import { Pod, AlarmRing } from "pod.slint";
+import { Pod, AlarmRing, EraseState } from "pod.slint";
 import { Theme } from "theme.slint";
 import { Charset } from "text.slint";
 import { StatusBar } from "components.slint";
@@ -91,6 +91,11 @@ export component MainWindow inherits Window {
         if (root.battery >= 15 || (root.battery <= 5 && Notices.battery-closed-at > 5)) {
             Notices.battery-closed-at = -1;
         }
+    }
+    // A closed erase failure opens again on the next change of state.
+    property <EraseState> erase-state: Pod.erase-state;
+    changed erase-state => {
+        Notices.erase-closed = false;
     }
     // Plugging the cable shows "En charge" 3 s. The first readings of a
     // boot already charging are not a plug-in: it arms after 1 s (the
@@ -469,8 +474,10 @@ export component MainWindow inherits Window {
                 visible: root.screen == Screen.erase;
                 ready: Pod.storage-ready;
                 cancel => { root.screen = Screen.settings; }
-                // MVP: t-394 shows the erase's progress and failure.
+                // Its progress and failure: a banner (`Pod.erase-state`,
+                // t-394), open again for each request, even failing again.
                 confirm => {
+                    Notices.erase-closed = false;
                     Pod.erase-all();
                     root.screen = Screen.library;
                 }

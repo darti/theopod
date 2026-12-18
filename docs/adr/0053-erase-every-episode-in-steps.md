@@ -68,6 +68,26 @@ has 500 sector commands.
   without audio at once. A walk that ends lists the library again (the
   purge too, from t-382). The first `Busy` and the first failure of a streak
   are logged. The pacing lives in `theo_podcasts::walk`, host-tested.
+- **Status for the UI (t-394).** `Pod.erase-state` is `erasing` from a
+  request until a `Done` asked after the last one (an erase resuming at
+  boot shows from its first step), and `failed` while steps fail (they
+  retry every 5 s, back to `erasing` on the next success) or after a lost
+  or refused request: the library queue full, or `EraseAll` failing (no
+  card, storage error). Those are not retried; `failed` stays until the
+  next request. `theo_podcasts::walk::WalkStatus` derives it from the
+  walk's state, host-tested: a failure counts for the request its step
+  was asked for, so a newer request runs. The firmware publishes it in an
+  atomic after each step and stores `Running` after each request's bump
+  (`SeqCst`, so a step's publication cannot hide a request). A request
+  lost while an erase runs leaves `Running`: that erase covers it. With
+  the card out no step runs, so a running erase shows `failed` until it
+  is back. The UI shows a banner, the failure closable, open again on
+  each change of state and each request. A second request while one runs
+  restarts the walk over the episodes imported since; nothing blocks it.
+  The firmware does not check the card first: the UI only offers
+  Supprimer with a card, and without one `EraseAll` fails, so the request
+  shows `failed`. theo-sim shows `erasing` 3 s, and `failed` without a
+  card.
 - **Corrupt counters.** Both are written in one commit. A lone counter
   counts as no erase rather than a fatal error, which would disable every
   download; a new request writes both again. A cursor past the end ends

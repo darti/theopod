@@ -5,6 +5,8 @@
 //! On Paramètres, PWR goes back to the Library, where BOOT opens the show
 //! (`select-show 1`); still on the confirmation, the same two keys leave
 //! no call: the tests tell the two screens apart that way.
+//!
+//! Then the erase's banner (t-394): `Pod.erase-state` running or failed.
 
 use std::time::Duration;
 
@@ -12,6 +14,7 @@ use i_slint_backend_testing::mock_elapsed_time;
 
 use super::settings::settings_ui;
 use super::*;
+use crate::EraseState;
 
 const ROW: &str = "Settings::erase";
 const CONFIRM: &str = "EraseAll::confirm-button";
@@ -154,4 +157,84 @@ fn ui_erase_card_removed_goes_back_to_settings() {
     ui.pwr_then_boot();
 
     assert_that!(ui.calls()).is_equal_to(library_then_show());
+}
+
+const ERASING: &str = "Suppression des épisodes…";
+const ERASE_FAILED: &str = "Suppression des épisodes interrompue";
+
+fn erase_state(ui: &Ui, state: EraseState) {
+    ui.pod().set_erase_state(state);
+    ui.settle();
+}
+
+#[test]
+fn ui_erase_running_shows_a_banner_until_idle() {
+    let ui = settings_ui(PORTRAIT);
+    erase_state(&ui, EraseState::Erasing);
+    assert_that!(ui.banner()).is_equal_to(Some(ERASING.to_owned()));
+    assert_that!(ui.closable()).is_equal_to(0);
+
+    erase_state(&ui, EraseState::Idle);
+    assert_that!(ui.banner()).is_none();
+}
+
+#[test]
+fn ui_erase_failed_banner_closes_until_the_state_changes() {
+    let ui = settings_ui(PORTRAIT);
+    erase_state(&ui, EraseState::Failed);
+    assert_that!(ui.banner()).is_equal_to(Some(ERASE_FAILED.to_owned()));
+    assert_that!(ui.closable()).is_equal_to(1);
+
+    ui.close_banner();
+    ui.settle();
+    assert_that!(ui.banner()).is_none();
+
+    // Retried: running, then failing again, opens it again.
+    erase_state(&ui, EraseState::Erasing);
+    assert_that!(ui.banner()).is_equal_to(Some(ERASING.to_owned()));
+    erase_state(&ui, EraseState::Failed);
+    assert_that!(ui.banner()).is_equal_to(Some(ERASE_FAILED.to_owned()));
+}
+
+#[test]
+fn ui_erase_banners_rank_between_the_battery_and_the_network() {
+    let ui = settings_ui(PORTRAIT);
+    ui.pod().set_network(NetworkState::Offline);
+    erase_state(&ui, EraseState::Erasing);
+    assert_that!(ui.banner()).is_equal_to(Some(ERASING.to_owned()));
+
+    erase_state(&ui, EraseState::Failed);
+    assert_that!(ui.banner()).is_equal_to(Some(ERASE_FAILED.to_owned()));
+
+    ui.pod().set_battery_percent(8);
+    ui.settle();
+    assert_that!(ui.banner()).is_equal_to(Some("8 % · branche-moi bientôt".to_owned()));
+}
+
+#[test]
+fn ui_erase_failed_banner_closed_opens_again_after_idle() {
+    let ui = settings_ui(PORTRAIT);
+    erase_state(&ui, EraseState::Failed);
+    ui.close_banner();
+    erase_state(&ui, EraseState::Failed); // No change: stays closed.
+    assert_that!(ui.banner()).is_none();
+
+    erase_state(&ui, EraseState::Idle);
+    erase_state(&ui, EraseState::Failed);
+    assert_that!(ui.banner()).is_equal_to(Some(ERASE_FAILED.to_owned()));
+}
+
+// A request failing again leaves `failed` as it was: the request itself
+// opens the closed banner.
+#[test]
+fn ui_erase_request_failing_again_opens_the_closed_banner() {
+    let ui = settings_ui(PORTRAIT);
+    erase_state(&ui, EraseState::Failed);
+    ui.close_banner();
+    ui.settle();
+    ui.ask_erase();
+    ui.tap_id(CONFIRM, 0);
+    ui.settle();
+
+    assert_that!(ui.banner()).is_equal_to(Some(ERASE_FAILED.to_owned()));
 }

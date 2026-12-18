@@ -127,3 +127,64 @@ fn walk_state_pause_near_the_end_of_time_saturates() {
     state.record(StepReply::Busy, 1, end, BUSY, RETRY);
     assert!(state.due(1, end));
 }
+
+#[test]
+fn walk_status_runs_until_done_for_the_last_request() {
+    let mut state = WalkState::default();
+    assert_eq!(state.status(0), WalkStatus::Running, "resuming at boot");
+    record(&mut state, StepReply::Pending, 1, 0);
+    assert_eq!(state.status(1), WalkStatus::Running);
+    record(&mut state, StepReply::Done, 1, 1);
+    assert_eq!(state.status(1), WalkStatus::Idle);
+    assert_eq!(state.status(2), WalkStatus::Running, "a new request");
+}
+
+#[test]
+fn walk_status_busy_still_runs() {
+    let mut state = WalkState::default();
+    record(&mut state, StepReply::Busy, 1, 0);
+    assert_eq!(state.status(1), WalkStatus::Running);
+}
+
+#[test]
+fn walk_status_fails_until_a_step_succeeds() {
+    let mut state = WalkState::default();
+    record(&mut state, StepReply::Failed, 1, 0);
+    assert_eq!(state.status(1), WalkStatus::Failing);
+    record(&mut state, StepReply::Pending, 1, 5);
+    assert_eq!(state.status(1), WalkStatus::Running);
+}
+
+#[test]
+fn walk_status_new_request_after_a_failure_runs() {
+    let mut state = WalkState::default();
+    record(&mut state, StepReply::Failed, 1, 0);
+    assert_eq!(state.status(2), WalkStatus::Running);
+    record(&mut state, StepReply::Failed, 2, 1);
+    assert_eq!(state.status(2), WalkStatus::Failing);
+}
+
+#[test]
+fn walk_status_busy_after_a_failure_runs() {
+    let mut state = WalkState::default();
+    record(&mut state, StepReply::Failed, 1, 0);
+    record(&mut state, StepReply::Busy, 1, 5);
+    assert_eq!(state.status(1), WalkStatus::Running);
+}
+
+#[test]
+fn walk_status_done_after_a_failure_idles() {
+    let mut state = WalkState::default();
+    record(&mut state, StepReply::Failed, 1, 0);
+    record(&mut state, StepReply::Done, 1, 5);
+    assert_eq!(state.status(1), WalkStatus::Idle);
+}
+
+#[test]
+fn walk_status_round_trips_through_a_byte() {
+    for status in [WalkStatus::Idle, WalkStatus::Running, WalkStatus::Failing] {
+        assert_eq!(WalkStatus::from_u8(status.to_u8()), Some(status));
+    }
+    assert_eq!(WalkStatus::from_u8(3), None);
+    assert_eq!(WalkStatus::default().to_u8(), 0);
+}

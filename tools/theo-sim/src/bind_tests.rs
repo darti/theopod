@@ -159,3 +159,17 @@ fn bind_now_playing_cover_matches_playing_show() {
     assert_that!(pixel(&image, 0, 0)).is_equal_to(Some(show2));
     assert_that!(pixel(&image, 95, 95)).is_equal_to(Some(show2));
 }
+
+#[test]
+fn erase_state_maps_all_three_states() {
+    assert_that!(erase_state(fake::EraseStatus::Idle)).is_equal_to(EraseState::Idle);
+    assert_that!(erase_state(fake::EraseStatus::Erasing)).is_equal_to(EraseState::Erasing);
+    assert_that!(erase_state(fake::EraseStatus::Failed)).is_equal_to(EraseState::Failed);
+}
+
+#[test]
+fn erase_state_after_erase_all_is_erasing() {
+    let mut b = backend();
+    b.erase_all();
+    assert_that!(erase_state(b.erase_status())).is_equal_to(EraseState::Erasing);
+}

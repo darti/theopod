@@ -163,6 +163,7 @@ pub struct Backend {
     /// The wall time is set (t-338): the pod sets it once online.
     clock_synced: bool,
     alarm: Alarm,
+    erase: erase::EraseRun,
 }
 
 impl Backend {
@@ -195,6 +196,7 @@ impl Backend {
             // Without Wi-Fi since boot the time is not set yet.
             clock_synced: scenario != Scenario::NoWifi,
             alarm: Alarm::seed(library),
+            erase: erase::EraseRun::default(),
         }
     }
 
@@ -233,6 +235,7 @@ impl Backend {
         self.step_battery();
         self.step_playback();
         self.step_alarm();
+        self.erase.step();
     }
 
     fn step_network(&mut self) {
@@ -536,6 +539,7 @@ impl Backend {
 mod backend_alarm;
 #[path = "backend_erase.rs"]
 mod erase;
+pub use erase::EraseStatus;
 #[path = "backend_periods.rs"]
 mod periods;
 #[path = "backend_unfollow.rs"]

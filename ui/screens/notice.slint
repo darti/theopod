@@ -2,17 +2,18 @@
 // particuliers"): one at a time, the most urgent first. The next alarm at
 // risk on a low battery (t-338, §5f: 2 lines, gone once plugged), the low
 // battery (≤ 10 % and not charging, closable), the charging cable just
-// plugged (3 s), offline, connecting. A failed download has no banner: it
-// stays on its row.
+// plugged (3 s), offline, connecting. The erase of every episode (t-394):
+// failed (closable) after the low battery, running after the charging. A
+// failed download has no banner: it stays on its row.
 
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Banner } from "../components.slint";
-import { Pod, NetworkState } from "../pod.slint";
+import { Pod, NetworkState, EraseState } from "../pod.slint";
 import { Format } from "common.slint";
 import { DayName, NextAlarm } from "alarm.slint";
 
-export enum NoticeKind { none, alarm-risk, battery, charging, offline, connecting }
+export enum NoticeKind { none, alarm-risk, battery, erase-failed, charging, erasing, offline, connecting }
 
 // Presentation state of the banners, shared by every screen. `MainWindow`
 // clears `battery-closed-at` and runs the charging timers.
@@ -20,6 +21,9 @@ export global Notices {
     // The battery percent when the low-battery banner was closed, -1 while
     // it is not closed.
     in-out property <int> battery-closed-at: -1;
+    // The erase failure banner was closed; `MainWindow` clears it when
+    // `Pod.erase-state` changes and on each erase request.
+    in-out property <bool> erase-closed;
     // The cable was plugged less than 3 s ago.
     in-out property <bool> plugged;
 
@@ -27,7 +31,9 @@ export global Notices {
     property <bool> battery: root.low && root.battery-closed-at < 0;
     out property <NoticeKind> kind: NextAlarm.risk ? NoticeKind.alarm-risk
         : root.battery ? NoticeKind.battery
+        : Pod.erase-state == EraseState.failed && !root.erase-closed ? NoticeKind.erase-failed
         : Pod.charging && root.plugged ? NoticeKind.charging
+        : Pod.erase-state == EraseState.erasing ? NoticeKind.erasing
         : Pod.network == NetworkState.offline ? NoticeKind.offline
         : Pod.network == NetworkState.connecting ? NoticeKind.connecting
         : NoticeKind.none;
@@ -37,6 +43,9 @@ export global Notices {
         : root.kind == NoticeKind.battery ? Pod.battery-percent + " % · branche-moi bientôt"
         : root.kind == NoticeKind.charging
             ? (Pod.battery-known ? "En charge · " + Pod.battery-percent + " %" : "En charge")
+        : root.kind == NoticeKind.erase-failed
+            ? "Suppression des épisodes interrompue"
+        : root.kind == NoticeKind.erasing ? "Suppression des épisodes…"
         : root.kind == NoticeKind.offline ? "Hors ligne · seuls les épisodes téléchargés se lisent"
         : root.kind == NoticeKind.connecting ? "Connexion au Wi-Fi…"
         : "";
@@ -68,16 +77,25 @@ export component Notice inherits Rectangle {
         // Inline, Lecture's slot holds one line: it elides (the risk puts
         // the ring first).
         lines: root.kind == NoticeKind.alarm-risk && !root.inline ? 2 : 1;
-        icon: root.kind == NoticeKind.alarm-risk || root.kind == NoticeKind.battery ? Icons.alert
+        icon: root.kind == NoticeKind.alarm-risk || root.kind == NoticeKind.battery
+            || root.kind == NoticeKind.erase-failed ? Icons.alert
+            : root.kind == NoticeKind.erasing ? Icons.refresh
             : root.kind == NoticeKind.charging ? Icons.bolt
             : root.kind == NoticeKind.offline ? Icons.wifi-off
             : Icons.wifi-connecting;
         accent: root.kind == NoticeKind.alarm-risk || root.kind == NoticeKind.battery
-            || root.kind == NoticeKind.offline ? Theme.corail
+            || root.kind == NoticeKind.erase-failed || root.kind == NoticeKind.offline
+            ? Theme.corail
             : root.kind == NoticeKind.charging ? Theme.lagon
             : Theme.ecume;
         ink: root.kind == NoticeKind.charging ? Theme.ecume : self.accent;
-        closable: root.kind == NoticeKind.battery;
-        closed => { Notices.battery-closed-at = Pod.battery-percent; }
+        closable: root.kind == NoticeKind.battery || root.kind == NoticeKind.erase-failed;
+        closed => {
+            if (root.kind == NoticeKind.erase-failed) {
+                Notices.erase-closed = true;
+            } else {
+                Notices.battery-closed-at = Pod.battery-percent;
+            }
+        }
     }
 }

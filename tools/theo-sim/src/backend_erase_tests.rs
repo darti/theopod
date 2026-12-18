@@ -1,4 +1,5 @@
-use super::super::{Backend, Download, Network, Playback, Scenario};
+use super::super::{Backend, Download, EraseStatus, Network, Playback, Scenario};
+use super::ERASE_SECONDS;
 use core::time::Duration;
 use speculoos::prelude::*;
 
@@ -75,4 +76,47 @@ fn backend_erase_all_downloads_nothing_afterwards() {
     for e in &b.episodes {
         assert_that!(e.download).is_equal_to(Download::Queued);
     }
+}
+
+#[test]
+fn backend_erase_status_idle_before_any_erase() {
+    let mut b = Backend::new(Scenario::Normal);
+    assert_that!(b.erase_status()).is_equal_to(EraseStatus::Idle);
+    b.tick(Duration::from_secs(10));
+    assert_that!(b.erase_status()).is_equal_to(EraseStatus::Idle);
+}
+
+#[test]
+fn backend_erase_status_runs_a_few_seconds_then_idles() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.erase_all();
+    assert_that!(b.erase_status()).is_equal_to(EraseStatus::Erasing);
+    b.tick(Duration::from_secs(ERASE_SECONDS - 1));
+    assert_that!(b.erase_status()).is_equal_to(EraseStatus::Erasing);
+    b.tick(Duration::from_secs(1));
+    assert_that!(b.erase_status()).is_equal_to(EraseStatus::Idle);
+}
+
+#[test]
+fn backend_erase_all_again_restarts_the_erase() {
+    let mut b = Backend::new(Scenario::Normal);
+    b.erase_all();
+    b.tick(Duration::from_secs(ERASE_SECONDS - 1));
+    b.erase_all();
+    b.tick(Duration::from_secs(ERASE_SECONDS - 1));
+    assert_that!(b.erase_status()).is_equal_to(EraseStatus::Erasing);
+    b.tick(Duration::from_secs(1));
+    assert_that!(b.erase_status()).is_equal_to(EraseStatus::Idle);
+}
+
+#[test]
+fn backend_erase_all_without_a_card_fails_and_erases_nothing() {
+    let mut b = Backend::new(Scenario::NoCard);
+    let before: Vec<_> = b.episodes.iter().map(|e| (e.played, e.download)).collect();
+    b.erase_all();
+    assert_that!(b.erase_status()).is_equal_to(EraseStatus::Failed);
+    let after: Vec<_> = b.episodes.iter().map(|e| (e.played, e.download)).collect();
+    assert_that!(after).is_equal_to(before);
+    b.tick(Duration::from_secs(60));
+    assert_that!(b.erase_status()).is_equal_to(EraseStatus::Failed);
 }

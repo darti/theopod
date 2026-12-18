@@ -43,7 +43,7 @@ impl Ui {
     }
 
     /// The text of the banner the visible screen shows, if any.
-    fn banner(&self) -> Option<String> {
+    pub(super) fn banner(&self) -> Option<String> {
         match self.count("Notice") {
             0 => None,
             1 => Some(self.window.global::<Notices>().get_text().to_string()),
@@ -76,7 +76,7 @@ impl Ui {
     }
 
     /// How many banners can be closed.
-    fn closable(&self) -> usize {
+    pub(super) fn closable(&self) -> usize {
         ElementHandle::find_by_element_id(&self.window, "Banner::close").count()
     }
 
@@ -89,7 +89,7 @@ impl Ui {
     }
 
     /// A tap on the banner's close target.
-    fn close_banner(&self) {
+    pub(super) fn close_banner(&self) {
         let close = ElementHandle::find_by_element_id(&self.window, "Banner::close")
             .next()
             .expect("a closable banner");

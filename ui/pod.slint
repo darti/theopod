@@ -114,6 +114,10 @@
 export enum DownloadState { queued, downloading, downloaded, failed }
 export enum PlaybackState { stopped, playing, paused }
 export enum NetworkState { offline, connecting, online }
+// The erase of every episode (t-394): `erasing` from the request until the
+// last episode is erased (also an interrupted erase resuming after a
+// reboot), `failed` while it does not progress. See `erase-all`.
+export enum EraseState { idle, erasing, failed }
 
 export enum AlarmPeriodicity { every-week, every-other-week }
 export enum AlarmWeek { a, b }
@@ -197,8 +201,16 @@ export global Pod {
     callback unfollow(int);
     // Deletes every episode's audio and marks it read (t-383, ADR-0053):
     // the backend stops playback; shows, selection and positions stay, and
-    // episodes published later download.
+    // episodes published later download. A call while one runs restarts it,
+    // covering the episodes imported since. Without a card it fails.
     callback erase-all();
+    // Where `erase-all` stands (t-394). `failed`: the request was lost or
+    // refused (no card, storage error), the card is out while erasing, or
+    // erase steps fail (the backend retries them, back to `erasing` once
+    // the card is back or a step succeeds). A lost or refused request
+    // stays `failed` until the next `erase-all`; one lost while an erase
+    // runs leaves it `erasing`.
+    in property <EraseState> erase-state;
 
     in property <bool> alarm-enabled;
     in property <[AlarmDay]> alarm-week-a;

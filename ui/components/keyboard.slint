@@ -368,6 +368,8 @@ export component Keyboard inherits Rectangle {
                 color: Theme.galet;
                 vertical-alignment: center;
             }
+            // Nunito 500 at 24 px, as TextBody: listed in `FACES` of
+            // build/fonts.rs (t-413).
             input := TextInput {
                 x: Theme.s4;
                 width: parent.width - Theme.s4 - parent.info-width - parent.eye-width;

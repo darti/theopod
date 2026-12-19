@@ -234,6 +234,9 @@ test: opencore-aacdec
     mkdir -p target/host
     RUSTUP_TOOLCHAIN=stable rustc --edition 2024 -D warnings --test vendor/esp-radio/src/wifi/tx_gate.rs -o target/host/tx_gate_tests
     target/host/tx_gate_tests
+    # The glyph-size trim of build.rs (t-413) is dependency-free: test it alone.
+    RUSTUP_TOOLCHAIN=stable rustc --edition 2024 -D warnings --test build/fonts.rs -o target/host/fonts_tests
+    target/host/fonts_tests
     python3 -I tools/frame_check_tests.py
 
 # Sector-count bounds of the redb catalogue (open, scan, commit and each

@@ -76,8 +76,8 @@ build time and the firmware's Slint features do not include
 
 ## Consequences
 
-- Adding a text size means a new component and more flash; the nine sizes
-  are the whole scale.
+- Adding a text size means a new component, its entry in `FACES`
+  (`build/fonts.rs`) and more flash; the nine sizes are the whole scale.
 - Titles with characters outside `Charset` (emoji, non-Latin scripts) show
   boxes; extending it costs flash per face and size.
 - Adding an icon or size means editing the generator and running
@@ -103,18 +103,34 @@ build time and the firmware's Slint features do not include
   The UI (steps 1 to 4) adds 5.79 MB of flash: 2.39 MB of `.rodata`, of
   which 2.32 MB are glyph bitmaps, and 3.40 MB of generated code. `main`
   adds what came after step 4 (keyboard, settings, handwriting), not only
-  UI. Flash stands at 68 % of the 16 MiB partition. The core0 stack, the linker's
+  UI. Flash stood at 68 % of the 16 MiB partition before t-413 (59 % after,
+  below). The core0 stack, the linker's
   remainder, lost 11 888 B to static RAM since t-242.
-- Glyph bitmaps (generated `main.rs` on `main`): each embedded face is
-  rasterised at every collected size (12, 18, 20, 24, 26, 30, 48, 88 px),
-  750 to 772 KB per face; 88 px alone is 1.30 MB for three faces, although
-  only Fredoka is drawn that large (t-413). Until t-412, two of the three
+- Glyph bitmaps (generated `main.rs` on `main`): Slint rasterises each
+  embedded face at every collected size (12, 18, 20, 24, 26, 30, 48, 88 px;
+  12 is Slint's default, drawn by nothing), 750 to 772 KB per face; 88 px
+  alone is 1.30 MB for three faces, although only Fredoka is drawn that
+  large. Neither 1.18.1 nor 1.19.1 can choose sizes per face, so since
+  t-413 `build.rs` rewrites the generated code to keep each face at the
+  sizes `FACES` in `build/fonts.rs` lists (Fredoka 500: 18, 20, 48, 88;
+  Nunito 500: 20, 24; Nunito 600: 20, 26, 30): `.rodata` 2 807 928 →
+  1 281 552 B (−1.46 MiB), flash 67.8 % → 58.7 % of the partition, RAM
+  unchanged. The rewrite reads a layout that is not a public API: checked
+  on real 1.18.1 output, with the 1.19 family form taken from 1.19.1's
+  generated code. A size a face lost renders with its next smaller kept
+  size, or its smallest one when none is smaller, so larger (the renderer
+  picks the largest size not above the request). Hence the build fails
+  when Slint embeds a size no face of `FACES` lists or a listed size
+  disappears, and `just test` fails when the `Text` styles of `ui/` (read
+  by a text scan of the `.slint` files) differ from `FACES`, which covers
+  a new style at a size another face already has and a `Text` left at
+  Slint's 12 px default. Until t-412, two of the three
   faces were the same Nunito Medium: Slint 1.18.1 embeds the
   `default-font-family` query's face (Medium) under the last-imported
   path of that family and skips that file, so with SemiBold imported last
   it was never embedded and weight-600 text rendered as Medium on the
   board, not in the simulator. `ui/text.slint` now imports SemiBold
-  before Medium, and `build.rs` fails unless the generated code embeds
+  before Medium, and the build fails unless the generated code embeds
   exactly Fredoka 500, Nunito 500 and Nunito 600 (`.rodata` +12 KB). The
   order is a workaround for 1.18.1 and the check is the guarantee: it
   verifies which faces are embedded, not that each `Text` uses one. The

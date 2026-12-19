@@ -108,11 +108,19 @@ build time and the firmware's Slint features do not include
 - Glyph bitmaps (generated `main.rs` on `main`): each embedded face is
   rasterised at every collected size (12, 18, 20, 24, 26, 30, 48, 88 px),
   750 to 772 KB per face; 88 px alone is 1.30 MB for three faces, although
-  only Fredoka is drawn that large (t-413). Two of the three faces are the
-  same Nunito Medium: Slint 1.18.1 maps the `default-font-family` query
-  (Medium) to the last-imported Nunito path (SemiBold), so SemiBold is
-  never embedded and weight-600 text renders as Medium on the board, not
-  in the simulator (t-412).
+  only Fredoka is drawn that large (t-413). Until t-412, two of the three
+  faces were the same Nunito Medium: Slint 1.18.1 embeds the
+  `default-font-family` query's face (Medium) under the last-imported
+  path of that family and skips that file, so with SemiBold imported last
+  it was never embedded and weight-600 text rendered as Medium on the
+  board, not in the simulator. `ui/text.slint` now imports SemiBold
+  before Medium, and `build.rs` fails unless the generated code embeds
+  exactly Fredoka 500, Nunito 500 and Nunito 600 (`.rodata` +12 KB). The
+  order is a workaround for 1.18.1 and the check is the guarantee: it
+  verifies which faces are embedded, not that each `Text` uses one. The
+  variable `Nunito[wght]` font would avoid the bug (one file, one face per
+  weight used) but was not adopted, to keep the static instances and their
+  provenance; revisit both at the next Slint upgrade.
 - The gallery window and every window of the simulator keep a fixed size:
   the simulator restores it at each tick (it undoes the live-reload resize on
   Retina, and manual resizes too). Polling is a trade-off: a resize shows

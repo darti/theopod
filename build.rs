@@ -16,6 +16,54 @@ fn main() {
             .embed_resources(slint_build::EmbedResourcesKind::EmbedForSoftwareRenderer),
     )
     .unwrap();
+    check_embedded_fonts(&out.join("main.rs"));
+}
+
+/// Fails the build unless each face of `ui/text.slint` is embedded once.
+///
+/// Slint 1.18.1 maps the `default-font-family` query to the last-imported
+/// file of that family and rasterises the queried face under its path, so a
+/// wrong import order embeds Nunito Medium twice and SemiBold never
+/// (weight-600 text then renders as Medium on the board only).
+///
+/// The parser reads Slint's generated code, whose layout is not a public
+/// API; it was checked against slint-build 1.18.1. After a Slint upgrade,
+/// update it if it panics and recheck whether the import order still matters.
+// Regression (t-412): Nunito SemiBold was never embedded on the board.
+fn check_embedded_fonts(generated: &std::path::Path) {
+    const FORMAT: &str = "Slint's generated-code layout changed: update check_embedded_fonts \
+                          in build.rs (t-412)";
+    const EXPECTED: [(&str, u16); 3] = [("Fredoka", 500), ("Nunito", 500), ("Nunito", 600)];
+    let code = std::fs::read_to_string(generated).expect("read OUT_DIR/main.rs");
+    let mut faces: Vec<(String, u16)> = code
+        .split("sp :: BitmapFont {")
+        .skip(1)
+        .map(|font| {
+            let family = font
+                .split_once("family_name : sp :: Slice :: from_slice (\"")
+                .and_then(|(_, rest)| rest.split_once('"'))
+                .map(|(family, _)| family.to_owned())
+                .unwrap_or_else(|| panic!("BitmapFont family_name not found. {FORMAT}"));
+            let weight = font
+                .split_once("weight : ")
+                .and_then(|(_, rest)| rest.split_once("u16"))
+                .and_then(|(weight, _)| weight.trim().parse().ok())
+                .unwrap_or_else(|| panic!("BitmapFont weight not found. {FORMAT}"));
+            (family, weight)
+        })
+        .collect();
+    faces.sort();
+    let mut expected: Vec<(String, u16)> = EXPECTED
+        .iter()
+        .map(|(family, weight)| ((*family).to_owned(), *weight))
+        .collect();
+    expected.sort();
+    assert_eq!(
+        faces, expected,
+        "embedded fonts (family, weight) differ from EXPECTED in build.rs (t-412): update \
+         EXPECTED if a face was added to or removed from ui/text.slint, otherwise check the \
+         import order there (no BitmapFont at all means {FORMAT})"
+    );
 }
 
 /// Builds Helix AAC (LC, no SBR) and Helix MP3 for `audio-bench` (t-164, ADR-0026).

@@ -9,11 +9,16 @@
 // - so the literals below mirror the `Theme` sizes and weights: change
 //   them together, and never use a `Theme` size as a `font-size`;
 // - only the three faces used are imported (Nunito 500/600, Fredoka 500);
+//   `EXPECTED` in build.rs lists them too: change both together;
 // - `Charset` holds the characters runtime strings (titles) may use.
 
 import { Theme } from "theme.slint";
-import "fonts/Nunito-Medium.ttf";
+// SemiBold before Medium (t-412): Slint 1.18 embeds the default family's
+// queried face (Medium) under the last-imported path of that family and
+// skips that file, so Medium must come last or SemiBold is never embedded.
+// build.rs checks the embedded faces.
 import "fonts/Nunito-SemiBold.ttf";
+import "fonts/Nunito-Medium.ttf";
 import "fonts/Fredoka-Medium.ttf";
 
 // Grand, Fredoka 500 at 88 px: time picker, ringing screen. Never bold:

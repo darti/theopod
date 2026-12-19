@@ -27,6 +27,7 @@ mod audio;
 mod catalogue;
 mod covers;
 mod job;
+pub mod search;
 mod sync;
 mod transfer;
 pub mod wifi;

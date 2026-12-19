@@ -37,6 +37,7 @@ pub mod recovery;
 pub mod resume;
 #[cfg(test)]
 mod scale_tests;
+pub mod search;
 pub mod service;
 #[cfg(test)]
 mod show_scale_tests;

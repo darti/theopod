@@ -164,6 +164,7 @@ pub struct Backend {
     clock_synced: bool,
     alarm: Alarm,
     erase: erase::EraseRun,
+    search: search::FakeSearch,
 }
 
 impl Backend {
@@ -197,6 +198,7 @@ impl Backend {
             clock_synced: scenario != Scenario::NoWifi,
             alarm: Alarm::seed(library),
             erase: erase::EraseRun::default(),
+            search: search::FakeSearch::default(),
         }
     }
 
@@ -236,6 +238,7 @@ impl Backend {
         self.step_playback();
         self.step_alarm();
         self.erase.step();
+        self.search.step();
     }
 
     fn step_network(&mut self) {
@@ -542,6 +545,8 @@ mod erase;
 pub use erase::EraseStatus;
 #[path = "backend_periods.rs"]
 mod periods;
+#[path = "backend_search.rs"]
+mod search;
 #[path = "backend_unfollow.rs"]
 mod unfollow;
 

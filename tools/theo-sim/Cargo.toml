@@ -31,6 +31,8 @@ theo-drivers.workspace = true
 # Connection rules shared with the firmware (t-342); no `store`: the fake
 # backend keeps the known networks in memory.
 theo-wifi.workspace = true
+# The search screen's rules, shared with the firmware (t-343).
+theo-podcasts.workspace = true
 heapless.workspace = true
 png.workspace = true
 snafu = { workspace = true, features = ["std"] }

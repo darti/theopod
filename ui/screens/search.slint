@@ -1,0 +1,282 @@
+// Paramètres › Ajouter une émission (t-343): a search on the feed host, then
+// a tap follows a show. The keyboard (ADR-0056, `secret: false`, 64
+// characters) opens with the screen; ✓ (« Rechercher ») sends the query and
+// shows the answer under the field row, which shows the query and a tap on
+// it brings the keyboard back with the text kept.
+//
+// States (`Pod.search-state`): « Recherche… »; the rows (title on two lines
+// at most, « Ajouter » with a plus, or « Suivie » dimmed and not tappable);
+// « Aucune émission trouvée »; the Wi-Fi hint; « La recherche n'a pas
+// abouti » with « Réessayer », which resends the last query. A failed
+// follow shows « Impossible d'ajouter l'émission » in corail under the
+// field until the next search or follow.
+//
+// Focus: none. BOOT is the keyboard's ✓ (only for a query ready). PWR and
+// the header: keyboard after a search → the answer; otherwise back to
+// Paramètres. The query and the answer are kept until the screen is left.
+
+import { Theme } from "../theme.slint";
+import { TextTitle, TextBody, TextSmall } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Pod, SearchState, SearchResult, TextEdit } from "../pod.slint";
+import { Icon, Row, Button, ButtonKind, Keyboard } from "../components.slint";
+import { Header } from "common.slint";
+import { Notice, Notices, NoticeKind } from "notice.slint";
+
+// The screen's words, read by the UI tests.
+export global SearchCopy {
+    out property <string> title: "Ajouter une émission";
+    out property <string> submit: "Rechercher";
+    out property <string> searching: "Recherche…";
+    out property <string> add: "Ajouter";
+    out property <string> followed: "Suivie";
+    out property <string> none: "Aucune émission trouvée";
+    out property <string> offline: "Pas de Wi-Fi : connecte le pod dans Paramètres › Wi-Fi";
+    out property <string> failed: "La recherche n'a pas abouti";
+    out property <string> retry: "Réessayer";
+    out property <string> follow-failed: "Impossible d'ajouter l'émission";
+}
+
+// The screen's state, read by the UI tests. It lives here, not in the
+// screen, so the window (which builds the screen only while it is shown, to
+// keep its own init code small: ADR-0060) can open it and pass BOOT and PWR
+// to it.
+export global SearchScreen {
+    // The keyboard is shown.
+    in-out property <bool> asking;
+    in-out property <string> query;
+    // The last query sent from this screen; "" until one is, and after the
+    // screen is left. The answer is shown only for it.
+    in-out property <string> sent;
+
+    // Opened from Paramètres: nothing sent, the keyboard on an empty field.
+    public function open() {
+        root.sent = "";
+        root.query = "";
+        root.asking = true;
+    }
+
+    // BOOT: the keyboard's ✓.
+    public function boot() {
+        if (root.asking) {
+            root.accept();
+        }
+    }
+
+    // PWR and the header: false when the screen is to be left (its state is
+    // then dropped), true when it stays.
+    public function pwr() -> bool {
+        if (root.asking && root.sent != "") {
+            root.close-keyboard();
+            return true;
+        }
+        root.close-keyboard();
+        root.sent = "";
+        return false;
+    }
+
+    // The keyboard's ✓: sends a query ready, and closes the keyboard.
+    public function accept() {
+        if (!TextEdit.query-ready(root.query)) {
+            return;
+        }
+        root.send(root.query);
+        root.close-keyboard();
+    }
+
+    public function send(query: string) {
+        root.sent = query;
+        Pod.search(query);
+    }
+
+    // Also called by the window when the alarm rings or the screen changes:
+    // the field must not keep BOOT and PWR (t-390).
+    public function close-keyboard() {
+        root.asking = false;
+    }
+}
+
+export component Search inherits Rectangle {
+    in property <bool> wide;
+    callback back();
+
+    property <int> max-query: 64;
+    property <length> pad: Theme.s2;
+    property <length> pitch: Theme.show-row-height + Theme.s2;
+    property <string> sent: SearchScreen.sent;
+    property <bool> follow-line: Pod.follow-failed && root.sent != "";
+    property <length> body-y: root.pad + Theme.show-row-height + Theme.s2
+        + (root.follow-line ? 36px : 0px);
+    property <int> count: Pod.search-results.length;
+
+    // The keyboard back on the query sent (a tap on the field row). The next
+    // answer shows from the top: the list goes back to it here, as the query
+    // may be sent by BOOT from the window, which cannot reach the list. The
+    // field row is at the top of the list: tapping it scrolled the list
+    // there already, or nearly.
+    function ask(text: string) {
+        list.content-y = 0px;
+        SearchScreen.query = text;
+        SearchScreen.asking = true;
+    }
+
+    // PWR and the header.
+    function pwr() {
+        if (!SearchScreen.pwr()) {
+            root.back();
+        }
+    }
+
+    VerticalLayout {
+        header := Header {
+            title: SearchCopy.title;
+            back => { root.pwr(); }
+        }
+        if root.visible && !SearchScreen.asking && Notices.kind != NoticeKind.none: Notice { }
+        Rectangle {
+            vertical-stretch: 1;
+
+            list := Flickable {
+                width: parent.width;
+                height: parent.height;
+                visible: !SearchScreen.asking;
+                content-height: root.body-y + max(1, root.count) * root.pitch;
+
+                // The query, a tap edits it.
+                field := Row {
+                    x: Theme.list-margin;
+                    y: root.pad;
+                    width: parent.width - 2 * Theme.list-margin;
+                    height: Theme.show-row-height;
+                    clicked => { root.ask(root.sent); }
+                    HorizontalLayout {
+                        padding-left: Theme.s4;
+                        padding-right: Theme.s3;
+                        spacing: Theme.s3;
+                        TextBody {
+                            text: root.sent;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+
+                if root.follow-line: follow-failed := TextSmall {
+                    x: Theme.list-margin + Theme.s2;
+                    y: root.pad + Theme.show-row-height + Theme.s1;
+                    width: parent.width - 2 * Theme.list-margin - Theme.s2;
+                    height: 28px;
+                    text: SearchCopy.follow-failed;
+                    color: Theme.corail;
+                    vertical-alignment: center;
+                }
+
+                if root.sent != "" && (Pod.search-state == SearchState.searching
+                    || Pod.search-state == SearchState.idle): searching := TextBody {
+                    x: Theme.list-margin + Theme.s2;
+                    y: root.body-y;
+                    width: parent.width - 2 * Theme.list-margin - Theme.s2;
+                    height: Theme.show-row-height;
+                    text: SearchCopy.searching;
+                    color: Theme.galet;
+                    vertical-alignment: center;
+                }
+
+                if root.sent != "" && Pod.search-state == SearchState.done && root.count == 0: none := TextBody {
+                    x: Theme.list-margin + Theme.s2;
+                    y: root.body-y;
+                    width: parent.width - 2 * Theme.list-margin - Theme.s2;
+                    height: Theme.show-row-height;
+                    text: SearchCopy.none;
+                    color: Theme.galet;
+                    vertical-alignment: center;
+                }
+
+                if root.sent != "" && Pod.search-state == SearchState.offline: offline := TextBody {
+                    x: Theme.list-margin + Theme.s2;
+                    y: root.body-y;
+                    width: parent.width - 2 * Theme.list-margin - Theme.s2;
+                    height: Theme.show-row-height + Theme.s4;
+                    text: SearchCopy.offline;
+                    color: Theme.corail;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+
+                if root.sent != "" && Pod.search-state == SearchState.failed: failed := TextBody {
+                    x: Theme.list-margin + Theme.s2;
+                    y: root.body-y;
+                    width: parent.width - 2 * Theme.list-margin - Theme.s2;
+                    height: Theme.show-row-height / 2;
+                    text: SearchCopy.failed;
+                    color: Theme.corail;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+
+                if root.sent != "" && Pod.search-state == SearchState.failed: retry := Button {
+                    x: Theme.list-margin + Theme.s2;
+                    y: root.body-y + Theme.show-row-height / 2 + Theme.s1;
+                    height: Theme.touch-min;
+                    text: SearchCopy.retry;
+                    clicked => {
+                        list.content-y = 0px;
+                        SearchScreen.send(root.sent);
+                    }
+                }
+
+                for result[i] in Pod.search-results: row := Row {
+                    visible: root.sent != "" && Pod.search-state == SearchState.done;
+                    x: Theme.list-margin;
+                    y: root.body-y + i * root.pitch;
+                    width: parent.width - 2 * Theme.list-margin;
+                    height: Theme.show-row-height;
+                    enabled: !result.followed;
+                    clicked => { Pod.follow-show(result.feed); }
+                    HorizontalLayout {
+                        padding-left: Theme.s4;
+                        padding-right: Theme.s3;
+                        spacing: Theme.s3;
+                        title := TextTitle {
+                            text: result.title;
+                            color: row.ink;
+                            // 2 lines at most (Nunito 26 px: 1.364 em), the
+                            // last one elides; the row is 80 px high.
+                            wrap: word-wrap;
+                            overflow: elide;
+                            max-height: 72px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        if !result.followed: VerticalLayout {
+                            alignment: center;
+                            Icon { source: Icons.plus; color: row.ink; }
+                        }
+                        TextSmall {
+                            text: result.followed ? SearchCopy.followed : SearchCopy.add;
+                            color: row.ink;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            if SearchScreen.asking: Keyboard {
+                y: Theme.s2;
+                width: parent.width;
+                height: parent.height - Theme.s2 - Theme.list-margin;
+                reach: Theme.list-margin;
+                wide: root.wide;
+                secret: false;
+                placeholder: SearchCopy.submit;
+                text <=> SearchScreen.query;
+                max-length: root.max-query;
+                ready: TextEdit.query-ready(SearchScreen.query);
+                key(key) => { Pod.keyboard-key(key); }
+                erase => { Pod.keyboard-erase(); }
+                accepted => { SearchScreen.accept(); }
+                cancelled => { root.pwr(); }
+            }
+        }
+    }
+}

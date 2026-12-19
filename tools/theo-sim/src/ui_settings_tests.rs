@@ -1,8 +1,8 @@
 //! Paramètres (t-341): opened from the Accueil's tile (t-428, the Library's
 //! gear before); Wi-Fi opens its screen (t-342, `ui_wifi_tests.rs`),
-//! erasing its confirmation (t-384, `ui_erase_tests.rs`); adding a show is
-//! not active yet. PWR and the header go back to the Accueil; BOOT does
-//! nothing.
+//! erasing its confirmation (t-384, `ui_erase_tests.rs`), adding a show its
+//! search (t-343, `ui_search_tests.rs`). PWR and the header go back to the
+//! Accueil; BOOT does nothing.
 //!
 //! From the Accueil, BOOT opens Podcasts and a second BOOT the show
 //! (`select-show 1`); on Paramètres both do nothing.
@@ -111,21 +111,6 @@ fn ui_settings_header_tap_goes_back() {
     let ui = settings_ui(PORTRAIT);
     ui.open_settings();
     ui.tap_id("Settings::header", 0);
-    ui.boot(); // Podcasts.
-    ui.boot(); // The show.
-
-    assert_that!(ui.calls()).is_equal_to(vec!["select-show 1".to_owned()]);
-}
-
-/// A tap on the inactive row stays on Paramètres: PWR then goes back to
-/// the Accueil.
-#[test]
-fn ui_settings_inactive_row_stays_on_settings() {
-    let ui = settings_ui(PORTRAIT);
-    ui.open_settings();
-    ui.tap_id("Settings::add-show", 0);
-    ui.boot();
-    ui.pwr();
     ui.boot(); // Podcasts.
     ui.boot(); // The show.
 

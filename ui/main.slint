@@ -13,7 +13,7 @@
 // (ADR-0008). Navigation is presentation state, kept here; `Pod` holds the
 // domain state (ADR-0034).
 
-export { Pod, Show, Period, Episode, DownloadState, PlaybackState, NetworkState, EraseState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing, WifiState, WifiNetwork, TextEdit } from "pod.slint";
+export { Pod, Show, Period, Episode, DownloadState, PlaybackState, NetworkState, EraseState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing, WifiState, WifiNetwork, SearchState, SearchResult, TextEdit } from "pod.slint";
 
 import { Pod, AlarmRing, EraseState } from "pod.slint";
 import { Theme } from "theme.slint";
@@ -34,13 +34,14 @@ import { AlarmPlaylist } from "screens/alarm-playlist.slint";
 import { AlarmRinging } from "screens/alarm-ring.slint";
 import { Settings } from "screens/settings.slint";
 import { Wifi, WifiScreen } from "screens/wifi.slint";
+import { Search, SearchScreen } from "screens/search.slint";
 import { Unfollow } from "screens/unfollow.slint";
 import { EraseAll } from "screens/erase.slint";
 
 // `episodes` is an opened show, at the level `Pod` selected (`level`);
 // `unfollow` confirms unfollowing it; `erase` confirms erasing every
 // episode.
-enum Screen { home, library, episodes, unfollow, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi, erase }
+enum Screen { home, library, episodes, unfollow, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi, search, erase }
 enum Level { years, months, episodes }
 
 export component MainWindow inherits Window {
@@ -77,11 +78,15 @@ export component MainWindow inherits Window {
         // PWR reach the alarm (t-390).
         if (root.ring != AlarmRing.idle) {
             wifi.close-keyboard();
+            SearchScreen.close-keyboard();
         }
     }
     changed screen => {
         if (root.screen != Screen.wifi) {
             wifi.close-keyboard();
+        }
+        if (root.screen != Screen.search) {
+            SearchScreen.close-keyboard();
         }
     }
 
@@ -212,9 +217,10 @@ export component MainWindow inherits Window {
             alarm-playlist.activate();
         } else if (root.screen == Screen.settings) {
             // Its own branch, or BOOT would reach Lecture's play/pause.
-            // MVP: t-343 activates « Ajouter une émission » here.
         } else if (root.screen == Screen.wifi) {
             wifi.boot();
+        } else if (root.screen == Screen.search) {
+            SearchScreen.boot();
         } else {
             player.activate();
         }
@@ -242,6 +248,10 @@ export component MainWindow inherits Window {
             root.screen = Screen.home;
         } else if (root.screen == Screen.wifi) {
             wifi.pwr();
+        } else if (root.screen == Screen.search) {
+            if (!SearchScreen.pwr()) {
+                root.screen = Screen.settings;
+            }
         } else if (root.screen == Screen.alarm-day || root.screen == Screen.alarm-period) {
             root.screen = Screen.alarm;
         } else if (root.screen == Screen.alarm-playlist) {
@@ -257,7 +267,7 @@ export component MainWindow inherits Window {
 
     // The keyboard's field takes the focus when it opens (t-390); when it
     // closes the focus is gone with it, so BOOT and PWR come back here.
-    property <bool> keyboard-open: WifiScreen.asking;
+    property <bool> keyboard-open: WifiScreen.asking || SearchScreen.asking;
     changed keyboard-open => {
         if (!root.keyboard-open) {
             keys.focus();
@@ -441,7 +451,8 @@ export component MainWindow inherits Window {
                 can-unfollow: root.first-episodes;
                 unfollow => { root.ask-unfollow(); }
             }
-            unfollow := Unfollow {
+            // Built only while shown, like Ajouter une émission (ADR-0060).
+            if root.screen == Screen.unfollow: unfollow := Unfollow {
                 // Explicit bounds: a screen's layout constraints must not reach
                 // the window, whose width picks the layout (`wide`): a binding loop.
                 min-width: 0px;
@@ -452,7 +463,6 @@ export component MainWindow inherits Window {
                 max-height: 100000px;
                 preferred-height: 0px;
                 vertical-stretch: 1;
-                visible: root.screen == Screen.unfollow;
                 show-title: root.show-title;
                 episode-count: Lookup.show-episodes();
                 // Unfollows only the show the backend holds: its years are
@@ -497,9 +507,14 @@ export component MainWindow inherits Window {
                     wifi.open();
                     root.screen = Screen.wifi;
                 }
+                add-show => {
+                    SearchScreen.open();
+                    root.screen = Screen.search;
+                }
                 erase => { root.screen = Screen.erase; }
             }
-            erase := EraseAll {
+            // Built only while shown, like Ajouter une émission (ADR-0060).
+            if root.screen == Screen.erase: erase := EraseAll {
                 // Explicit bounds: a screen's layout constraints must not reach
                 // the window, whose width picks the layout (`wide`): a binding loop.
                 min-width: 0px;
@@ -510,7 +525,6 @@ export component MainWindow inherits Window {
                 max-height: 100000px;
                 preferred-height: 0px;
                 vertical-stretch: 1;
-                visible: root.screen == Screen.erase;
                 ready: Pod.storage-ready;
                 cancel => { root.screen = Screen.settings; }
                 // Its progress and failure: a banner (`Pod.erase-state`,
@@ -533,6 +547,22 @@ export component MainWindow inherits Window {
                 preferred-height: 0px;
                 vertical-stretch: 1;
                 visible: root.screen == Screen.wifi;
+                wide: root.wide;
+                back => { root.screen = Screen.settings; }
+            }
+            // Built only while shown: its state is in `SearchScreen`
+            // (ADR-0060).
+            if root.screen == Screen.search: search := Search {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
                 wide: root.wide;
                 back => { root.screen = Screen.settings; }
             }

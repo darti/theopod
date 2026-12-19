@@ -111,6 +111,26 @@
 // - `wifi-forget(ssid)` forgets a known network (leaving it when joined);
 //   `wifi-cancel()` abandons the attempt in progress. Callbacks ignore an
 //   empty or over-long (> 32 bytes) ssid.
+//
+// Show search (t-343, ADR-0034). The rules live in
+// `crates/theo-podcasts/src/search.rs` (`Screen`), shared by the simulator
+// and the firmware; the UI only shows its view. Firmware binding:
+// src/search_ui.rs (pushed on the 250 ms tick).
+// - `search(query)`: sends the trimmed query (1..=64 bytes; the UI only
+//   offers a non-blank one) to the feed host and answers in
+//   `search-state` / `search-results`; a new call drops the older answer.
+// - `search-state`: `idle` before any search; `searching` until the answer
+//   (`failed` after 30 s without one); `done` with `search-results` (at
+//   most 20 rows, possibly none); `offline` when the pod has no network (the
+//   screen points to Paramètres › Wi-Fi); `failed` for any other failure.
+// - `search-results`: the last answer's rows, empty outside `done`.
+//   `followed` is true for a show the pod already follows, also one
+//   followed from this screen since.
+// - `follow-show(feed)`: follows the show of `feed` (a `search-results`
+//   row's `feed`) and adds it to the Library; following one already
+//   followed changes nothing. The row turns `followed` on success; on
+//   failure `follow-failed` is true until the next `search` or
+//   `follow-show`.
 
 export enum DownloadState { queued, downloading, downloaded, failed }
 export enum PlaybackState { stopped, playing, paused }
@@ -125,6 +145,8 @@ export enum AlarmWeek { a, b }
 export enum AlarmRing { idle, ringing, snoozed }
 
 export enum WifiState { offline, connecting, connected, wrong-password, unreachable }
+
+export enum SearchState { idle, searching, done, offline, failed }
 
 export struct Show { id: int, title: string, unplayed: int }
 
@@ -145,6 +167,10 @@ export struct Episode {
 export struct AlarmDay { enabled: bool, minute: int }
 
 export struct WifiNetwork { ssid: string, secured: bool, known: bool, rejected: bool, bars: int }
+
+// A show found by `search`: its title, its feed (the id for `follow-show`)
+// and whether the pod follows it.
+export struct SearchResult { title: string, feed: string, followed: bool }
 
 export struct WakeEpisode {
     id: int,
@@ -255,6 +281,14 @@ export global Pod {
     callback wifi-connect(string, string);
     callback wifi-forget(string);
     callback wifi-cancel();
+
+    // Where the last `search` stands (t-343).
+    in property <SearchState> search-state;
+    in property <[SearchResult]> search-results;
+    // The last `follow-show` failed.
+    in property <bool> follow-failed;
+    callback search(string);
+    callback follow-show(string);
     // The keyboard (ADR-0056): one character (or " ") typed at the field's
     // cursor, or the character before it erased.
     callback keyboard-key(string);
@@ -271,4 +305,7 @@ export global TextEdit {
     // Whether `text` is a valid WPA password: 8..=63 printable ASCII
     // characters or 64 hex digits.
     pure callback passphrase-valid(string) -> bool;
+    // Whether `text` is a query `search` takes (t-343): not blank once
+    // trimmed, at most 64 bytes (`theo_podcasts::search::query_url`).
+    pure callback query-ready(string) -> bool;
 }

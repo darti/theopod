@@ -27,8 +27,17 @@ use self::walks::{Walk, WalkDriver};
 use super::{network, player, storage};
 
 /// What the UI asks of the catalogue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
+    /// Follow the show of this feed, found by a search (t-343); the
+    /// outcome is read back with [`followed`], with `round`. Boxed: the
+    /// queue's slots stay small.
+    Follow {
+        feed: Box<heapless::String<256>>,
+        /// The caller's search round when the follow was asked: its
+        /// outcome tells an older round's follow from a current one.
+        round: u32,
+    },
     /// Mark this episode played.
     MarkRead(EpisodeId),
     /// Stop following this show, then purge it in background steps
@@ -68,6 +77,16 @@ pub struct Cover {
 }
 
 static ACTIONS: Channel<CriticalSectionRawMutex, Action, 8> = Channel::new();
+/// An ended [`Action::Follow`].
+pub struct Followed {
+    pub feed: Box<heapless::String<256>>,
+    /// The follow's `round`.
+    pub round: u32,
+    /// The show is followed now.
+    pub ok: bool,
+}
+static FOLLOWED: Mutex<CriticalSectionRawMutex, RefCell<heapless::Deque<Followed, 4>>> =
+    Mutex::new(RefCell::new(heapless::Deque::new()));
 /// Swapped whole: the lock only ever clones or replaces the pointer, so no
 /// conversion or free runs with interrupts masked.
 static SNAPSHOT: Mutex<CriticalSectionRawMutex, RefCell<Option<Arc<Snapshot>>>> =
@@ -115,6 +134,11 @@ const MAX_PERIOD_PAGES: u32 = 8;
 /// Queues `action`; false when the queue is full (the UI drops it).
 pub fn send(action: Action) -> bool {
     ACTIONS.try_send(action).is_ok()
+}
+
+/// The oldest ended [`Action::Follow`] not read yet.
+pub fn followed() -> Option<Followed> {
+    FOLLOWED.lock(|done| done.borrow_mut().pop_front())
 }
 
 /// Forgets the unfollowed shows' episodes from now on, one step per turn of
@@ -362,6 +386,19 @@ async fn run() {
 
 async fn act(action: Action) {
     match action {
+        Action::Follow { feed, round } => {
+            // `follow` triggers the sync that lists the show.
+            let ok = crate::podcasts::follow((*feed).clone()).await.is_ok();
+            if !ok {
+                log::warn!("library: show of {feed} not followed");
+            }
+            // A refused outcome is freed outside the lock.
+            let refused =
+                FOLLOWED.lock(|done| done.borrow_mut().push_back(Followed { feed, round, ok }));
+            if refused.is_err() {
+                log::warn!("library: follow outcome dropped, none read");
+            }
+        }
         Action::MarkRead(id) => {
             if network::mark_read(id).await.is_err() {
                 log::warn!("library: episode {} not marked read", id.0);

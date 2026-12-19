@@ -51,6 +51,7 @@ impl KeyEdit {
 pub fn connect_edit(edit: &TextEdit<'_>) {
     // Nothing logged: `text` is a password.
     edit.on_passphrase_valid(|text| Passphrase::new(&text).is_ok());
+    edit.on_query_ready(|text| theo_podcasts::search::query_url(&text).is_ok());
 }
 
 /// Relays the keyboard's keys of `pod` to `window`, after the handler that

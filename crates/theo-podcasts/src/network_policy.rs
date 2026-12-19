@@ -8,6 +8,8 @@ pub enum Purpose {
     Audio,
     /// A show cover image (ADR-0045).
     Cover,
+    /// A show search query on the feed host (t-343).
+    Search,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Root {
@@ -49,6 +51,7 @@ pub fn endpoint(url: &str, purpose: Purpose) -> Result<Endpoint<'_>, Error> {
         (Purpose::Audio, "rss-rf.aerion.me") if path.starts_with("/audio/") && path.len() > 7 => {
             Root::GtsR4
         }
+        (Purpose::Search, "rss-rf.aerion.me") if path.starts_with("/search/?query=") => Root::GtsR4,
         (Purpose::Audio, "media.radiofrance-podcast.net") => Root::IsrgX1,
         // `/<uuid>/<file>`, answered by a 302 to the media host; same
         // ISRG Root X1 chain, audio only (ADR-0033).

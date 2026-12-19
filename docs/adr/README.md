@@ -59,3 +59,5 @@
 | [0055](0055-a-finished-episode-is-marked-read.md) | A finished episode is marked read | Accepted; board-checked |
 | [0056](0056-two-level-keyboard.md) | Two-level keyboard on a Slint text field | Accepted; board check pending; supersedes ADR-0054's grid and ADR-0049's typed / erased contract |
 | [0058](0058-home-screen-as-the-root.md) | Home screen as the root of navigation | Accepted; board check pending |
+| [0059](0059-search-shows-on-aerion-me.md) | Search shows on aerion.me | Accepted; board check pending |
+| [0060](0060-rare-screens-built-on-demand.md) | Rare screens built on demand | Accepted; board check pending |

@@ -3,6 +3,7 @@
 mod bind;
 mod bind_alarm;
 mod bind_keyboard;
+mod bind_search;
 mod bind_wifi;
 mod keys;
 mod zoom;
@@ -52,6 +53,7 @@ struct Sim {
     backend: Rc<RefCell<Backend>>,
     models: Rc<PodModels>,
     alarm_models: AlarmModels,
+    search: Rc<bind_search::Search>,
     clock: RefCell<Clock>,
     rotation: RefCell<Rotation>,
     boot: RefCell<Boot>,
@@ -70,8 +72,9 @@ struct Sim {
 impl Sim {
     /// Writes the backend into both windows; only the tick calls it (4 Hz).
     fn refresh(&self) {
-        let backend = self.backend.borrow();
+        let mut backend = self.backend.borrow_mut();
         if let Some(device) = self.device.upgrade() {
+            self.search.push(&mut backend, &device.global::<Pod>());
             bind::push(&backend, &self.models, &device.global::<Pod>());
             bind_alarm::push(&backend, &self.alarm_models, &device.global::<Pod>());
             bind_wifi::push(&backend.wifi().view(), &device.global::<Pod>());
@@ -462,6 +465,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let models = Rc::new(PodModels::install(&device.global::<Pod>()));
     bind::connect(&backend, &device.global::<Pod>());
     bind_wifi::connect(&backend, &device.global::<Pod>());
+    let search = bind_search::Search::install(&device.global::<Pod>());
+    bind_search::Search::connect(&search, &backend, &device);
     bind_keyboard::connect_edit(&device.global::<TextEdit>());
     bind_keyboard::connect_keys(&device.global::<Pod>(), &device);
     let alarm_models = AlarmModels::install(&device.global::<Pod>());
@@ -472,6 +477,7 @@ fn main() -> Result<(), slint::PlatformError> {
         backend,
         models,
         alarm_models,
+        search,
         clock: RefCell::new(Clock::new(started)),
         rotation: RefCell::new(Rotation::new()),
         boot: RefCell::new(Boot::new(LONG_PRESS_MS)),

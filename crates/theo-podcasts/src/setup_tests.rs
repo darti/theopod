@@ -177,3 +177,16 @@ fn setup_parse_erase_takes_no_argument() {
     assert!(parse("ERASE 1").is_err());
     assert!(parse("erase").is_err());
 }
+
+#[test]
+fn setup_parses_search_query() {
+    // Regression (t-343): the bench search takes the query after `SEARCH `.
+    assert!(matches!(
+        parse("SEARCH les odyssees"),
+        Ok(SetupCommand::Search(query)) if query == "les odyssees"
+    ));
+    assert!(parse("SEARCH").is_err());
+    assert!(parse("SEARCH    ").is_err());
+    let long = std::format!("SEARCH {}", "a".repeat(65));
+    assert!(parse(&long).is_err());
+}

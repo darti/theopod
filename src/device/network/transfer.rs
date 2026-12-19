@@ -24,6 +24,7 @@ use theo_podcasts::{
     network_policy::{Purpose, Redirects, ResponseHeaders, Root, endpoint, log_host},
     recorded::Recorded,
     runtime::{Command, FEED_CHUNK, FeedChunk, Reply, audio_chunk},
+    search::SEARCH_MAX_BODY,
     worker::{self, Error},
 };
 struct StrictVerifier<'a>(embedded_tls::webpki::CertVerifier<'a, Aes128GcmSha256, Clock, 4096>);
@@ -298,8 +299,9 @@ pub(super) async fn transfer(
                 })
                 .await?;
             }
-            // The body is kept in PSRAM, not handed to storage (t-265).
-            Purpose::Cover => buffers.cover.clear(),
+            // The body is kept in PSRAM, not handed to storage (t-265); a
+            // search answer too, in the same buffer (t-343).
+            Purpose::Cover | Purpose::Search => buffers.cover.clear(),
         }
         let mut body = Body {
             reader: response.body().reader(),
@@ -444,19 +446,27 @@ impl<B: Read> theo_podcasts::body::BodyRead for Body<'_, B> {
 struct Store<'t> {
     purpose: Purpose,
     timing: &'t Timing,
-    /// Where a cover body accumulates, up to [`COVER_MAX_JPEG`].
+    /// Where a cover body accumulates, up to [`COVER_MAX_JPEG`], or a
+    /// search answer, up to [`SEARCH_MAX_BODY`].
     cover: &'t mut Vec<u8, &'static esp_alloc::ExternalMemory>,
 }
 impl theo_podcasts::body::ChunkSink for Store<'_> {
     async fn store(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let (purpose, n) = (self.purpose, bytes.len());
-        if purpose == Purpose::Cover {
-            if self.cover.len().saturating_add(n) > COVER_MAX_JPEG {
-                return Err(protocol("cover over its size limit"));
+        let limit = match purpose {
+            Purpose::Cover => Some((COVER_MAX_JPEG, "cover over its size limit", "cover buffer")),
+            Purpose::Search => Some((
+                SEARCH_MAX_BODY,
+                "search over its size limit",
+                "search buffer",
+            )),
+            Purpose::Feed | Purpose::Audio => None,
+        };
+        if let Some((limit, over, buffer)) = limit {
+            if self.cover.len().saturating_add(n) > limit {
+                return Err(protocol(over));
             }
-            self.cover
-                .try_reserve(n)
-                .map_err(|_| protocol("cover buffer"))?;
+            self.cover.try_reserve(n).map_err(|_| protocol(buffer))?;
             self.cover.extend_from_slice(bytes);
             return Ok(());
         }
@@ -485,7 +495,7 @@ impl theo_podcasts::body::ChunkSink for Store<'_> {
                     (piece, Command::DownloadChunk(chunk))
                 }
                 // Kept in `cover` above, before any storage request.
-                Purpose::Cover => return Err(protocol("cover purpose")),
+                Purpose::Cover | Purpose::Search => return Err(protocol("body purpose")),
             };
             match (purpose, request(command).await?) {
                 (Purpose::Feed, Reply::Consumed(used)) if used > 0 && used <= piece => {

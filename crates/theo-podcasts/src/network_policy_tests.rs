@@ -336,3 +336,19 @@ mod cover {
             .is_equal_to(Some(Error::Authority));
     }
 }
+
+#[test]
+fn search_endpoint_accepts_only_search_path() {
+    let e = endpoint("https://rss-rf.aerion.me/search/?query=x", Purpose::Search).unwrap();
+    assert_eq!(e.root, Root::GtsR4);
+    assert_eq!(
+        endpoint(FEED, Purpose::Search).unwrap_err(),
+        Error::Authority
+    );
+    assert_eq!(
+        endpoint("https://evil.example/search/?query=x", Purpose::Search).unwrap_err(),
+        Error::Authority
+    );
+    assert!(endpoint("https://rss-rf.aerion.me/search/?query=x", Purpose::Feed).is_err());
+    assert!(Redirects::new("https://rss-rf.aerion.me/search/?query=x", Purpose::Search).is_ok());
+}

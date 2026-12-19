@@ -4,7 +4,8 @@
 //! [`super::catalogue_ready`] (DHCP up and a trusted time), checked before
 //! each one; a job already running when the link drops fails on its own
 //! bounded network waits, and a radio action (scan, connect, disconnect)
-//! cuts it the same way (t-342).
+//! cuts it the same way (t-342). A show search cuts it too, and is served
+//! between jobs (t-343, ADR-0059).
 use core::sync::atomic::Ordering;
 use embassy_net::Stack;
 use embassy_time::{Duration, Instant};
@@ -15,7 +16,7 @@ use theo_podcasts::{
 
 use super::{
     SPACE, STATUS, STOP, SYNC, StackState, TRUST_CHANGED, audio::AudioIo, catalogue_ready, covers,
-    domain, idle, job, sync::synchronize, transfer, transfer::Buffers,
+    domain, idle, job, search, sync::synchronize, transfer, transfer::Buffers,
 };
 
 /// Recovery, then the job loop; never ends the radio but on STOP.
@@ -57,6 +58,8 @@ pub(super) async fn park(result: Result<(), Error>) -> Result<(), Error> {
         Err(error) => log::warn!("network: catalogue stopped: {error:?}"),
     }
     loop {
+        // No catalogue to mark the followed shows: a search fails at once.
+        search::refuse();
         idle(86400).await?;
     }
 }
@@ -66,6 +69,8 @@ async fn jobs(stack: Stack<'_>, buffers: &mut Buffers) -> Result<(), Error> {
     let mut failure = 0usize;
     let mut next_sync = Instant::now();
     let mut download_after = None;
+    // End of a backoff a show search interrupted (ADR-0059).
+    let mut retry_at: Option<Instant> = None;
     let mut reported_heals = esp_radio::wifi::tx_heals();
     let mut reported_faults = transfer::TRANSPORT_FAULTS.load(Ordering::Relaxed);
     loop {
@@ -78,9 +83,27 @@ async fn jobs(stack: Stack<'_>, buffers: &mut Buffers) -> Result<(), Error> {
             waiting = false;
         }
         if !catalogue_ready() {
+            // A search wakes this too, and is answered at once.
+            search::refuse();
             // DHCP up and a trusted time both wake this.
             idle(60).await?;
             continue;
+        }
+        if let Some((ticket, query)) = search::take() {
+            search::serve(stack, buffers, ticket, query).await?;
+            continue;
+        }
+        // The rest of a backoff a search interrupted; a search may
+        // interrupt it again.
+        if let Some(until) = retry_at.take() {
+            let left = until.saturating_duration_since(Instant::now()).as_secs();
+            if left > 0 {
+                idle(left).await?;
+                if search::pending() {
+                    retry_at = Some(until);
+                }
+                continue;
+            }
         }
         // Seen by the radio: it cuts the job before a scan or a switch.
         let running = job::Job::start();
@@ -164,10 +187,18 @@ async fn jobs(stack: Stack<'_>, buffers: &mut Buffers) -> Result<(), Error> {
                     STATUS.store(6, Ordering::Release);
                     continue;
                 }
+                // Cut by a show search (the cut reads as `Network`): serve
+                // it, then pick the job up again without a backoff
+                // (ADR-0029, ADR-0059). Any other error keeps its backoff.
+                if matches!(error, Error::Network) && search::pending() {
+                    continue;
+                }
                 if matches!(error, Error::Trust) {
                     STATUS.store(7, Ordering::Release);
                     TRUST_CHANGED.store(false, Ordering::Release);
                     while !TRUST_CHANGED.swap(false, Ordering::AcqRel) {
+                        // A search would meet the same rejection: it fails.
+                        search::refuse();
                         idle(86400).await?;
                     }
                 } else {
@@ -181,8 +212,13 @@ async fn jobs(stack: Stack<'_>, buffers: &mut Buffers) -> Result<(), Error> {
                         + esp_hal::rng::Rng::new().random() as u64 % 6;
                     failure = failure.saturating_add(1);
                     // `WAKE` also ends it once a radio action that cut the
-                    // job is over.
+                    // job is over. A search only interrupts it: the rest
+                    // of the backoff follows the search.
+                    let until = Instant::now() + Duration::from_secs(seconds);
                     idle(seconds).await?;
+                    if search::pending() {
+                        retry_at = Some(until);
+                    }
                 }
             }
         }

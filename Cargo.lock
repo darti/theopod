@@ -6276,6 +6276,7 @@ dependencies = [
  "speculoos",
  "theo-alarm",
  "theo-drivers",
+ "theo-podcasts",
  "theo-text",
  "theo-wifi",
 ]

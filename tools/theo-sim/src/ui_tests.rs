@@ -46,6 +46,9 @@ mod keyboard;
 #[path = "ui_wifi_tests.rs"]
 mod wifi;
 
+#[path = "ui_search_tests.rs"]
+mod search;
+
 #[path = "ui_clock_tests.rs"]
 mod clock;
 

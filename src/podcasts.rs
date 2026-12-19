@@ -86,6 +86,37 @@ pub async fn erase_all() -> Result<(), ()> {
         }
     }
 }
+/// Bench `SEARCH <query>`: sends it like the screen, then logs the rows of
+/// its answer (t-343). Polled every 250 ms for 30 s, like the screen.
+async fn search(query: &str) -> Result<(), ()> {
+    let ticket = network::search::request(query).ok_or(())?;
+    for _ in 0..120 {
+        Timer::after_millis(250).await;
+        let Some(answer) = network::search::answer().filter(|a| a.ticket == ticket) else {
+            continue;
+        };
+        match &answer.outcome {
+            Ok(hits) => {
+                log::info!("podcasts: SEARCH {query}: {} show(s)", hits.len());
+                for hit in hits {
+                    log::info!(
+                        "podcasts:   {} — {}{}",
+                        hit.title,
+                        hit.feed,
+                        if hit.followed { " (followed)" } else { "" }
+                    );
+                }
+                return Ok(());
+            }
+            Err(phase) => {
+                log::warn!("podcasts: SEARCH {query}: {phase:?}");
+                return Err(());
+            }
+        }
+    }
+    log::warn!("podcasts: SEARCH {query}: no answer in 30 s");
+    Err(())
+}
 #[embassy_executor::task]
 async fn setup(usb: USB_DEVICE<'static>) {
     // Receive only. Serial log transmission stays with the existing logger.
@@ -149,6 +180,7 @@ async fn setup(usb: USB_DEVICE<'static>) {
                         };
                         network::wifi::request(request).map(|_| ()).ok_or(())
                     }
+                    Ok(SetupCommand::Search(query)) => search(&query).await,
                     Err(_) => Err(()),
                 };
                 if result.is_err() {

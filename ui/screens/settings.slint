@@ -1,7 +1,6 @@
 // Paramètres (t-341), opened from the Accueil's tile: Wi-Fi (t-342), adding
-// a show and erasing every episode (t-384, its confirmation in
-// erase.slint). Adding a show is not active yet: it comes with t-343,
-// which extends `ui/pod.slint`.
+// a show (t-343, search.slint) and erasing every episode (t-384, its
+// confirmation in erase.slint).
 //
 // Focus: none. BOOT does nothing; PWR and the header go back to the
 // Accueil.
@@ -45,6 +44,7 @@ export component Settings inherits Rectangle {
     in property <bool> wide;
     callback back();
     callback wifi();
+    callback add-show();
     callback erase();
 
     VerticalLayout {
@@ -67,11 +67,10 @@ export component Settings inherits Rectangle {
                 label: "Wi-Fi";
                 clicked => { root.wifi(); }
             }
-            // MVP: t-343
             add-show := SettingsRow {
                 icon: Icons.plus;
                 label: "Ajouter une émission";
-                enabled: false;
+                clicked => { root.add-show(); }
             }
             erase := SettingsRow {
                 icon: Icons.close;

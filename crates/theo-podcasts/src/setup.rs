@@ -2,6 +2,7 @@
 use crate::{
     catalogue::{EpisodeId, SubscriptionId},
     radio_france::FeedUrl,
+    search::{self, MAX_QUERY_BYTES},
 };
 use theo_wifi::{Passphrase, Ssid};
 use zeroize::Zeroize;
@@ -35,6 +36,9 @@ pub enum SetupCommand {
         ssid: Ssid,
         passphrase: Passphrase,
     },
+    /// `SEARCH <query>`: search shows on the feed host, log the rows
+    /// (t-343). The query is trimmed, 1 to 64 bytes.
+    Search(heapless::String<MAX_QUERY_BYTES>),
 }
 #[derive(Debug)]
 pub struct InvalidSetup;
@@ -82,6 +86,10 @@ pub fn parse(line: &str) -> Result<SetupCommand, InvalidSetup> {
             ssid: Ssid::new(ssid).map_err(|_| InvalidSetup)?,
             passphrase: Passphrase::new(passphrase).map_err(|_| InvalidSetup)?,
         }
+    } else if let Some(query) = line.strip_prefix("SEARCH ") {
+        let query = query.trim();
+        search::query_url(query).map_err(|_| InvalidSetup)?;
+        SetupCommand::Search(query.try_into().map_err(|_| InvalidSetup)?)
     } else {
         match line {
             "PLAY" => SetupCommand::Play(None),

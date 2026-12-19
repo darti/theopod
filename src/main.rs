@@ -36,6 +36,8 @@ mod keyboard_ui;
 #[cfg(not(feature = "audio-bench"))]
 mod pod;
 mod podcasts;
+#[cfg(not(feature = "audio-bench"))]
+mod search_ui;
 mod slint_backend;
 #[cfg(not(feature = "audio-bench"))]
 mod wifi_ui;

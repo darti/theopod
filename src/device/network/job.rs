@@ -1,7 +1,11 @@
 //! Catalogue jobs the radio cuts before a scan, a connect or a disconnect.
 //!
-//! esp-radio serves one operation at a time; a job's network waits fail as
-//! `Error::Network` while the radio holds the cut (t-342).
+//! esp-radio serves one operation at a time; a job's bounded network waits
+//! (DNS, connect, handshake, request, response head, body reads) fail as
+//! `Error::Network` while the radio holds the cut (t-342). A pending show
+//! search cuts the job the same way (t-343): the job loop serves it next.
+//! Storage requests are not cut. A cut download keeps its partial only
+//! under the resume rules (ADR-0029); a cut sync starts over.
 use core::{
     future::{Future, poll_fn},
     sync::atomic::{AtomicBool, Ordering},
@@ -10,7 +14,7 @@ use core::{
 use embassy_sync::waitqueue::AtomicWaker;
 use embassy_time::{Duration, with_timeout};
 
-use super::WAKE;
+use super::{WAKE, search};
 
 /// Bound of the wait for an aborted job to end.
 const JOB_END: Duration = Duration::from_secs(10);
@@ -38,16 +42,22 @@ impl Drop for Job {
     }
 }
 
-/// Resolves once the radio aborts the running job.
+/// Resolves once the radio aborts the running job, or while a show search
+/// waits for the job loop.
 pub(super) fn aborted() -> impl Future<Output = ()> {
     poll_fn(|cx| {
         ABORT_WAKER.register(cx.waker());
-        if ABORT.load(Ordering::Acquire) {
+        if ABORT.load(Ordering::Acquire) || search::pending() {
             Poll::Ready(())
         } else {
             Poll::Pending
         }
     })
+}
+
+/// Wakes the running job's network waits to check [`aborted`] again.
+pub(super) fn cut() {
+    ABORT_WAKER.wake();
 }
 
 /// Whether a catalogue job is running.

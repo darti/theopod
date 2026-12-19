@@ -29,7 +29,7 @@ use crate::{
         player::{self, Request},
         set_volume, volume,
     },
-    keyboard_ui, wifi_ui,
+    keyboard_ui, search_ui, wifi_ui,
 };
 
 /// Push period: at most 4 property changes a second.
@@ -140,6 +140,9 @@ pub fn bind(ui: &MainWindow) -> Binding {
     let wifi = wifi_ui::Screen::new();
     wifi_ui::connect(&pod, &wifi);
     wifi_ui::connect_edit(&ui.global::<TextEdit>());
+    let search = search_ui::Search::install(&pod);
+    search_ui::Search::connect(&search, &pod, ui.as_weak());
+    search_ui::connect_edit(&ui.global::<TextEdit>());
     let keys = keyboard_ui::Queue::default();
     keys.connect(&pod);
     let timer = Timer::default();
@@ -148,6 +151,7 @@ pub fn bind(ui: &MainWindow) -> Binding {
             let pod = ui.global::<Pod>();
             push(&pod, &state, &models);
             wifi_ui::push(&pod, &wifi);
+            search.push(&pod);
         }
     });
     Binding {

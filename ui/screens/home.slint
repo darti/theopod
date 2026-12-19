@@ -1,0 +1,287 @@
+// Accueil (t-428), the root screen: large tiles for Podcasts, Réveil,
+// Lecture and Paramètres, two to a row in a vertical Flickable. The tiles
+// keep their size: a further tile (or a banner) scrolls the grid, never
+// squeezes it, and the scroll follows the focused tile.
+//
+// Focus: Lecture while something plays, else Podcasts. The pod has no key
+// to move it: BOOT opens the focused tile (Lecture opens its screen, it
+// never pauses), the others are touched. Lecture is inactive while
+// nothing plays; playing, its lagon disc pauses or resumes and the rest of
+// the tile opens Lecture.
+
+import { Theme } from "../theme.slint";
+import { TextTitle, TextLabel, TextMeta } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Pod, PlaybackState } from "../pod.slint";
+import { Icon, FocusRing, PressArea, Badge, ProgressBar, RoundButton } from "../components.slint";
+import { NextAlarm } from "alarm.slint";
+import { Notice, Notices, NoticeKind } from "notice.slint";
+
+export enum HomeKind { podcasts, alarm, player, settings }
+
+// A tile of the model: adding a tile is one entry.
+export struct HomeTile {
+    kind: HomeKind,
+    icon: image,
+    label: string,
+}
+
+// An abysse « feuille » (radii 28, 10 at the bottom right) holding its
+// content. Inactive: no fill, a contour outline, galet ink. `alert`
+// circles it in corail.
+component Tile inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <bool> focused;
+    in property <bool> alert;
+    out property <bool> down: touch.inside;
+    // The content's ink: nuit while pressed, galet when inactive.
+    out property <color> ink: root.down ? Theme.nuit : root.enabled ? Theme.ecume : Theme.galet;
+    callback clicked();
+
+    border-top-left-radius: Theme.radius-card;
+    border-top-right-radius: Theme.radius-card;
+    border-bottom-left-radius: Theme.radius-card;
+    border-bottom-right-radius: Theme.radius-leaf;
+    background: !root.enabled ? Theme.nuit : root.down ? Theme.galet : Theme.abysse;
+    border-width: !root.enabled || (root.alert && !root.down) ? 2px : 0px;
+    border-color: root.alert ? Theme.corail : Theme.contour;
+
+    // Under the content: a button in it takes its own touches.
+    touch := PressArea {
+        enabled: root.enabled;
+        activated => { root.clicked(); }
+    }
+
+    @children
+
+    FocusRing {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        on: root.focused && root.enabled;
+        radius: Theme.radius-card;
+        leaf-radius: Theme.radius-leaf;
+    }
+}
+
+export component Home inherits Rectangle {
+    in property <bool> wide;
+    callback open-podcasts();
+    callback open-alarm();
+    callback open-player();
+    callback open-settings();
+    callback toggle-playback();
+
+    property <bool> playing: Pod.playback != PlaybackState.stopped;
+    property <HomeKind> focused-kind: root.playing ? HomeKind.player : HomeKind.podcasts;
+    // A next ring or waiting for the time: corail, as the old chip.
+    property <bool> alarm-on: NextAlarm.set || NextAlarm.waiting;
+    property <float> progress: Pod.duration-s > 0 ? Pod.position-s / Pod.duration-s : 0;
+
+    property <[HomeTile]> tiles: [
+        { kind: HomeKind.podcasts, icon: root.wide ? Icons.headphones-48 : Icons.headphones-64, label: "Podcasts" },
+        { kind: HomeKind.alarm, icon: root.wide ? Icons.alarm-48 : Icons.alarm-64, label: "Réveil" },
+        { kind: HomeKind.player, icon: root.wide ? Icons.play-48 : Icons.play-64, label: "Lecture" },
+        { kind: HomeKind.settings, icon: root.wide ? Icons.settings-48 : Icons.settings-64, label: "Paramètres" },
+    ];
+
+    // Fixed tile size, from the whole screen and not the scrolled area: the
+    // four tiles fill the screen without a banner (top 8, gap 12, bottom
+    // 24; ≈ 162x184 portrait, 202x144 landscape), a banner scrolls them.
+    property <length> tile-width: (root.width - 2 * Theme.screen-margin - Theme.s3) / 2;
+    property <length> tile-height: (root.height - Theme.s2 - Theme.s3 - Theme.s6) / 2;
+    property <length> pitch: root.tile-height + Theme.s3;
+    property <int> rows: Math.ceil(root.tiles.length / 2);
+
+    // BOOT short: opens the focused tile.
+    public function activate() {
+        root.open(root.focused-kind);
+    }
+
+    function open(kind: HomeKind) {
+        if (kind == HomeKind.podcasts) {
+            root.open-podcasts();
+        } else if (kind == HomeKind.alarm) {
+            root.open-alarm();
+        } else if (kind == HomeKind.player) {
+            if (root.playing) {
+                root.open-player();
+            }
+        } else {
+            root.open-settings();
+        }
+    }
+
+    // The tile's icon: Réveil's turns into the alert while waiting for the
+    // time or at risk.
+    function icon(tile: HomeTile) -> image {
+        if (tile.kind == HomeKind.alarm && (NextAlarm.waiting || NextAlarm.risk)) {
+            return root.wide ? Icons.alert-48 : Icons.alert-64;
+        }
+        return tile.icon;
+    }
+
+    // Instantiated only while shown: the UI tests find the tiles to tell
+    // the screen. The grid is rebuilt on each visit, so its scroll comes
+    // from the focus, never from a kept position.
+    VerticalLayout {
+        if root.visible && Notices.kind != NoticeKind.none: notice := Notice { }
+
+        if root.visible: Rectangle {
+            vertical-stretch: 1;
+
+            scroll := Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-height: Theme.s2 + root.rows * root.pitch - Theme.s3 + Theme.s6;
+
+                // The focused tile's row, set by that tile: the model has
+                // no index search.
+                property <int> focus-row;
+
+                // Scrolls the least to show the focused tile whole, with
+                // the top margin around it (its focus ring).
+                function follow() {
+                    let top = Theme.s2 + self.focus-row * root.pitch;
+                    let bottom = top + root.tile-height + Theme.s2;
+                    let lowest = min(0px, self.height - self.content-height);
+                    if (bottom + self.content-y > self.height) {
+                        self.content-y = clamp(self.height - bottom, lowest, 0px);
+                    }
+                    if (top - Theme.s2 + self.content-y < 0px) {
+                        self.content-y = clamp(Theme.s2 - top, lowest, 0px);
+                    }
+                }
+
+                changed height => {
+                    self.follow();
+                }
+
+                for tile[i] in root.tiles: t := Tile {
+                    x: Theme.screen-margin + Math.mod(i, 2) * (root.tile-width + Theme.s3);
+                    y: Theme.s2 + Math.floor(i / 2) * root.pitch;
+                    width: root.tile-width;
+                    height: root.tile-height;
+                    enabled: tile.kind != HomeKind.player || root.playing;
+                    focused: tile.kind == root.focused-kind;
+                    alert: tile.kind == HomeKind.alarm && NextAlarm.risk;
+                    clicked => { root.open(tile.kind); }
+
+                    init => {
+                        if (self.focused) {
+                            scroll.focus-row = Math.floor(i / 2);
+                            scroll.follow();
+                        }
+                    }
+                    changed focused => {
+                        if (self.focused) {
+                            scroll.focus-row = Math.floor(i / 2);
+                            scroll.follow();
+                        }
+                    }
+
+                    // The icon above the label; below it Réveil's next ring
+                    // and the inactive Lecture's « Rien en cours ».
+                    if tile.kind != HomeKind.player || !root.playing: VerticalLayout {
+                        alignment: center;
+                        padding: Theme.s3;
+                        spacing: Theme.s2;
+                        HorizontalLayout {
+                            alignment: center;
+                            Icon {
+                                source: root.icon(tile);
+                                color: tile.kind != HomeKind.alarm || t.down ? t.ink
+                                    : root.alarm-on ? Theme.corail : Theme.galet;
+                            }
+                        }
+                        VerticalLayout {
+                            TextTitle {
+                                text: tile.label;
+                                color: t.ink;
+                                horizontal-alignment: center;
+                            }
+                            // The colours of `NextAlarmChip`, the time in corail.
+                            if tile.kind == HomeKind.alarm: alarm-next := TextMeta {
+                                text: NextAlarm.label;
+                                color: t.down ? Theme.nuit : root.alarm-on ? Theme.corail : Theme.galet;
+                                horizontal-alignment: center;
+                            }
+                            if tile.kind == HomeKind.player: TextMeta {
+                                text: "Rien en cours";
+                                color: Theme.galet;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+
+                    // Lecture playing: the disc (pause or resume, as the
+                    // mini-player), the title on 2 lines, the progress. The
+                    // title sits under the disc, beside it in landscape.
+                    if tile.kind == HomeKind.player && root.playing: VerticalLayout {
+                        alignment: center;
+                        padding: Theme.s3;
+                        // Room for the title's 2 lines.
+                        padding-left: Theme.s2;
+                        padding-right: Theme.s2;
+                        spacing: Theme.s2;
+                        HorizontalLayout {
+                            alignment: root.wide ? LayoutAlignment.stretch : LayoutAlignment.center;
+                            spacing: Theme.s3;
+                            VerticalLayout {
+                                alignment: center;
+                                player-toggle := RoundButton {
+                                    size: Theme.touch-action;
+                                    icon: Pod.playback == PlaybackState.playing ? Icons.pause-32 : Icons.play-32;
+                                    clicked => { root.toggle-playback(); }
+                                }
+                            }
+                            if root.wide: TextLabel {
+                                horizontal-stretch: 1;
+                                height: 2 * Theme.small-line;
+                                text: Pod.now-playing-title;
+                                color: t.ink;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                        }
+                        if !root.wide: TextLabel {
+                            height: 2 * Theme.small-line;
+                            text: Pod.now-playing-title;
+                            color: t.ink;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                        ProgressBar {
+                            thickness: 4px;
+                            track: Theme.nuit;
+                            value: root.progress;
+                        }
+                    }
+
+                    if tile.kind == HomeKind.podcasts && Pod.storage-ready && Pod.unplayed-total > 0: badge := Badge {
+                        x: parent.width - self.width - Theme.s3;
+                        y: Theme.s3;
+                        count: Pod.unplayed-total;
+                    }
+
+                    // Test ids (`Home::podcasts`...): a repeated tile has one id.
+                    if tile.kind == HomeKind.podcasts: podcasts := Rectangle { }
+                    if tile.kind == HomeKind.alarm: alarm := Rectangle { }
+                    if tile.kind == HomeKind.player: player := Rectangle { }
+                    if tile.kind == HomeKind.settings: settings := Rectangle { }
+                }
+            }
+
+            // Scroll indicator, only when the grid overflows (as `ShowList`).
+            if scroll.content-height > scroll.height: Rectangle {
+                x: parent.width - 6px;
+                width: 4px;
+                height: max(24px, parent.height * parent.height / scroll.content-height);
+                y: (parent.height - self.height) * (-scroll.content-y) / (scroll.content-height - scroll.height);
+                border-radius: 2px;
+                background: Theme.galet;
+            }
+        }
+    }
+}

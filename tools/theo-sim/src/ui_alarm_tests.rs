@@ -1,5 +1,5 @@
 //! Alarm screens of the firmware UI (t-333, t-334, t-335): the Réveil
-//! overview, opened from the Library's chip, and the day editor and
+//! overview, opened from the Accueil's tile (t-428), and the day editor and
 //! Périodicité it opens.
 //!
 //! Like the other UI tests, these check what the UI asks of `Pod`: the
@@ -60,9 +60,10 @@ impl Ui {
         }
     }
 
-    /// Opens Réveil from the Library's chip.
-    fn open_alarm(&self) {
-        self.tap_id("Library::alarm-chip", 0);
+    /// Opens Réveil from the Accueil's tile (t-428).
+    pub(super) fn open_alarm(&self) {
+        self.go_home();
+        self.tap_id("Home::alarm", 0);
     }
 
     /// The calls whose name starts with `alarm-`.
@@ -146,7 +147,8 @@ fn ui_alarm_pwr_goes_back_one_level() {
     ui.pwr(); // Overview.
     ui.boot(); // The day editor again: the overview kept its focus.
     ui.pwr();
-    ui.pwr(); // Library.
+    ui.pwr(); // The Accueil.
+    ui.boot(); // Opens Podcasts.
     ui.boot(); // Opens the show.
 
     assert_that!(ui.calls()).is_equal_to(vec!["select-show 1".to_owned()]);
@@ -315,7 +317,7 @@ impl Ui {
         format!("{component}::{name}{suffix}")
     }
 
-    /// Opens Périodicité from the Library, through Réveil.
+    /// Opens Périodicité from the Accueil, through Réveil.
     fn open_period(&self, size: PhysicalSize) {
         self.open_alarm();
         self.tap_id(&Self::oriented(size, "AlarmOverview", "period-row"), 0);

@@ -92,6 +92,12 @@ pub struct ShowRow {
     pub unplayed: u32,
 }
 
+/// Episodes not marked read, over every show of `shows` (the home badge).
+#[must_use]
+pub fn unplayed_total(shows: &[ShowRow]) -> u64 {
+    shows.iter().map(|show| u64::from(show.unplayed)).sum()
+}
+
 /// Shows listed per [`shows`] page.
 pub const SHOW_PAGE: usize = 8;
 

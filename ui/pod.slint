@@ -24,6 +24,7 @@
 // - `volume` and `battery-percent` are 0..=100; `volume-set` clamps to it
 //   (t-287).
 // - `Show.unplayed` counts the episodes not marked played.
+// - `unplayed-total` sums `Show.unplayed` over every show (the home badge).
 // - `download-percent` is 0..=99 while downloading, 0 for queued/failed, 100
 //   for downloaded.
 //
@@ -159,6 +160,7 @@ export global Pod {
     // Defaults until the host's first push: no full screen, no banner (t-244).
     in property <bool> storage-ready: true;
     in property <[Show]> shows;
+    in property <int> unplayed-total;
     in property <int> selected-show: -1;
     in property <[Period]> years;
     in property <[Period]> months;

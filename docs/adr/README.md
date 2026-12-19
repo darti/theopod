@@ -58,3 +58,4 @@
 | [0054](0054-keyboard-half-alphabet-pages.md) | Keyboard with half-alphabet pages | Accepted; supersedes ADR-0049's grid and pages; grid and pages superseded by ADR-0056 |
 | [0055](0055-a-finished-episode-is-marked-read.md) | A finished episode is marked read | Accepted; board-checked |
 | [0056](0056-two-level-keyboard.md) | Two-level keyboard on a Slint text field | Accepted; board check pending; supersedes ADR-0054's grid and ADR-0049's typed / erased contract |
+| [0058](0058-home-screen-as-the-root.md) | Home screen as the root of navigation | Accepted; board check pending |

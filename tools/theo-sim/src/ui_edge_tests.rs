@@ -47,14 +47,9 @@ fn count_id(ui: &Ui, id: &str) -> usize {
     ElementHandle::find_by_element_id(&ui.window, id).count()
 }
 
-/// Opens Réveil from the Library's chip.
+/// Opens Réveil from the Accueil's tile (t-428).
 fn open_reveil(ui: &Ui) {
-    let chip = ElementHandle::find_by_element_id(&ui.window, "Library::alarm-chip")
-        .next()
-        .expect("the alarm chip");
-    let at = chip.absolute_position();
-    let size = chip.size();
-    ui.tap(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    ui.open_alarm();
 }
 
 /// The battery at `percent`, unplugged, with the risk raised or not.

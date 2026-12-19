@@ -29,6 +29,8 @@ export component Icon inherits Image {
 export component FocusRing inherits Rectangle {
     in property <bool> on;
     in property <length> radius;
+    // The bottom-right corner's radius: `radius-leaf` around a « feuille ».
+    in property <length> leaf-radius: root.radius;
     in property <color> ring: Theme.lagon;
     visible: root.on;
     Rectangle {
@@ -38,7 +40,10 @@ export component FocusRing inherits Rectangle {
         height: parent.height + 4 * Theme.focus-ring;
         border-width: Theme.focus-ring;
         border-color: root.ring;
-        border-radius: root.radius + 2 * Theme.focus-ring;
+        border-top-left-radius: root.radius + 2 * Theme.focus-ring;
+        border-top-right-radius: root.radius + 2 * Theme.focus-ring;
+        border-bottom-left-radius: root.radius + 2 * Theme.focus-ring;
+        border-bottom-right-radius: root.leaf-radius + 2 * Theme.focus-ring;
     }
 }
 

@@ -16,11 +16,13 @@ import pathlib
 BASE = 24
 # Bigger sizes, only where a screen draws them.
 LARGE = {
-    "play": (32,),
+    "play": (32, 48, 64),
     "pause": (32,),
-    "alarm": (32,),
+    "alarm": (32, 48, 64),
+    "alert": (48, 64),
     "sd-card": (48,),
-    "headphones": (48,),
+    "headphones": (48, 64),
+    "settings": (48, 64),
     "bell": (32,),
     # Cover placeholder in Lecture (t-243): no cover in the contract.
     "image": (32,),
@@ -49,6 +51,11 @@ ICONS = {
         ("path", {"d": "M3.5 3.5 20.5 20.5"}),
     ],
     "bolt": [("path", {"d": "M13.5 2.5 4.5 13.5h7l-1 8 9-11h-7z", "fill": True})],
+    "home": [
+        ("path", {"d": "M3.5 11.5 12 4l8.5 7.5"}),
+        ("path", {"d": "M5.5 10v10.5h13V10"}),
+        ("path", {"d": "M10 20.5v-5.5h4v5.5"}),
+    ],
     "play": [("path", {"d": "M7.5 4.8v14.4c0 .8.9 1.3 1.6.9l11.3-7.2c.6-.4.6-1.4 0-1.8L9.1 3.9c-.7-.4-1.6.1-1.6.9z", "fill": True})],
     "pause": [
         ("rect", {"x": "5.5", "y": "4.5", "width": "4.5", "height": "15", "rx": "1.2", "fill": True}),

@@ -3,6 +3,7 @@ use crate::{
     catalogue::{EpisodeMetadata, MAX_RECORD_BYTES, UNDATED, first_day},
     test_support::Image,
 };
+use speculoos::prelude::*;
 use std::{format, vec::Vec};
 
 fn add(cat: &mut Catalogue, subscription: u64, n: u32, title: &str) -> EpisodeId {
@@ -307,4 +308,25 @@ fn periods_incomplete_select_no_single_entry() {
     asked.add(&page(&[row(2024, 5, 2, 2)]));
     asked.resolve(Some(5), false);
     assert_eq!(asked.selected(), Some(Month::new(2024, 5)));
+}
+
+fn show_row_of(id: u64, unplayed: u32) -> ShowRow {
+    ShowRow {
+        id: SubscriptionId(id),
+        title: heapless::String::new(),
+        unplayed,
+    }
+}
+
+// Regression (t-428): the home badge sums the unplayed of every show.
+#[test]
+fn unplayed_total_sums_every_show() {
+    let rows = [show_row_of(1, 12), show_row_of(2, 3), show_row_of(3, 0)];
+    assert_that!(unplayed_total(&rows)).is_equal_to(15);
+}
+
+// Regression (t-428)
+#[test]
+fn unplayed_total_of_no_show_is_zero() {
+    assert_that!(unplayed_total(&[])).is_equal_to(0);
 }

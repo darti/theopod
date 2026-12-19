@@ -36,15 +36,15 @@ impl Ui {
         self.tap(at.x + size.width / 2.0, at.y + size.height / 2.0);
     }
 
-    /// Opens Playlist Réveil from the Library, through Réveil.
+    /// Opens Playlist Réveil from the Accueil, through Réveil.
     fn open_playlist(&self) {
-        self.tap_wake("Library::alarm-chip", 0);
+        self.open_alarm();
         self.open_playlist_row();
     }
 
     /// A tap on Réveil's Playlist row, scrolled into view in portrait (it
     /// sits under the day tiles).
-    fn open_playlist_row(&self) {
+    pub(super) fn open_playlist_row(&self) {
         let size = self.window.window().size();
         if size.height > size.width {
             self.scroll(400.0);

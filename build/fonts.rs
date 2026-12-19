@@ -22,7 +22,7 @@ pub type Face = (&'static str, u16, &'static [i16]);
 pub const FACES: [Face; 3] = [
     ("Fredoka", 500, &[18, 20, 48, 88]),
     ("Nunito", 500, &[20, 24]),
-    ("Nunito", 600, &[20, 26, 30]),
+    ("Nunito", 600, &[20, 26]),
 ];
 
 /// Size Slint always embeds as its default; no visible text is drawn at it.

@@ -2,7 +2,7 @@
 // Formatting is presentation only: the backend sends seconds and indexes.
 
 import { Theme } from "../theme.slint";
-import { TextHeadline, TextTitle } from "../text.slint";
+import { TextTitle } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Icon, PressArea } from "../components.slint";
 import { Pod, PlaybackState, Episode, DownloadState, WakeEpisode } from "../pod.slint";
@@ -120,14 +120,11 @@ export component BackButton inherits Rectangle {
     }
 }
 
-// 56 px screen header: optional back target, then a title (none if empty:
-// Lecture puts its banner there, t-319). With a back target, the whole
-// header goes back: the 56 px disc alone was too small a target (t-312).
+// 56 px screen header: a back target, then a title (none if empty: Lecture
+// puts its banner there, t-319). The whole header goes back: the 56 px disc
+// alone was too small a target (t-312).
 export component Header inherits Rectangle {
     in property <string> title;
-    // 30 px "Bibliothèque" (the root screen), else 26 px.
-    in property <bool> root-screen: false;
-    in property <bool> has-back: true;
     in property <image> back-icon: Icons.back;
     callback back();
 
@@ -138,15 +135,14 @@ export component Header inherits Rectangle {
         y: 0;
         width: root.width;
         height: root.height;
-        enabled: root.has-back;
         activated => { root.back(); }
     }
 
     HorizontalLayout {
-        padding-left: root.has-back ? Theme.s1 : Theme.screen-margin;
+        padding-left: Theme.s1;
         padding-right: Theme.screen-margin;
         spacing: Theme.s1;
-        if root.has-back: VerticalLayout {
+        VerticalLayout {
             alignment: center;
             BackButton {
                 icon: root.back-icon;
@@ -154,14 +150,7 @@ export component Header inherits Rectangle {
                 clicked => { root.back(); }
             }
         }
-        if root.root-screen: title := TextHeadline {
-            text: root.title;
-            vertical-alignment: center;
-            // Never elided: too long a header overflows the window instead,
-            // which the UI tests catch (the Library's gear and chip, t-341).
-            min-width: self.preferred-width;
-        }
-        if !root.root-screen && root.title != "": TextTitle {
+        if root.title != "": TextTitle {
             text: root.title;
             vertical-alignment: center;
         }

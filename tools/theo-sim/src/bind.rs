@@ -89,6 +89,14 @@ pub fn show_row(backend: &fake::Backend, show: &fake::Show) -> Show {
     }
 }
 
+/// The sum of `Show.unplayed`, saturated at `i32::MAX`.
+#[must_use]
+pub fn unplayed_total(shows: &[Show]) -> i32 {
+    shows
+        .iter()
+        .fold(0_i32, |total, show| total.saturating_add(show.unplayed))
+}
+
 /// Builds the row of one year or month.
 #[must_use]
 pub fn period_row(period: &fake::PeriodCount) -> Period {
@@ -310,11 +318,12 @@ pub fn push(backend: &fake::Backend, models: &PodModels, pod: &Pod<'_>) {
     pod.set_clock_day(day);
     pod.set_clock_minute(minute);
 
-    let shows = backend
+    let shows: Vec<Show> = backend
         .shows()
         .iter()
         .map(|show| show_row(backend, show))
         .collect();
+    pod.set_unplayed_total(unplayed_total(&shows));
     sync(&models.shows, shows, |row| row.id);
     let years = backend.years().iter().map(period_row).collect();
     sync(&models.years, years, period_key);

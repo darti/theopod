@@ -1,4 +1,5 @@
 use super::*;
+use slint::ComponentHandle;
 use speculoos::prelude::*;
 
 fn backend() -> fake::Backend {
@@ -172,4 +173,43 @@ fn erase_state_after_erase_all_is_erasing() {
     let mut b = backend();
     b.erase_all();
     assert_that!(erase_state(b.erase_status())).is_equal_to(EraseState::Erasing);
+}
+
+// Regression (t-428): the badge total never overflows the contract's `int`.
+#[test]
+fn unplayed_total_saturates_at_i32_max() {
+    let rows = [
+        Show {
+            id: 1,
+            title: "A".into(),
+            unplayed: i32::MAX,
+        },
+        Show {
+            id: 2,
+            title: "B".into(),
+            unplayed: i32::MAX,
+        },
+    ];
+    assert_that!(unplayed_total(&rows)).is_equal_to(i32::MAX);
+}
+
+// Regression (t-428)
+#[test]
+fn bind_push_sets_unplayed_total() {
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            mock_time: true,
+            threading: false,
+            renderer_name: Some("software".into()),
+        },
+    )))
+    .expect("install the testing backend");
+    let window = crate::MainWindow::new().expect("create the main window");
+    let pod = window.global::<Pod>();
+    let models = PodModels::install(&pod);
+    let b = backend();
+    let expected: usize = b.shows().iter().map(|s| b.unplayed(s.id)).sum();
+    assert_that!(expected).is_greater_than(0);
+    push(&b, &models, &pod);
+    assert_that!(usize::try_from(pod.get_unplayed_total()).ok()).is_equal_to(Some(expected));
 }

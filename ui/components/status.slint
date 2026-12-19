@@ -1,4 +1,4 @@
-// Status bar (t-242, t-254, ADR-0037): network, clock, battery.
+// Status bar (t-242, t-254, ADR-0037): home, clock, network and battery.
 
 import { Theme } from "../theme.slint";
 import { TextMeta } from "../text.slint";
@@ -37,7 +37,7 @@ export component Battery inherits Rectangle {
     }
 }
 
-// Status bar (width x 36): network, clock, battery.
+// Status bar (width x 36): home, clock, network and battery.
 export component StatusBar inherits Rectangle {
     in property <NetworkState> network;
     // Pre-formatted by the backend ("7h05"); "--h--" when unknown.
@@ -53,16 +53,28 @@ export component StatusBar inherits Rectangle {
     property <bool> low: root.battery-known && !root.charging
         && root.battery-percent <= root.low-percent;
 
+    // The house on the left (t-428): back to the Accueil from anywhere.
+    in property <bool> home-shown: false;
+    callback home();
+
     height: Theme.status-height;
 
-    Icon {
-        x: Theme.screen-margin;
-        y: (parent.height - self.height) / 2;
-        source: root.network == NetworkState.online ? Icons.wifi
-            : root.network == NetworkState.connecting ? Icons.wifi-connecting : Icons.wifi-off;
-        color: root.network == NetworkState.offline ? Theme.galet : Theme.ecume;
+    // Screen-corner target, under Theme.touch-min: from the edge to the
+    // icon plus a margin, the whole bar, never the header below.
+    if root.home-shown: home-tap := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: Theme.screen-margin * 2 + Theme.icon-size;
+        height: parent.height;
+        clicked => { root.home(); }
+        Icon {
+            x: Theme.screen-margin;
+            y: (parent.height - self.height) / 2;
+            source: Icons.home;
+            color: Theme.ecume;
+        }
     }
-    TextMeta {
+    clock-text := TextMeta {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         text: root.clock;
@@ -74,6 +86,14 @@ export component StatusBar inherits Rectangle {
         width: self.preferred-width;
         spacing: Theme.s1;
         alignment: end;
+        VerticalLayout {
+            alignment: center;
+            network-icon := Icon {
+                source: root.network == NetworkState.online ? Icons.wifi
+                    : root.network == NetworkState.connecting ? Icons.wifi-connecting : Icons.wifi-off;
+                color: root.network == NetworkState.offline ? Theme.galet : Theme.ecume;
+            }
+        }
         if root.charging: VerticalLayout {
             alignment: center;
             Icon {

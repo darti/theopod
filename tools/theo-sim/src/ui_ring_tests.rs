@@ -107,10 +107,11 @@ fn ui_ring_boot_stops_and_opens_lecture_paused() {
 }
 
 #[test]
-fn ui_ring_lecture_after_arreter_goes_back_to_the_library() {
+fn ui_ring_lecture_after_arreter_goes_home() {
     let ui = Ui::ringing(WAKE, PORTRAIT);
     ui.boot(); // Arrêter: Lecture.
-    ui.pwr(); // Back to the Library.
+    ui.pwr(); // Back to the Accueil (t-428), its tile there to tap.
+    ui.tap_id("Home::podcasts", 0); // BOOT would open Lecture: it is paused.
     ui.boot(); // Opens its show.
 
     assert_that!(ui.calls()).is_equal_to(vec!["alarm-stop".to_owned(), "select-show 1".to_owned()]);
@@ -242,7 +243,8 @@ fn ui_ring_covers_the_screen_below_until_it_stops() {
     let ui = Ui::ringing(WAKE, PORTRAIT);
     ui.tap(row.0, row.1); // Covered: nothing.
     ui.boot(); // Arrêter: Lecture.
-    ui.pwr(); // Back to the Library, uncovered.
+    ui.pwr(); // Back to the Accueil (t-428), uncovered.
+    ui.tap_id("Home::podcasts", 0);
     ui.tap(row.0, row.1); // Opens the show.
 
     assert_that!(ui.calls()).is_equal_to(vec!["alarm-stop".to_owned(), "select-show 1".to_owned()]);

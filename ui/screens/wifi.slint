@@ -161,6 +161,16 @@ export component Wifi inherits Rectangle {
         }
     }
 
+    // The status bar's house (t-428): leaves from any state, like `pwr` would
+    // step by step: keyboard closed, attempt cancelled, sent state dropped.
+    public function leave-for-home() {
+        if (root.connecting) {
+            Pod.wifi-cancel();
+        }
+        root.close-keyboard();
+        root.drop-sent();
+    }
+
     // Out of range (`bars` 0) is a stored network: a tap retries it, and the
     // session scans before joining (t-414).
     function choose(network: WifiNetwork) {

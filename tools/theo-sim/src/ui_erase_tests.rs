@@ -2,9 +2,10 @@
 //! confirmation. Only Supprimer erases; Annuler, BOOT, PWR, the header and
 //! a removed card and the 30 s timeout go back to Paramètres.
 //!
-//! On Paramètres, PWR goes back to the Library, where BOOT opens the show
-//! (`select-show 1`); still on the confirmation, the same two keys leave
-//! no call: the tests tell the two screens apart that way.
+//! On Paramètres, PWR goes back to the Accueil (t-428), where BOOT opens
+//! Podcasts and a second BOOT the show (`select-show 1`); still on the
+//! confirmation, the same three keys leave no call: the tests tell the two
+//! screens apart that way.
 //!
 //! Then the erase's banner (t-394): `Pod.erase-state` running or failed.
 
@@ -28,11 +29,12 @@ impl Ui {
         self.tap_id(ROW, 0);
     }
 
-    /// PWR then BOOT, the screen probe: from Paramètres they log
-    /// `select-show 1` (the Library, then the show), from the question
-    /// nothing (Paramètres, where BOOT does nothing).
+    /// PWR then BOOT twice, the screen probe: from Paramètres they log
+    /// `select-show 1` (the Accueil, Podcasts, then the show), from the
+    /// question nothing (Paramètres, where BOOT does nothing).
     fn pwr_then_boot(&self) {
         self.pwr();
+        self.boot();
         self.boot();
     }
 }
@@ -42,11 +44,13 @@ fn library_then_show() -> Vec<String> {
 }
 
 #[test]
-fn ui_erase_confirmed_erases_and_goes_to_the_library() {
+fn ui_erase_confirmed_erases_and_goes_home() {
     let ui = settings_ui(PORTRAIT);
     ui.ask_erase();
     ui.tap_id(CONFIRM, 0);
-    ui.boot(); // The Library: open the show.
+    assert_that!(ui.home_shown()).is_true();
+    ui.boot(); // The Accueil: open Podcasts.
+    ui.boot(); // Open the show.
 
     assert_that!(ui.calls()).is_equal_to(vec!["erase-all".to_owned(), "select-show 1".to_owned()]);
 }
@@ -152,7 +156,8 @@ fn ui_erase_card_removed_goes_back_to_settings() {
     ui.ask_erase();
     ui.pod().set_storage_ready(false);
     ui.settle();
-    // Back in: without a card, BOOT on the Library opens nothing.
+    // Card back in: the erase screen already went back to Settings, so PWR
+    // goes to the Accueil, then BOOT opens Podcasts and BOOT the show.
     ui.pod().set_storage_ready(true);
     ui.pwr_then_boot();
 
@@ -235,6 +240,8 @@ fn ui_erase_request_failing_again_opens_the_closed_banner() {
     ui.ask_erase();
     ui.tap_id(CONFIRM, 0);
     ui.settle();
+    // Back on the Accueil, which shows the banner (t-428).
+    assert_that!(ui.home_shown()).is_true();
 
     assert_that!(ui.banner()).is_equal_to(Some(ERASE_FAILED.to_owned()));
 }

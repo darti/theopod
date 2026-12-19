@@ -80,9 +80,9 @@ impl Air {
         mock_elapsed_time(Duration::ZERO);
     }
 
-    /// Paramètres › Wi-Fi, from the Library.
+    /// Paramètres › Wi-Fi, from the Accueil (t-428).
     fn open(&self) {
-        self.ui.tap_id("Library::settings-button", 0);
+        self.ui.open_settings();
         self.ui.tap_id("Settings::wifi", 0);
         self.sync();
     }
@@ -161,7 +161,8 @@ fn wifi_settings_row_opens_wifi_screen_and_scans() {
     air.open();
     air.ui.boot(); // No focus: nothing.
     air.ui.pwr(); // Paramètres.
-    air.ui.pwr(); // The Library.
+    air.ui.pwr(); // The Accueil (t-428).
+    air.ui.boot(); // Podcasts.
     air.ui.boot();
 
     assert_that!(air.ui.calls()).is_equal_to(calls(&["wifi-scan", "select-show 1"]));
@@ -592,7 +593,8 @@ fn wifi_pwr_with_row_connect_queued_cancels_and_stays() {
     tap_row_queued(&air, "Maison-Box");
     air.ui.pwr(); // Connexion…: cancels, stays.
     air.ui.pwr(); // Paramètres.
-    air.ui.pwr(); // The Library.
+    air.ui.pwr(); // The Accueil (t-428).
+    air.ui.boot(); // Podcasts.
     air.ui.boot();
 
     assert_that!(air.ui.calls()).is_equal_to(calls(&[
@@ -612,7 +614,8 @@ fn wifi_leaving_after_success_does_not_cancel() {
     air.run(CONNECT_SECONDS + 1);
     let joined = air.ui.window.global::<Pod>().get_wifi_current();
     air.ui.pwr(); // Paramètres.
-    air.ui.pwr(); // The Library.
+    air.ui.pwr(); // The Accueil (t-428).
+    air.ui.boot(); // Podcasts.
     air.ui.boot();
 
     assert_that!(joined).is_equal_to(SharedString::from("Maison-Box"));
@@ -823,4 +826,42 @@ fn wifi_alarm_ringing_closes_the_keyboard_and_returns_the_buttons() {
 
     assert_that!(air.keyboard()).is_false();
     assert_that!(air.screen().get_password()).is_equal_to(SharedString::new());
+}
+
+/// The status bar's house (t-428) leaves Wi-Fi from any state: the attempt is
+/// cancelled, the keyboard and the typed text are gone on the way back.
+#[test]
+fn wifi_house_while_connecting_cancels_and_leaves_clean() {
+    let air = Air::new(Scenario::Normal);
+    air.open();
+    air.tap_row("Livebox-12AB");
+    air.type_text(PASSWORD);
+    air.ok(); // Connexion…
+    air.ui.tap_id("StatusBar::home-tap", 0);
+
+    assert_that!(air.ui.home_shown()).is_true();
+    assert_that!(air.ui.calls()).is_equal_to(calls(&[
+        "wifi-scan",
+        "wifi-connect Livebox-12AB theo1234",
+        "wifi-cancel",
+    ]));
+    air.open();
+    assert_that!(air.keyboard()).is_false();
+    assert_that!(air.screen().get_password()).is_equal_to(SharedString::new());
+}
+
+#[test]
+fn wifi_house_with_the_keyboard_open_drops_it() {
+    let air = Air::new(Scenario::Normal);
+    air.open();
+    air.tap_row("Livebox-12AB");
+    air.type_text("abc");
+    assert_that!(air.keyboard()).is_true();
+    air.ui.tap_id("StatusBar::home-tap", 0);
+
+    assert_that!(air.ui.home_shown()).is_true();
+    assert_that!(air.screen().get_password()).is_equal_to(SharedString::new());
+    air.open();
+    assert_that!(air.keyboard()).is_false();
+    assert_that!(air.ui.calls()).is_equal_to(calls(&["wifi-scan", "wifi-scan"]));
 }

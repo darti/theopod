@@ -61,7 +61,7 @@ impl Ui {
 
     /// Whether the Library is the visible screen: only the visible screen
     /// holds the banner, so the test must show one (offline, say).
-    fn library_shown(&self) -> bool {
+    pub(super) fn library_shown(&self) -> bool {
         assert_that!(self.count("Notice")).is_equal_to(1);
         ElementHandle::find_by_element_id(&self.window, "Library::notice").count() == 1
     }

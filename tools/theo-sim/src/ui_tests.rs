@@ -31,6 +31,9 @@ mod wake;
 #[path = "ui_ring_tests.rs"]
 mod ring;
 
+#[path = "ui_home_icon_tests.rs"]
+mod home_icon;
+
 #[path = "ui_edge_tests.rs"]
 mod edge;
 
@@ -54,6 +57,9 @@ mod erase;
 
 #[path = "ui_volume_tests.rs"]
 mod volume;
+
+#[path = "ui_home_tests.rs"]
+mod home;
 
 const SHOW: i32 = 1;
 
@@ -183,9 +189,9 @@ impl Ui {
         i_slint_backend_testing::mock_elapsed_time(std::time::Duration::ZERO);
     }
 
-    /// Shows the Library of one show holding `episodes`, `wake` in the Wake
-    /// playlist. The callbacks update the models like the backend does and
-    /// are recorded.
+    /// Shows Podcasts (the Library) of one show holding `episodes`, `wake`
+    /// in the Wake playlist. The callbacks update the models like the
+    /// backend does and are recorded.
     fn new(episodes: Vec<Episode>, wake: &[i32]) -> Self {
         Self::with(episodes, wake, &[SHOW], PORTRAIT)
     }
@@ -202,7 +208,28 @@ impl Ui {
         Self::dated(episodes, &[], &[SHOW], PORTRAIT, years, months)
     }
 
+    /// Like `periods`, with `wake`, the shows `show_ids` and the window
+    /// `size`: opens Podcasts from the Accueil (t-428), where the tests
+    /// written before it start.
     fn dated(
+        episodes: Vec<Episode>,
+        wake: &[i32],
+        show_ids: &[i32],
+        size: PhysicalSize,
+        years: &[i32],
+        months: &[i32],
+    ) -> Self {
+        let ui = Self::build(episodes, wake, show_ids, size, years, months);
+        ui.tap_id("Home::podcasts", 0);
+        ui
+    }
+
+    /// Stays on the Accueil (t-428), one show holding `episodes`, in `size`.
+    fn at_home(episodes: Vec<Episode>, size: PhysicalSize) -> Self {
+        Self::build(episodes, &[], &[SHOW], size, &[2026], &[12])
+    }
+
+    fn build(
         episodes: Vec<Episode>,
         wake: &[i32],
         show_ids: &[i32],
@@ -519,13 +546,18 @@ fn ui_boot_on_ready_episode_plays_it() {
     assert_that!(ui.calls()).is_equal_to(vec!["select-show 1".to_owned(), "play 102".to_owned()]);
 }
 
+// PWR on the root screen blanks it: the Library until t-428, the Accueil
+// since, which PWR on Podcasts goes back to.
 #[test]
-fn ui_pwr_on_library_blanks_until_a_button_relights_it() {
+fn ui_pwr_on_the_root_blanks_until_a_button_relights_it() {
     let ui = Ui::new(vec![episode(101, DownloadState::Downloaded)], &[]);
+    ui.pwr(); // Podcasts back to the Accueil.
     ui.pwr(); // Screen off.
-    ui.boot(); // Relights only.
+    ui.boot(); // Relights only: still the Accueil.
     assert_that!(ui.calls()).is_empty();
+    assert_that!(ui.home_shown()).is_true();
 
+    ui.boot(); // Podcasts.
     ui.boot();
     assert_that!(ui.calls()).is_equal_to(vec!["select-show 1".to_owned()]);
 }
@@ -533,7 +565,8 @@ fn ui_pwr_on_library_blanks_until_a_button_relights_it() {
 #[test]
 fn ui_ringing_alarm_relights_a_blank_screen() {
     let ui = Ui::new(vec![episode(101, DownloadState::Downloaded)], &[]);
-    ui.pwr();
+    ui.pwr(); // The Accueil (t-428).
+    ui.pwr(); // Screen off.
     ui.window.global::<Pod>().set_alarm_ring(AlarmRing::Ringing);
     ui.boot(); // The screen is lit: BOOT stops the ring.
 
@@ -554,10 +587,12 @@ fn ui_pwr_collapses_then_goes_back() {
 }
 
 // Regression (t-243): PWR on the Library blanked the screen over a ringing
-// alarm, hiding its controls. Since t-337 PWR snoozes it there.
+// alarm, hiding its controls. Since t-337 PWR snoozes it there; since
+// t-428 the Accueil is the screen PWR blanks.
 #[test]
 fn ui_pwr_while_the_alarm_rings_snoozes_and_keeps_the_screen_lit() {
     let ui = Ui::new(vec![episode(101, DownloadState::Downloaded)], &[]);
+    ui.pwr(); // The Accueil.
     ui.window.global::<Pod>().set_alarm_ring(AlarmRing::Ringing);
     ui.pwr(); // Snoozes (t-337) instead of blanking the screen.
     ui.boot(); // Lit: BOOT acts at once, ending the snooze.

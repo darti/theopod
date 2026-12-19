@@ -1,4 +1,5 @@
-// Device window (t-243): status bar, then the Library, a show (its Années,
+// Device window (t-243): status bar, then the Accueil (t-428), the root
+// whose tiles open every module, the Library (Podcasts), a show (its Années,
 // Mois or Épisodes, t-286), Lecture, or Réveil with its day editor (t-333),
 // Périodicité (t-335) and Playlist (t-336), with Ça sonne over everything
 // while the alarm rings or is snoozed (t-337), Ne plus suivre (t-375), and
@@ -20,6 +21,7 @@ import { Charset } from "text.slint";
 import { StatusBar } from "components.slint";
 import { Transport, Format } from "screens/common.slint";
 import { Lookup } from "screens/lookup.slint";
+import { Home } from "screens/home.slint";
 import { Library } from "screens/library.slint";
 import { Episodes } from "screens/episodes.slint";
 import { Periods, PeriodName } from "screens/periods.slint";
@@ -38,7 +40,7 @@ import { EraseAll } from "screens/erase.slint";
 // `episodes` is an opened show, at the level `Pod` selected (`level`);
 // `unfollow` confirms unfollowing it; `erase` confirms erasing every
 // episode.
-enum Screen { library, episodes, unfollow, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi, erase }
+enum Screen { home, library, episodes, unfollow, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi, erase }
 enum Level { years, months, episodes }
 
 export component MainWindow inherits Window {
@@ -49,9 +51,9 @@ export component MainWindow inherits Window {
     forward-focus: keys;
 
     property <bool> wide: root.width > root.height;
-    property <Screen> screen: Screen.library;
+    property <Screen> screen: Screen.home;
     // Where Lecture goes back to.
-    property <Screen> player-from: Screen.library;
+    property <Screen> player-from: Screen.home;
     // An opened show's level: its years until one is selected (or the
     // backend catches up with the show), then its months, then a month's
     // episodes. The backend selects a single year or month itself.
@@ -60,7 +62,7 @@ export component MainWindow inherits Window {
         : Pod.selected-month < 0 ? Level.months : Level.episodes;
     property <string> show-title: Lookup.show-index(episodes.show-id) >= 0
         ? Pod.shows[Lookup.show-index(episodes.show-id)].title : "";
-    // PWR on the Library blanks the screen; playback goes on. The panel
+    // PWR on the Accueil blanks the screen; playback goes on. The panel
     // itself stays powered: the contract has no screen-off callback.
     // MVP: t-262
     property <bool> screen-off: false;
@@ -128,7 +130,11 @@ export component MainWindow inherits Window {
             if (root.screen == Screen.erase) {
                 root.screen = Screen.settings;
             }
-            root.player-from = Screen.library;
+            // Lecture opened from a show goes back to the Library; from the
+            // Accueil or the Library it keeps its way back.
+            if (root.player-from == Screen.episodes) {
+                root.player-from = Screen.library;
+            }
         }
     }
 
@@ -166,6 +172,15 @@ export component MainWindow inherits Window {
         root.screen = Screen.unfollow;
     }
 
+    // The status bar's house (t-428): the Accueil from any screen, with the
+    // clean-up of the back that would leave it (Wi-Fi: keyboard, attempt).
+    function go-home() {
+        if (root.screen == Screen.wifi) {
+            wifi.leave-for-home();
+        }
+        root.screen = Screen.home;
+    }
+
     function boot() {
         if (Pod.alarm-ring != AlarmRing.idle) {
             ringing.stop();
@@ -175,6 +190,8 @@ export component MainWindow inherits Window {
         } else if (root.screen == Screen.erase) {
             // Annuler holds the focus here too.
             root.screen = Screen.settings;
+        } else if (root.screen == Screen.home) {
+            home.activate();
         } else if (root.screen == Screen.library) {
             library.activate();
         } else if (root.screen == Screen.episodes) {
@@ -206,7 +223,7 @@ export component MainWindow inherits Window {
     function pwr() {
         if (Pod.alarm-ring == AlarmRing.ringing) {
             ringing.snooze();
-        } else if (Pod.alarm-ring == AlarmRing.snoozed || root.screen == Screen.library) {
+        } else if (Pod.alarm-ring == AlarmRing.snoozed || root.screen == Screen.home) {
             root.screen-off = true;
         } else if (root.screen == Screen.unfollow) {
             root.screen = Screen.episodes;
@@ -220,8 +237,9 @@ export component MainWindow inherits Window {
             } else if (!episodes.collapse()) {
                 root.back-from-episodes();
             }
-        } else if (root.screen == Screen.alarm || root.screen == Screen.settings) {
-            root.screen = Screen.library;
+        } else if (root.screen == Screen.library || root.screen == Screen.alarm
+                || root.screen == Screen.settings) {
+            root.screen = Screen.home;
         } else if (root.screen == Screen.wifi) {
             wifi.pwr();
         } else if (root.screen == Screen.alarm-day || root.screen == Screen.alarm-period) {
@@ -305,9 +323,34 @@ export component MainWindow inherits Window {
             battery-percent: Pod.battery-percent;
             battery-known: Pod.battery-known;
             charging: Pod.charging;
+            // No way out of the ringing or snoozed overlay.
+            home-shown: root.screen != Screen.home && Pod.alarm-ring == AlarmRing.idle;
+            home => { root.go-home(); }
         }
         Rectangle {
             vertical-stretch: 1;
+            home := Home {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.home;
+                wide: root.wide;
+                open-podcasts => { root.screen = Screen.library; }
+                open-alarm => {
+                    alarm.reset();
+                    root.screen = Screen.alarm;
+                }
+                open-player => { root.open-player(Screen.home); }
+                open-settings => { root.screen = Screen.settings; }
+                toggle-playback => { Transport.toggle(); }
+            }
             library := Library {
                 // Explicit bounds: a screen's layout constraints must not reach
                 // the window, whose width picks the layout (`wide`): a binding loop.
@@ -331,11 +374,7 @@ export component MainWindow inherits Window {
                 }
                 open-player => { root.open-player(Screen.library); }
                 toggle-playback => { Transport.toggle(); }
-                open-alarm => {
-                    alarm.reset();
-                    root.screen = Screen.alarm;
-                }
-                open-settings => { root.screen = Screen.settings; }
+                back => { root.screen = Screen.home; }
             }
             years := Periods {
                 // Explicit bounds: a screen's layout constraints must not reach
@@ -453,7 +492,7 @@ export component MainWindow inherits Window {
                 vertical-stretch: 1;
                 visible: root.screen == Screen.settings;
                 wide: root.wide;
-                back => { root.screen = Screen.library; }
+                back => { root.screen = Screen.home; }
                 wifi => {
                     wifi.open();
                     root.screen = Screen.wifi;
@@ -479,7 +518,7 @@ export component MainWindow inherits Window {
                 confirm => {
                     Notices.erase-closed = false;
                     Pod.erase-all();
-                    root.screen = Screen.library;
+                    root.screen = Screen.home;
                 }
             }
             wifi := Wifi {
@@ -510,7 +549,7 @@ export component MainWindow inherits Window {
                 vertical-stretch: 1;
                 visible: root.screen == Screen.alarm;
                 wide: root.wide;
-                back => { root.screen = Screen.library; }
+                back => { root.screen = Screen.home; }
                 open-day(week, day) => {
                     alarm-day.open(week, day);
                     root.screen = Screen.alarm-day;
@@ -591,7 +630,7 @@ export component MainWindow inherits Window {
         // After Arrêter, Lecture shows the episode paused where it was.
         stopped(episode) => {
             if (episode) {
-                root.open-player(Screen.library);
+                root.open-player(Screen.home);
             }
         }
     }

@@ -15,7 +15,7 @@ use theo_audio::PausedSeek;
 use theo_podcasts::{
     catalogue::{AudioState, EpisodeId, SubscriptionId},
     cover::{COVER_SIDE, rgb565_to_rgb8},
-    listing::{EpisodeRow, PeriodRow, Periods, ShowRow},
+    listing::{EpisodeRow, PeriodRow, Periods, ShowRow, unplayed_total},
     walk::WalkStatus,
 };
 
@@ -454,6 +454,7 @@ fn list(pod: &Pod<'_>, state: &mut State, models: &Models) {
         // Converted outside any lock: `read` only clones the pointer.
         if let Some(snapshot) = library::read() {
             fill(state, models, &snapshot);
+            pod.set_unplayed_total(int(unplayed_total(&snapshot.library.shows)));
         }
     }
     pod.set_selected_show(state.shown.show);

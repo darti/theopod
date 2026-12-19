@@ -248,50 +248,37 @@ export global NextAlarm {
 export component NextAlarmChip inherits Rectangle {
     // The time's colour while an alarm is set.
     in property <color> ink: Theme.ecume;
-    in property <bool> touchable: false;
-    // The icon alone, in a round 48 px chip (the Library's portrait header,
-    // t-341: no room for the time beside the title and the gear).
-    in property <bool> compact: false;
-    callback activated();
 
     property <bool> waiting: NextAlarm.waiting;
     property <bool> has-next: NextAlarm.set;
     property <bool> risk: NextAlarm.risk;
     // Waiting for the time or at risk: the alert icon (t-338).
     property <bool> alert: root.waiting || root.risk;
-    property <bool> down: touch.inside;
 
     height: Theme.touch-min;
-    width: root.compact ? Theme.touch-min : chip.preferred-width;
+    width: chip.preferred-width;
     border-radius: self.height / 2;
-    background: root.down ? Theme.galet : root.risk ? Theme.nuit : Theme.abysse;
-    border-width: root.risk && !root.down ? 2px : 0px;
+    background: root.risk ? Theme.nuit : Theme.abysse;
+    border-width: root.risk ? 2px : 0px;
     border-color: Theme.corail;
 
     chip := HorizontalLayout {
         alignment: center;
-        padding-left: root.compact ? 0px : Theme.s3;
-        padding-right: root.compact ? 0px : Theme.s4;
+        padding-left: Theme.s3;
+        padding-right: Theme.s4;
         spacing: Theme.s2;
         VerticalLayout {
             alignment: center;
             Icon {
                 source: root.alert ? Icons.alert : Icons.alarm;
-                color: root.down ? Theme.nuit
-                    : root.waiting || root.has-next ? Theme.corail : Theme.galet;
+                color: root.waiting || root.has-next ? Theme.corail : Theme.galet;
             }
         }
-        if !root.compact: TextLabel {
+        TextLabel {
             text: NextAlarm.label;
-            color: root.down ? Theme.nuit
-                : root.waiting ? Theme.corail : root.has-next ? root.ink : Theme.galet;
+            color: root.waiting ? Theme.corail : root.has-next ? root.ink : Theme.galet;
             vertical-alignment: center;
         }
-    }
-
-    touch := PressArea {
-        enabled: root.touchable;
-        activated => { root.activated(); }
     }
 }
 

@@ -88,6 +88,31 @@ build time and the firmware's Slint features do not include
   and icons: 365 640 → 944 088 B) and 963 884 B of `.text` (generated UI
   code: 3 839 777 → 4 803 661 B), 1.47 MiB in all. `.data` grows by 128 B;
   RAM sections are unchanged.
+- Flash and RAM across the whole UI (t-245, same build and tool; flash is
+  the sum of the loaded sections, against the 16 MB app partition of
+  ADR-0025):
+
+  | Section | Before t-242 (`c6fdd22`) | After step 4 (`3668ce5`) | `main` (`1199455`) |
+  | --- | ---: | ---: | ---: |
+  | `.rodata` | 365 640 | 2 754 296 | 2 795 440 |
+  | `.text` | 3 839 777 | 7 236 525 | 8 433 609 |
+  | Flash in all | 4 323 865 | 10 110 621 | 11 353 225 |
+  | `.data` + `.bss` | 190 392 | 196 560 | 201 440 |
+  | `.stack` (core0) | 92 692 | 86 532 | 80 804 |
+
+  The UI (steps 1 to 4) adds 5.79 MB of flash: 2.39 MB of `.rodata`, of
+  which 2.32 MB are glyph bitmaps, and 3.40 MB of generated code. `main`
+  adds what came after step 4 (keyboard, settings, handwriting), not only
+  UI. Flash stands at 68 % of the 16 MiB partition. The core0 stack, the linker's
+  remainder, lost 11 888 B to static RAM since t-242.
+- Glyph bitmaps (generated `main.rs` on `main`): each embedded face is
+  rasterised at every collected size (12, 18, 20, 24, 26, 30, 48, 88 px),
+  750 to 772 KB per face; 88 px alone is 1.30 MB for three faces, although
+  only Fredoka is drawn that large (t-413). Two of the three faces are the
+  same Nunito Medium: Slint 1.18.1 maps the `default-font-family` query
+  (Medium) to the last-imported Nunito path (SemiBold), so SemiBold is
+  never embedded and weight-600 text renders as Medium on the board, not
+  in the simulator (t-412).
 - The gallery window and every window of the simulator keep a fixed size:
   the simulator restores it at each tick (it undoes the live-reload resize on
   Retina, and manual resizes too). Polling is a trade-off: a resize shows

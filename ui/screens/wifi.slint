@@ -4,7 +4,7 @@
 // password on the keyboard (title: the network). The whole list scrolls by
 // touch, 80 px rows; « Oublier » forgets a known network or the current one.
 // A stored network the scan did not find ends the list: name in galet, « Hors
-// de portée » under it, no bars (`bars` 0), « Oublier » only; touching it does nothing.
+// de portée » under it, no bars (`bars` 0), « Oublier »; touching it retries it (t-414).
 //
 // Messages come from `wifi-failed-ssid` / `wifi-failure` (ui/pod.slint),
 // never from `wifi-state` alone. They show in corail on the current card
@@ -161,11 +161,9 @@ export component Wifi inherits Rectangle {
         }
     }
 
+    // Out of range (`bars` 0) is a stored network: a tap retries it, and the
+    // session scans before joining (t-414).
     function choose(network: WifiNetwork) {
-        if (network.bars == 0) {
-            // Out of range: only « Oublier » acts.
-            return;
-        }
         if (!network.secured || (network.known && !network.rejected)) {
             root.drop-typed();
             root.send(network.ssid);

@@ -24,7 +24,10 @@ use embassy_sync::{
 };
 use embassy_time::{Duration, Instant, Ticker, with_deadline, with_timeout};
 use embedded_tls::TlsClock;
-use esp_radio::wifi::{Config, ConnectionError, WifiController, WifiError, scan::ScanConfig};
+use esp_radio::wifi::{
+    Config, ConnectionError, WifiController, WifiError,
+    scan::{ScanConfig, ScanTypeConfig},
+};
 use theo_podcasts::worker::Error;
 use theo_wifi::{
     Action, Actions, Event, KnownNetworks, Passphrase, Request, Security, Session, Ssid, State,
@@ -49,6 +52,13 @@ const LEAVE: Duration = Duration::from_secs(5);
 const HOUSEKEEPING: Duration = Duration::from_secs(5);
 /// Access points read from one scan, before the 32 strongest are kept.
 const SCAN_MAX: usize = 64;
+/// Active scan time per channel. esp-radio's 10-20 ms missed a -70 dBm
+/// access point in about half the scans (t-414); ESP-IDF waits up to
+/// 120 ms. 13 channels then take about 1.6 s, well under [`SCAN`].
+const SCAN_DWELL: ScanTypeConfig = ScanTypeConfig::Active {
+    min: esp_hal::time::Duration::from_millis(30),
+    max: esp_hal::time::Duration::from_millis(120),
+};
 static REQUESTS: Mutex<CriticalSectionRawMutex, RefCell<Queue>> =
     Mutex::new(RefCell::new(Queue::new()));
 static REQUEST_WAKER: AtomicWaker = AtomicWaker::new();
@@ -407,10 +417,22 @@ impl Radio<'_, '_> {
 
     /// One bounded scan, as a session event.
     async fn scan(&mut self) -> Event {
-        let config = ScanConfig::default().with_max(SCAN_MAX);
+        let config = ScanConfig::default()
+            .with_max(SCAN_MAX)
+            .with_scan_type(SCAN_DWELL);
         match with_timeout(SCAN, self.controller.scan_async(&config)).await {
             Ok(Ok(found)) => {
                 log::info!("wifi: scan found {} access point(s)", found.len());
+                // Names only, never a secret: shows why a network is missed (t-414).
+                for ap in found.iter() {
+                    log::info!(
+                        "wifi:   {:?} ch {} rssi {} {:?}",
+                        ap.ssid.as_str(),
+                        ap.channel,
+                        ap.signal_strength,
+                        ap.auth_method
+                    );
+                }
                 Event::ScanDone(radio::scan_results(found.iter().map(esp::raw_ap)))
             }
             Ok(Err(error)) => {

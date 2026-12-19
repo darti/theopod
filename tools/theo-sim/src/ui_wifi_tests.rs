@@ -716,14 +716,17 @@ fn wifi_away_row_is_out_of_range_and_can_be_forgotten() {
     assert_that!(air.ui.element("Wifi::forget", 0).size().height).is_greater_than_or_equal_to(48.0);
 }
 
+// Regression (t-414): a stored network a scan missed became an away row
+// that ignored taps, so after « Réseau injoignable » it could not be retried;
+// a tap now asks to join it (the session scans first).
 #[test]
-fn wifi_tap_away_row_does_nothing() {
+fn wifi_tap_away_row_retries_without_keyboard() {
     let air = Air::sized(Scenario::Normal, TALL);
     air.open();
     air.tap_row(AWAY);
 
     assert_that!(air.keyboard()).is_false();
-    assert_that!(air.ui.calls()).is_equal_to(calls(&["wifi-scan"]));
+    assert_that!(air.ui.calls()).is_equal_to(calls(&["wifi-scan", "wifi-connect Bureau "]));
 }
 
 #[test]

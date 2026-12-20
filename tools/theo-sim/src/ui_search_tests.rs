@@ -413,3 +413,24 @@ fn search_trims_the_query_before_the_backend() {
     assert_that!(host.queries()).is_equal_to(vec!["odys".to_string()]);
     assert_that!(host.state()).is_equal_to(SearchState::Done);
 }
+
+// Regression (t-451): the retry button keeps its natural width, inside the
+// screen; unset, it took the list's whole width from its `x`.
+#[test]
+fn search_retry_button_fits_inside_the_screen() {
+    // `Theme.list-margin`: the list's side margin.
+    const LIST_MARGIN: f32 = 8.0;
+    let host = Host::new();
+    host.search("panne");
+    assert_that!(host.state()).is_equal_to(SearchState::Failed);
+
+    let retry = ElementHandle::find_by_element_id(&host.ui.window, "Search::retry")
+        .next()
+        .unwrap_or_else(|| panic!("no Search::retry"));
+    let screen = PORTRAIT.width as f32;
+    let width = retry.size().width;
+    assert_that!(width).is_greater_than(0.0);
+    assert_that!(width).is_less_than(screen / 2.0);
+    let right = retry.absolute_position().x + width;
+    assert_that!(right).is_less_than_or_equal_to(screen - LIST_MARGIN);
+}

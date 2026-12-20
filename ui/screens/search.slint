@@ -238,6 +238,9 @@ export component Search inherits Rectangle {
                 if root.sent != "" && Pod.search-state == SearchState.failed: retry := Button {
                     x: Theme.list-margin + Theme.s2;
                     y: root.body-y + Theme.show-row-height / 2 + Theme.s1;
+                    // Its natural width (label and padding): unset, it took
+                    // the list's whole width from `x` and overflowed.
+                    width: self.preferred-width;
                     height: Theme.touch-min;
                     text: SearchCopy.retry();
                     clicked => {

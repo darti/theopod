@@ -45,6 +45,7 @@ pub mod battery;
 mod es8311;
 mod esp_qspi;
 mod expander;
+mod flash_busy;
 mod i2c_bus;
 #[cfg(not(feature = "audio-bench"))]
 pub(crate) mod library;

@@ -360,10 +360,6 @@ async fn serve(wifi: WIFI<'static>) -> Result<(), Error> {
         Either3::Second(result) | Either3::Third(result) => result,
     }
 }
-/// Whether a catalogue job is running, for [`super::settings::busy`].
-pub(crate) fn job_running() -> bool {
-    job::running()
-}
 /// Free internal heap: the Wi-Fi driver's RX/TX buffers come from it.
 fn internal_free() -> usize {
     esp_alloc::HEAP.free_caps(esp_alloc::MemoryCapability::Internal.into())

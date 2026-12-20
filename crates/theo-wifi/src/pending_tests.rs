@@ -107,3 +107,25 @@ fn pending_peek_leaves_value() {
     assert_that!(pending.peek()).is_equal_to(Some(En));
     assert_that!(pending.take()).is_equal_to(Some(En));
 }
+
+// Regression (t-441): the settings task arms its retry only while `peek` is
+// `Some` after a pass: deferred keeps it, written or dropped clears it.
+#[test]
+fn pending_peek_after_pass_arms_retry_only_when_deferred() {
+    let mut deferred = Pending::new(Some(Fr));
+    deferred.choose(En);
+    deferred.take().unwrap();
+    deferred.restore();
+    assert_that!(deferred.peek()).is_equal_to(Some(En));
+
+    let mut written = Pending::new(Some(Fr));
+    written.choose(En);
+    written.take().unwrap();
+    written.written(En);
+    assert_that!(written.peek()).is_none();
+
+    let mut dropped = Pending::new(Some(Fr));
+    dropped.choose(En);
+    dropped.take().unwrap();
+    assert_that!(dropped.peek()).is_none();
+}

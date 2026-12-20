@@ -37,7 +37,10 @@ use theo_wifi::{
 };
 
 use super::{Clock, LINK_UP, LinkState, job, sync};
-use crate::device::settings::{self, SaveError, busy};
+use crate::device::{
+    flash_busy::busy,
+    settings::{self, SaveError},
+};
 
 mod esp;
 use esp::{failure_event, station};

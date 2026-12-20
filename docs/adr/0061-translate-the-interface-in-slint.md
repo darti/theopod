@@ -76,7 +76,7 @@ Constraints:
     unreadable: `language-chosen = false`.
   - `choose_language` never blocks; the owner's task writes the last
     choice when the flash is free (no playback, no job), rechecked under
-    the lock, retried every 5 s. A stopped or failed network task loses
+    the lock, retried 5 s after a deferral (t-441). A stopped or failed network task loses
     nothing.
   - Before deep sleep, `flush_before_sleep` asks the task to write a
     pending choice within a 400 ms budget, not yet measured on the
@@ -137,9 +137,11 @@ Constraints:
 - At sleep, playback does not defer the language write, only a job does,
   so the last moments of audio may stall. This overrides the spec's "if
   nothing is playing" so that a choice is not lost at sleep.
-- `settings::busy` reads `network::job_running`, and the network task
-  calls `settings`. This module-level cycle is accepted until a neutral
-  "flash busy" flag is worth adding.
+- Amended (t-441): `device::flash_busy` holds the catalogue-job flag and
+  the busy predicate (playback or a job). `settings` and the radio read
+  it, and the job sets it, so `settings` no longer reads `network`. The
+  language retry runs only while a write is deferred, so an idle pod does
+  not wake every 5 s.
 - `Language` and `Pending` live in `theo-wifi` because the `nvs` store
   does, until a second setting justifies a settings crate.
 - `language-chosen` is true by default in the UI, but the firmware passes

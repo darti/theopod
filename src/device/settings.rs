@@ -6,8 +6,8 @@
 //!   reads the language, once at start.
 //! - [`load_networks`] / [`save_networks`]: the radio's list.
 //! - [`choose_language`]: records a choice without waiting; [`run`] writes
-//!   it once the flash is free ([`busy`]), [`flush_before_sleep`] before
-//!   sleep.
+//!   it once the flash is free ([`flash_busy::busy`]), [`flush_before_sleep`]
+//!   before sleep.
 //!
 //! The default partition table leaves `nvs` unused (ESP-IDF NVS is not
 //! used by this firmware). The range comes from the table read at run
@@ -25,12 +25,14 @@ use embassy_sync::{
     mutex::Mutex,
     signal::Signal,
 };
-use embassy_time::{Duration, Ticker};
+use embassy_time::{Duration, Timer};
 use esp_bootloader_esp_idf::partitions::{
     DataPartitionSubType, PARTITION_TABLE_MAX_LEN, PartitionType, read_partition_table,
 };
 use esp_storage::FlashStorage;
 use theo_wifi::{KnownNetworks, Language, Pending, Store, StoreError};
+
+use super::flash_busy;
 
 /// The internal flash as an async NOR flash.
 type Flash = BlockingAsync<FlashStorage<'static>>;
@@ -41,7 +43,7 @@ const PAGE: u32 = FlashStorage::SECTOR_SIZE;
 /// Fewest pages `sequential-storage` needs.
 const MIN_PAGES: u32 = 2;
 
-/// Period of the retry of a language write deferred by [`busy`].
+/// Delay before retrying a language write deferred by [`flash_busy::busy`].
 const RETRY: Duration = Duration::from_secs(5);
 
 /// Allowance for one language write before sleep: a 4 KB sector erase (up
@@ -52,7 +54,8 @@ pub(super) const FLUSH_BUDGET: Duration = Duration::from_millis(400);
 /// The store; `None` until [`open`], and when the partition is unusable.
 static STORE: Mutex<CriticalSectionRawMutex, Option<Region>> = Mutex::new(None);
 
-/// The language waiting to be written.
+/// The language waiting to be written. Whoever queues one signals [`WAKE`]:
+/// an idle [`run`] has no timer.
 static PENDING: blocking_mutex::Mutex<CriticalSectionRawMutex, RefCell<Pending<Language>>> =
     blocking_mutex::Mutex::new(RefCell::new(Pending::new(None)));
 
@@ -137,21 +140,6 @@ fn usable_range(offset: u32, len: u32) -> Option<core::ops::Range<u32>> {
         .then_some(offset..end)
 }
 
-/// Whether a flash write would stall core 1's work (playback or a job).
-pub fn busy() -> bool {
-    playing() || super::network::job_running()
-}
-
-/// Whether an episode plays: a write would stall its audio, not break it
-/// (`multicore_auto_park` parks core 1 for the write).
-fn playing() -> bool {
-    #[cfg(not(feature = "audio-bench"))]
-    let playing = super::player::status().episode.is_some();
-    #[cfg(feature = "audio-bench")]
-    let playing = false;
-    playing
-}
-
 /// The stored networks; `None` without a store.
 ///
 /// A corrupt list is removed (the whole store erased only if that fails);
@@ -167,6 +155,8 @@ pub async fn load_networks() -> Option<KnownNetworks> {
             } else if region.store.erase().await.is_ok() {
                 // The language went with it: the one shown is written again.
                 PENDING.lock(|pending| pending.borrow_mut().forget_stored());
+                // Regression (t-441): `run` waits on `WAKE` alone when idle.
+                WAKE.signal(());
                 log::warn!("settings: credential store corrupt; erased");
             } else {
                 log::warn!("settings: credential store corrupt; erase failed");
@@ -192,13 +182,14 @@ pub enum SaveError {
     NoStore,
 }
 
-/// Replaces the stored networks, unless [`busy`] right before the write.
+/// Replaces the stored networks unless the flash is busy
+/// ([`flash_busy::busy`]) right before the write.
 pub async fn save_networks(known: &KnownNetworks) -> Result<(), SaveError> {
     let mut store = STORE.lock().await;
     let region = store.as_mut().ok_or(SaveError::NoStore)?;
     // Checked under the lock, just before the write: playback may have
     // started while the lock was awaited (ADR-0051).
-    if busy() {
+    if flash_busy::busy() {
         return Err(SaveError::Busy);
     }
     region.store.save(known).await.map_err(|error| {
@@ -214,17 +205,23 @@ pub fn choose_language(language: Language) {
     WAKE.signal(());
 }
 
-/// Writes the chosen language after each choice, and retries a deferred
-/// one every [`RETRY`].
+/// Writes the chosen language after each choice; retries a deferred one
+/// after [`RETRY`], and waits on [`WAKE`] alone while nothing is pending.
 #[embassy_executor::task]
 pub async fn run() {
     RUNNING.store(true, Ordering::Release);
-    let mut ticker = Ticker::every(RETRY);
+    let mut waiting = false;
     loop {
-        select(WAKE.wait(), ticker.next()).await;
+        if waiting {
+            select(WAKE.wait(), Timer::after(RETRY)).await;
+        } else {
+            WAKE.wait().await;
+        }
         // Read before the pass: a request made during it waits for the next.
         let flushing = FLUSH_REQUESTED.swap(false, Ordering::AcqRel);
         let unwritten = write_pending(flushing).await;
+        // A deferred write, or a choice made during the pass, is retried.
+        waiting = PENDING.lock(|pending| pending.borrow().peek().is_some());
         if flushing {
             if let Some(language) = unwritten {
                 log::warn!("settings: language {language:?} not kept across sleep");
@@ -234,8 +231,8 @@ pub async fn run() {
     }
 }
 
-/// Writes the pending language once: deferred while [`busy`], dropped
-/// (logged) on a failed write.
+/// Writes the pending language once: deferred while the flash is busy,
+/// dropped (logged) on a failed write.
 ///
 /// Before sleep (`at_sleep`) playback does not defer it: the last moments
 /// of audio may stall, the choice is kept. A job still does. Returns the
@@ -249,9 +246,9 @@ async fn write_pending(at_sleep: bool) -> Option<Language> {
     };
     // Checked under the lock, just before the write (ADR-0051).
     let busy = if at_sleep {
-        super::network::job_running()
+        flash_busy::job()
     } else {
-        busy()
+        flash_busy::busy()
     };
     if busy {
         log::debug!("settings: flash busy; language write deferred");

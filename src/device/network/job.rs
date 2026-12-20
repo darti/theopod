@@ -15,11 +15,10 @@ use embassy_sync::waitqueue::AtomicWaker;
 use embassy_time::{Duration, with_timeout};
 
 use super::{WAKE, search};
+use crate::device::flash_busy;
 
 /// Bound of the wait for an aborted job to end.
 const JOB_END: Duration = Duration::from_secs(10);
-/// A catalogue job (sync, covers or download) is running.
-static JOB_RUNNING: AtomicBool = AtomicBool::new(false);
 static JOB_WAKER: AtomicWaker = AtomicWaker::new();
 /// Raised by the radio: the job's network waits fail as `Error::Network`.
 static ABORT: AtomicBool = AtomicBool::new(false);
@@ -30,14 +29,14 @@ pub(super) struct Job;
 
 impl Job {
     pub(super) fn start() -> Self {
-        JOB_RUNNING.store(true, Ordering::Release);
+        flash_busy::set_job(true);
         Self
     }
 }
 
 impl Drop for Job {
     fn drop(&mut self) {
-        JOB_RUNNING.store(false, Ordering::Release);
+        flash_busy::set_job(false);
         JOB_WAKER.wake();
     }
 }
@@ -58,11 +57,6 @@ pub(super) fn aborted() -> impl Future<Output = ()> {
 /// Wakes the running job's network waits to check [`aborted`] again.
 pub(super) fn cut() {
     ABORT_WAKER.wake();
-}
-
-/// Whether a catalogue job is running.
-pub(super) fn running() -> bool {
-    JOB_RUNNING.load(Ordering::Acquire)
 }
 
 /// Keeps the catalogue job cut for one radio action.
@@ -87,11 +81,11 @@ impl Drop for Abort {
 pub(super) async fn abort_job() -> Abort {
     ABORT.store(true, Ordering::Release);
     ABORT_WAKER.wake();
-    let cut = JOB_RUNNING.load(Ordering::Acquire);
+    let cut = flash_busy::job();
     if cut {
         let ended = poll_fn(|cx| {
             JOB_WAKER.register(cx.waker());
-            if JOB_RUNNING.load(Ordering::Acquire) {
+            if flash_busy::job() {
                 Poll::Pending
             } else {
                 Poll::Ready(())

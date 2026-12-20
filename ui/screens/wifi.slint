@@ -28,7 +28,7 @@ import { Theme } from "../theme.slint";
 import { TextTitle, TextBody, TextSmall, TextLabel } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Pod, WifiState, WifiNetwork, TextEdit } from "../pod.slint";
-import { Icon, Row, Button, ButtonKind, RoundButton, Keyboard } from "../components.slint";
+import { Icon, Row, Button, ButtonKind, RoundButton, Keyboard, Handwriting } from "../components.slint";
 import { Header } from "common.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
 import { Tr } from "../tr.slint";
@@ -412,7 +412,8 @@ export component Wifi inherits Rectangle {
                 background: Theme.galet;
             }
 
-            if WifiScreen.asking: Keyboard {
+            // The keyboard grid until handwriting ships (t-396, ADR-0057).
+            if WifiScreen.asking && !Pod.handwriting: Keyboard {
                 y: root.failure-top + Theme.s2;
                 width: parent.width;
                 height: parent.height - root.failure-top - Theme.s2 - Theme.list-margin;
@@ -425,6 +426,20 @@ export component Wifi inherits Rectangle {
                 ready: TextEdit.passphrase-valid(WifiScreen.password);
                 key(key) => { Pod.keyboard-key(key); }
                 erase => { Pod.keyboard-erase(); }
+                accepted => { root.accept(); }
+                cancelled => { root.close-keyboard(); }
+            }
+            if WifiScreen.asking && Pod.handwriting: Handwriting {
+                y: root.failure-top + Theme.s2;
+                width: parent.width;
+                height: parent.height - root.failure-top - Theme.s2 - Theme.list-margin;
+                reach: Theme.list-margin;
+                wide: root.wide;
+                secret: true;
+                placeholder: WifiCopy.password();
+                text <=> WifiScreen.password;
+                max-length: root.max-password;
+                ready: TextEdit.passphrase-valid(WifiScreen.password);
                 accepted => { root.accept(); }
                 cancelled => { root.close-keyboard(); }
             }

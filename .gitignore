@@ -7,3 +7,8 @@ __pycache__/
 # Former compiled Wi-Fi credentials (dropped, ADR-0051): a leftover copy
 # holds a real password, so it stays ignored.
 /config/wifi.local.toml
+
+# Handwriting training: datasets and the virtualenv stay local.
+tools/ink-train/.cache/
+tools/ink-train/.venv/
+tools/ink-train/sessions/

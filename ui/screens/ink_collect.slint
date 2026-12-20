@@ -1,0 +1,94 @@
+// Finger test set (t-403, ADR-0057): shown over everything while
+// `Pod.ink-target` is not empty, only in the `ink-collect` image. Write the
+// character on top in the box; it is recorded after the 600 ms pause and
+// the next one appears. − / + change the writer number before starting;
+// the rewind button asks the last character again (t-436).
+
+import { Pod } from "../pod.slint";
+import { Theme } from "../theme.slint";
+import { TextGrand, TextMeta, TextBody } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { RoundButton, ButtonKind, InkBox } from "../components.slint";
+
+// Writer number with − / +, and the progress.
+component Writer inherits HorizontalLayout {
+    spacing: Theme.s2;
+    alignment: start;
+    RoundButton {
+        size: Theme.touch-min;
+        kind: ButtonKind.secondary;
+        icon: Icons.minus;
+        clicked => { Pod.ink-writer(-1); }
+    }
+    TextBody {
+        vertical-alignment: center;
+        text: "Scripteur " + Pod.ink-writer-id;
+    }
+    RoundButton {
+        size: Theme.touch-min;
+        kind: ButtonKind.secondary;
+        icon: Icons.plus;
+        clicked => { Pod.ink-writer(1); }
+    }
+}
+
+// Asks the last character again: a slipped finger is not kept.
+component Redo inherits RoundButton {
+    size: Theme.touch-min;
+    kind: ButtonKind.secondary;
+    icon: Icons.rewind;
+    clicked => { Pod.ink-redo(); }
+}
+
+export component InkCollect inherits Rectangle {
+    in property <bool> wide: false;
+    background: Theme.nuit;
+
+    if !root.wide: VerticalLayout {
+        padding: Theme.screen-margin;
+        spacing: Theme.s2;
+        HorizontalLayout {
+            Writer { }
+            TextMeta {
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                text: Pod.ink-progress;
+            }
+            Redo { }
+        }
+        TextGrand {
+            horizontal-alignment: center;
+            text: Pod.ink-target;
+        }
+        InkBox {
+            vertical-stretch: 1;
+        }
+    }
+
+    if root.wide: HorizontalLayout {
+        padding: Theme.screen-margin;
+        spacing: Theme.s4;
+        VerticalLayout {
+            width: 160px;
+            spacing: Theme.s2;
+            Writer { }
+            TextGrand {
+                horizontal-alignment: center;
+                vertical-stretch: 1;
+                text: Pod.ink-target;
+            }
+            HorizontalLayout {
+                spacing: Theme.s2;
+                TextMeta {
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    text: Pod.ink-progress;
+                }
+                Redo { }
+            }
+        }
+        InkBox {
+            horizontal-stretch: 1;
+        }
+    }
+}

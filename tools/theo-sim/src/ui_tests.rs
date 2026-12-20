@@ -85,6 +85,12 @@ mod home;
 #[path = "ui_english_home_tests.rs"]
 mod english_home;
 
+#[path = "ui_ink_collect_tests.rs"]
+mod ink_collect;
+
+#[path = "ui_handwriting_tests.rs"]
+mod handwriting;
+
 const SHOW: i32 = 1;
 
 /// Portrait, the default device orientation.

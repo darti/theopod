@@ -48,7 +48,13 @@ impl Gallery {
     }
 
     fn element(&self, id: &str, nth: usize) -> ElementHandle {
-        element(&self.window, &format!("Keyboard::{id}"), nth)
+        // The field and its eye live in `TextField` (t-407).
+        let owner = if matches!(id, "input" | "eye") {
+            "TextField"
+        } else {
+            "Keyboard"
+        };
+        element(&self.window, &format!("{owner}::{id}"), nth)
     }
 
     fn rect(&self, id: &str, nth: usize) -> (f32, f32, f32, f32) {

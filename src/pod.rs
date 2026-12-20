@@ -103,12 +103,36 @@ struct State {
 pub struct Binding {
     _timer: Timer,
     keys: keyboard_ui::Queue,
+    #[cfg(feature = "handwriting")]
+    ink: &'static crate::ink_ui::InkBinding,
 }
 
 impl Binding {
     /// Dispatches the keyboard's queued keys to `window` (ADR-0056).
+    /// With `handwriting`, applies the ink first: its keys are queued there.
     pub fn drain_keys(&self, window: &MinimalSoftwareWindow) {
+        #[cfg(feature = "handwriting")]
+        self.ink.poll(embassy_time::Instant::now().as_millis());
         self.keys.drain(window);
+    }
+
+    /// Paints the handwriting not drawn by Slint yet; returns the rows changed.
+    #[cfg(feature = "handwriting")]
+    pub fn ink_paint(
+        &self,
+        frame: &mut [u8],
+        panel: theo_ink::overlay::Panel,
+        redrawn: &[core::ops::Range<u16>],
+    ) -> Option<core::ops::Range<u16>> {
+        self.ink.paint(frame, panel, redrawn)
+    }
+
+    /// Whether handwriting waits for the end of a character.
+    pub fn ink_pending(&self) -> bool {
+        #[cfg(feature = "handwriting")]
+        return self.ink.is_pending();
+        #[cfg(not(feature = "handwriting"))]
+        false
     }
 }
 
@@ -168,6 +192,10 @@ pub fn bind(ui: &MainWindow, language: Option<theo_wifi::Language>) -> Binding {
     search_ui::connect_edit(&ui.global::<TextEdit>());
     let keys = keyboard_ui::Queue::default();
     keys.connect(&pod);
+    #[cfg(feature = "handwriting")]
+    let ink = crate::ink_ui::binding();
+    #[cfg(feature = "handwriting")]
+    ink.connect(ui, &keys);
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, TICK, move || {
         if let Some(ui) = window.upgrade() {
@@ -180,6 +208,8 @@ pub fn bind(ui: &MainWindow, language: Option<theo_wifi::Language>) -> Binding {
     Binding {
         _timer: timer,
         keys,
+        #[cfg(feature = "handwriting")]
+        ink,
     }
 }
 

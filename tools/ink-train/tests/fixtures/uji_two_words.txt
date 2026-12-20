@@ -1,0 +1,12 @@
+//
+// UJI: 100 units per millimetre
+//
+// ASCII char: a
+WORD a trn_UJI_W01-01
+  NUMSTROKES 1
+  POINTS 4 # 100 100 140 120 160 180 150 220
+// ASCII char: i
+WORD i trn_UJI_W01-01
+  NUMSTROKES 2
+  POINTS 3 # 300 150 300 200 300 260
+  POINTS 1 # 300 100

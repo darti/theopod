@@ -20,6 +20,7 @@ check: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo check -p theo-podcasts
     RUSTUP_TOOLCHAIN=esp cargo check -p theo-alarm
     RUSTUP_TOOLCHAIN=esp cargo check -p theo-text
+    RUSTUP_TOOLCHAIN=esp cargo check -p theo-ink --features classifier
     RUSTUP_TOOLCHAIN=esp cargo check -p theo-wifi
     RUSTUP_TOOLCHAIN=esp cargo check -p theo-wifi --features store
     RUSTUP_TOOLCHAIN=esp cargo check -p theo-stack-watch
@@ -37,9 +38,12 @@ lint: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-check -- -D warnings
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features stack-watch -- -D warnings
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features wifi-wait-watch,wifi-scan-stress -- -D warnings
+    LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features ink-bench -- -D warnings
+    LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features ink-collect -- -D warnings
+    LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features handwriting -- -D warnings
     THEO_PMIC_PROBE=set-rtc THEO_PMIC_PROBE_TIME=0 LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features pmic-probe -- -D warnings
     THEO_SD_PROVISION=format LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-provision -- -D warnings
-    RUSTUP_TOOLCHAIN=stable cargo clippy -p theo-alarm -p theo-text -p theo-wifi --features theo-wifi/store -p theo-stack-watch -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}} --all-targets -- -D warnings
+    RUSTUP_TOOLCHAIN=stable cargo clippy -p theo-alarm -p theo-text -p theo-ink --features theo-ink/classifier -p theo-wifi --features theo-wifi/store -p theo-stack-watch -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p ink-raster -p theo-sim --target {{host_target}} --all-targets -- -D warnings
 
 build: opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo build --release
@@ -114,6 +118,20 @@ sd-sleep-check log="target/sd-sleep.log" port="": opencore-aacdec
 # axes once a second, to measure `IMU_AXES` in `src/device/mod.rs`.
 imu-calibrate port="": opencore-aacdec
     ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features imu-calibration --monitor --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
+
+# Flash a build that times the handwriting classifier on the board and logs
+# PASS or FAIL against the host probes (t-399).
+ink-bench port="": opencore-aacdec
+    ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features ink-bench --monitor --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }}
+
+# Flash a build that asks for every character three times on a finger
+# collection screen (t-403, t-436). The serial monitor is saved to a new
+# `tools/ink-train/sessions/<start time>.log` (git-ignored: it holds more than
+# ink; `/theo.log` rotates and cannot hold a session). Then `just ink-extract`
+# adds the newest session to the committed finger samples.
+ink-collect port="": opencore-aacdec
+    mkdir -p tools/ink-train/sessions
+    log="tools/ink-train/sessions/$(date +%Y%m%d-%H%M%S).log"; echo "session log: $log"; ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features ink-collect --monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee "$log"
 
 # Fetch Helix AAC and MP3 (pinned, RPSL/RCSL, kept under target/) and 30 s AAC/MP3
 # clips (copyrighted, kept under target/), as `audio-bench` needs (t-164);
@@ -208,6 +226,26 @@ monitor-passive log="target/serial.log" port="":
 monitor-log log="target/frame.log" port="":
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee {{log}}
 
+# Host tool shared with tools/ink-train: stroke lines to rasters or candidates.
+ink-raster:
+    RUSTUP_TOOLCHAIN=stable cargo build -q --release -p ink-raster --target {{host_target}}
+
+# Train the handwriting model on the cached datasets and export it to
+# crates/theo-ink/model (downloads the datasets on first use).
+ink-train *args: ink-raster
+    uv run --directory tools/ink-train python -I -m ink_train.train {{args}}
+
+# Append a session's characters to tools/ink-train/data/finger.log (committed),
+# redone ones dropped; refuses a writer number the data already holds (t-436).
+# Without `log`, takes the newest of tools/ink-train/sessions/.
+ink-extract log="":
+    uv run --project tools/ink-train python -I -m ink_train.extract {{ if log != "" { quote(absolute_path(log)) } else { "" } }}
+
+# Score the committed model through the board's code: the held-out UJI writers,
+# or the finger gate with `--finger tools/ink-train/data/finger.log --writers 3`.
+ink-eval *args: ink-raster
+    uv run --project tools/ink-train python -I -m ink_train.evaluate {{args}}
+
 # Convert the last framebuffer dump of a serial log into a PNG.
 frame-png log="target/frame.log" out="target/frame.png":
     RUSTUP_TOOLCHAIN=stable cargo run -q -p frame-png --target {{host_target}} -- {{log}} {{out}}
@@ -234,7 +272,7 @@ sd-format device sectors="":
 
 # Run the HAL-independent unit tests on the host.
 test: opencore-aacdec
-    RUSTUP_TOOLCHAIN=stable cargo test -p theo-alarm -p theo-text -p theo-wifi --features theo-wifi/store -p theo-stack-watch -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p theo-sim --target {{host_target}}
+    RUSTUP_TOOLCHAIN=stable cargo test -p theo-alarm -p theo-text -p theo-ink --features theo-ink/classifier -p theo-wifi --features theo-wifi/store -p theo-stack-watch -p theo-drivers -p theo-audio -p theo-frame-dump -p theo-storage -p theo-podcasts -p aacdec-fuzz -p frame-png -p ink-raster -p theo-sim --target {{host_target}}
     RUSTUP_TOOLCHAIN=stable cargo test -p theo-podcasts --example prepare_image --target {{host_target}}
     # The vendored esp-radio's TX gate (t-172) is dependency-free: test it alone.
     mkdir -p target/host
@@ -244,6 +282,19 @@ test: opencore-aacdec
     RUSTUP_TOOLCHAIN=stable rustc --edition 2024 -D warnings --test build/fonts.rs -o target/host/fonts_tests
     target/host/fonts_tests
     python3 -I tools/frame_check_tests.py
+
+# Tests of the handwriting training pipeline (uv fetches Python 3.12 and
+# TensorFlow on first use; datasets are never needed by the tests).
+ink-test:
+    uv run --directory tools/ink-train python -I -m pytest -q
+
+# Lockfile freshness and known vulnerabilities of the training pipeline's
+# Python dependencies (`just audit` covers only the Rust ones).
+ink-audit:
+    uv lock --check --project tools/ink-train
+    mkdir -p tools/ink-train/.cache
+    uv export --project tools/ink-train --format requirements-txt --no-emit-project -o tools/ink-train/.cache/requirements.txt
+    uvx pip-audit --strict --disable-pip --no-deps -r tools/ink-train/.cache/requirements.txt
 
 # Sector-count bounds of the redb catalogue (open, scan, commit and each
 # podcast request at the scale target, ADR-0022; the first open of a fresh

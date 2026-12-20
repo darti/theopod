@@ -1,0 +1,15 @@
+# Finger records left out of training and evaluation (t-403): incomplete
+# characters, mostly cut in two by the 600 ms pause that closes a character.
+# w=writer c=character (hex) n=occurrence of that writer and character in finger.log
+w=1 c=67 n=1  'g': 4 points, truncated
+w=2 c=21 n=1  '!': a single tap: dot only
+w=2 c=3b n=1  ';': the pause cut it: dot or comma only
+w=2 c=2d n=1  '-': a single tap
+w=2 c=38 n=2  '8': 10 points, truncated
+w=2 c=3b n=3  ';': the pause cut it: dot or comma only
+w=2 c=3b n=5  ';': the pause cut it: dot or comma only
+w=2 c=79 n=3  'y': a single tap
+w=3 c=3b n=1  ';': the pause cut it: dot or comma only
+w=3 c=75 n=1  'u': the comma of the previous ; cut by the pause
+w=3 c=66 n=2  'f': 5 points, truncated
+w=3 c=67 n=5  'g': 14 points, truncated

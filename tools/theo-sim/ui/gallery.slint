@@ -5,7 +5,7 @@
 import { Theme } from "../../../ui/theme.slint";
 import { TextGrand, TextGrandSmall, TextTitle, TextBody, TextSmall, TextLabel, TextMeta, TextCaption, Charset } from "../../../ui/text.slint";
 import { Icons } from "../../../ui/icons.slint";
-import { Icon, Button, ButtonKind, RoundButton, Row, Badge, Toggle, Banner, ProgressBar, DotRing, StatusBar, Keyboard } from "../../../ui/components.slint";
+import { Icon, Button, ButtonKind, RoundButton, Row, Badge, Toggle, Banner, ProgressBar, DotRing, StatusBar, Keyboard, Handwriting } from "../../../ui/components.slint";
 import { NetworkState, Pod } from "../../../ui/pod.slint";
 import { Wifi } from "../../../ui/screens/wifi.slint";
 
@@ -219,8 +219,13 @@ export component GalleryWindow inherits Window {
     out property <int> keyboard-page: 3;
     // The Wi-Fi screen (t-342): its list, with a refused password, then its
     // keyboard. The simulator fills this window's `Pod` (`bind_wifi`).
-    out property <int> wifi-page: 4;
-    out property <int> page-count: 6;
+    out property <int> wifi-page: 5;
+    out property <int> page-count: 7;
+    // The Écriture page (t-408): `keys::HANDWRITING_PAGE`, fed by `bind_ink`.
+    out property <int> handwriting-page: 4;
+    in-out property <string> handwriting-text;
+    in property <int> handwriting-max: 32;
+    in property <bool> handwriting-ready: true;
     property <bool> wide: root.width > root.height;
 
     // Page 4, the keyboard (t-341, t-390): its keys become window key
@@ -244,12 +249,21 @@ export component GalleryWindow inherits Window {
         }
     }
 
-    // BOOT and PWR, routed here by the simulator on page 4 only.
+    // BOOT and PWR, routed here by the simulator on the Clavier and
+    // Écriture pages only.
     public function boot() {
-        keyboard.boot();
+        if (root.page == root.handwriting-page) {
+            Pod.ink-control(5, 0);
+        } else {
+            keyboard.boot();
+        }
     }
     public function pwr() {
-        keyboard.pwr();
+        if (root.page == root.handwriting-page) {
+            Pod.ink-control(6, 0);
+        } else {
+            keyboard.pwr();
+        }
     }
 
     Charset { }
@@ -269,7 +283,7 @@ export component GalleryWindow inherits Window {
             spacing: Theme.s2;
             height: Theme.header-height;
             TextTitle {
-                text: ["Contrôles", "Surfaces", "Typographie & icônes", "Clavier", "Wi-Fi", "Wi-Fi · clavier"][root.page];
+                text: ["Contrôles", "Surfaces", "Typographie & icônes", "Clavier", "Écriture", "Wi-Fi", "Wi-Fi · clavier"][root.page];
                 vertical-alignment: center;
             }
             VerticalLayout {
@@ -331,7 +345,24 @@ export component GalleryWindow inherits Window {
                 accepted => { root.accepted-count += 1; }
                 cancelled => { root.cancelled-count += 1; }
             }
-            // Pages 5 and 6: the screen as on the device, below this header.
+            // Page 5 likewise: handwriting, its session in `bind_ink`. Built
+            // on entry (its field takes the focus), so BOOT and PWR go
+            // straight to `Pod.ink-control`, as in `Handwriting.boot/pwr`.
+            if root.page == root.handwriting-page: Handwriting {
+                y: Theme.s2;
+                width: parent.width;
+                height: parent.height - Theme.s2 - Theme.list-margin;
+                reach: Theme.list-margin;
+                wide: root.wide;
+                secret: true;
+                placeholder: "Nom du réseau";
+                text <=> root.handwriting-text;
+                max-length: root.handwriting-max;
+                ready: root.handwriting-ready;
+                accepted => { root.accepted-count += 1; }
+                cancelled => { root.cancelled-count += 1; }
+            }
+            // Pages 6 and 7: the screen as on the device, below this header.
             wifi := Wifi {
                 visible: root.page >= root.wifi-page;
                 width: parent.width;

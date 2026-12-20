@@ -1,0 +1,55 @@
+use crate::collect::Schedule;
+use speculoos::prelude::*;
+use std::collections::BTreeMap;
+use std::vec::Vec;
+
+fn drain(writer: u8) -> Vec<&'static str> {
+    let mut s = Schedule::new(writer);
+    core::iter::from_fn(|| s.next()).collect()
+}
+
+#[test]
+fn schedule_yields_each_character_three_times() {
+    let all = drain(1);
+    let mut counts = BTreeMap::new();
+    for c in &all {
+        *counts.entry(*c).or_insert(0) += 1;
+    }
+    assert_that!(counts.len()).is_equal_to(68);
+    assert_that!(counts.values().all(|n| *n == 3)).is_true();
+    let mut s = Schedule::new(1);
+    s.next();
+    assert_that!(s.progress()).is_equal_to((1, 204));
+}
+
+#[test]
+fn schedule_is_seeded_by_writer() {
+    assert_that!(drain(1)).is_equal_to(drain(1));
+    assert_that!(drain(1) != drain(2)).is_true();
+    assert_that!(drain(0).len()).is_equal_to(204);
+}
+
+#[test]
+fn schedule_back_asks_the_previous_character_again() {
+    // Regression (t-436): a slipped finger records a wrong character; the
+    // writer redoes it instead of leaving it in the set.
+    let mut s = Schedule::new(4);
+    let first = s.next();
+    let second = s.next();
+    assert_that!(s.back()).is_equal_to(first);
+    assert_that!(s.progress()).is_equal_to((1, 204));
+    assert_that!(s.next()).is_equal_to(second);
+    assert_that!(s.back()).is_equal_to(first);
+    assert_that!(s.back()).is_none();
+    assert_that!(s.progress()).is_equal_to((1, 204));
+}
+
+#[test]
+fn schedule_back_after_the_end_redoes_the_last_character() {
+    let all = drain(4);
+    let mut s = Schedule::new(4);
+    while s.next().is_some() {}
+    assert_that!(s.back()).is_equal_to(all.last().copied());
+    assert_that!(s.next()).is_none();
+    assert_that!(s.progress()).is_equal_to((204, 204));
+}

@@ -41,6 +41,7 @@ import { Search, SearchScreen } from "screens/search.slint";
 import { Unfollow } from "screens/unfollow.slint";
 import { EraseAll } from "screens/erase.slint";
 import { Reset } from "screens/reset.slint";
+import { InkCollect } from "screens/ink_collect.slint";
 
 // `welcome` is the language choice of a pod that never had one (first boot);
 // `language` the same list, reached from Paramètres (t-415).
@@ -702,6 +703,24 @@ export component MainWindow inherits Window {
                 add => { root.screen = Screen.library; }
             }
         }
+    }
+
+    // The finger test set (t-403): only the `ink-collect` image sets a target.
+    ink-collect := InkCollect {
+        // Explicit bounds: its layout constraints must not reach the window,
+        // whose width picks the layout (`wide`): a binding loop.
+        min-width: 0px;
+        max-width: 100000px;
+        preferred-width: 0px;
+        min-height: 0px;
+        max-height: 100000px;
+        preferred-height: 0px;
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        visible: Pod.ink-target != "";
+        wide: root.wide;
     }
 
     ringing := AlarmRinging {

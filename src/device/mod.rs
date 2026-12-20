@@ -25,6 +25,7 @@
 //!   row; `Board::init` counts them and stops at the cap.
 //! - `dump_frame` (feature `frame-dump`): prints the framebuffer to the
 //!   serial log.
+//! - `ink_bench` (feature `ink-bench`): times the handwriting classifier.
 //! - `stack_watch` (feature `stack-watch`): logs runtime stack high-water
 //!   marks of both cores.
 //!
@@ -47,9 +48,13 @@ mod esp_qspi;
 mod expander;
 mod flash_busy;
 mod i2c_bus;
+#[cfg(feature = "ink-bench")]
+pub(crate) mod ink_bench;
 #[cfg(not(feature = "audio-bench"))]
 pub(crate) mod library;
 mod logging;
+#[cfg(feature = "ink-collect")]
+pub(crate) use logging::RECORD_SIZE as LOG_RECORD_SIZE;
 pub mod network;
 #[cfg(not(feature = "audio-bench"))]
 pub(crate) mod player;

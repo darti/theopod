@@ -1,0 +1,17 @@
+[package]
+name = "ink-raster"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Host tool: rasterises and classifies strokes with the board's handwriting code"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+snafu = { workspace = true, features = ["std"] }
+theo-ink = { workspace = true, features = ["classifier"] }
+
+[dev-dependencies]
+speculoos.workspace = true

@@ -1,0 +1,94 @@
+// A key of the on-screen keyboard and the text field's eye (t-390, t-407).
+
+import { Theme } from "../theme.slint";
+import { TextTitle, TextCaption } from "../text.slint";
+import { Icon } from "base.slint";
+
+// One key: a label or an icon, inverted while pressed. Its touch area is
+// the key plus the margins `tl`, `tr`, `tt`, `tb` (outward).
+export component KeyCap inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    // The group keys: a small label instead of the 26 px character.
+    in property <bool> small: false;
+    // Nothing drawn (an empty cell of level 2), still a touch area.
+    in property <bool> blank: false;
+    in property <color> fill: Theme.abysse;
+    in property <color> ink: Theme.ecume;
+    in property <color> outline: transparent;
+    in property <bool> enabled: true;
+    // A release just happened: presses are ignored (bounce).
+    in property <bool> settling: false;
+    // A 500 ms hold fires `held` instead of `activated`.
+    in property <bool> holdable: false;
+    in property <length> tl: 0px;
+    in property <length> tr: 0px;
+    in property <length> tt: 0px;
+    in property <length> tb: 0px;
+    callback activated();
+    callback held();
+    callback released();
+
+    property <bool> down: touch.inside && root.enabled;
+    property <color> fg: root.down ? Theme.nuit : root.ink;
+
+    border-radius: Theme.radius-banner;
+    background: root.blank ? transparent : root.down ? Theme.ecume : root.fill;
+    border-width: root.outline != transparent && !root.blank ? Theme.focus-ring : 0px;
+    border-color: root.outline;
+
+    if !root.blank && !root.has-icon && !root.small: TextTitle {
+        text: root.label;
+        color: root.fg;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if !root.blank && !root.has-icon && root.small: TextCaption {
+        text: root.label;
+        color: root.fg;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: clip;
+    }
+    if !root.blank && root.has-icon: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        color: root.fg;
+    }
+
+    touch := TouchArea {
+        x: -root.tl;
+        y: -root.tt;
+        width: root.width + root.tl + root.tr;
+        height: root.height + root.tt + root.tb;
+        enabled: root.enabled && !root.settling;
+        // Down and still inside the key's own area.
+        out property <bool> inside: self.pressed
+            && self.mouse-x >= 0 && self.mouse-x <= self.width
+            && self.mouse-y >= 0 && self.mouse-y <= self.height;
+        property <bool> fired;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                self.fired = false;
+            } else if (event.kind == PointerEventKind.up) {
+                root.released();
+            }
+        }
+        clicked => {
+            if (!self.fired) {
+                root.activated();
+            }
+        }
+        Timer {
+            interval: 500ms;
+            running: root.holdable && touch.inside && root.enabled;
+            triggered => {
+                touch.fired = true;
+                root.held();
+            }
+        }
+    }
+}

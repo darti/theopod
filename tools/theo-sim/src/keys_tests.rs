@@ -125,6 +125,12 @@ fn button_target_is_the_gallery_on_its_keyboard_page() {
 }
 
 #[test]
+fn button_target_is_the_gallery_on_its_handwriting_page() {
+    assert_that!(button_target(true, true, HANDWRITING_PAGE)).is_equal_to(ButtonTarget::Gallery);
+    assert_that!(button_target(true, true, HANDWRITING_PAGE + 1)).is_equal_to(ButtonTarget::Device);
+}
+
+#[test]
 fn button_target_is_the_device_when_the_gallery_is_hidden() {
     assert_that!(button_target(true, false, KEYBOARD_PAGE)).is_equal_to(ButtonTarget::Device);
 }

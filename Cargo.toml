@@ -1,6 +1,6 @@
 [workspace]
 exclude = ["vendor/littlefs", "vendor/esp-radio"]
-members = ["crates/theo-alarm", "crates/theo-drivers", "crates/theo-frame-dump", "crates/theo-storage", "crates/theo-podcasts", "crates/theo-audio", "crates/theo-stack-watch", "crates/theo-text", "crates/theo-wifi", "tools/aacdec-fuzz", "tools/frame-png", "tools/theo-sim"]
+members = ["crates/theo-alarm", "crates/theo-drivers", "crates/theo-frame-dump", "crates/theo-storage", "crates/theo-podcasts", "crates/theo-audio", "crates/theo-stack-watch", "crates/theo-ink", "crates/theo-text", "crates/theo-wifi", "tools/aacdec-fuzz", "tools/frame-png", "tools/ink-raster", "tools/theo-sim"]
 
 [workspace.package]
 edition = "2024"
@@ -38,8 +38,8 @@ redb = { version = "=4.4.0", default-features = false, features = ["experimental
 littlefs-rust = { git = "https://github.com/light-player/littlefs-rust", branch = "main", default-features = false, features = ["alloc"] }
 sdio = "0.5.1"
 png = "0.18"
-slint = { version = "1.18", default-features = false, features = ["compat-1-2", "unsafe-single-threaded", "libm", "renderer-software"] }
-slint-build = "1.18"
+slint = { version = "1.19", default-features = false, features = ["compat-1-2", "unsafe-single-threaded", "libm", "renderer-software", "software-renderer-path"] }
+slint-build = "1.19"
 sequential-storage = { version = "8.0", default-features = false }
 snafu = { version = "0.8", default-features = false, features = ["rust_1_81"] }
 sha2 = { version = "0.11", default-features = false }
@@ -52,6 +52,11 @@ strum = { version = "0.28", default-features = false, features = ["derive"] }
 theo-alarm = { path = "crates/theo-alarm" }
 theo-drivers = { path = "crates/theo-drivers" }
 theo-text = { path = "crates/theo-text" }
+# Consumers opt into `classifier` (the int8 model) explicitly.
+theo-ink = { path = "crates/theo-ink", default-features = false }
+libm = "0.2"
+serde = { version = "1", default-features = false }
+serde_json = "1"
 theo-wifi = { path = "crates/theo-wifi" }
 theo-frame-dump = { path = "crates/theo-frame-dump" }
 theo-storage = { path = "crates/theo-storage" }
@@ -108,6 +113,7 @@ theo-text.workspace = true
 theo-wifi = { workspace = true, features = ["store"] }
 theo-frame-dump = { workspace = true, optional = true }
 theo-stack-watch = { workspace = true, optional = true }
+theo-ink = { workspace = true, features = ["classifier"], optional = true }
 
 [features]
 sd-provision = []
@@ -145,6 +151,15 @@ stack-watch = ["dep:theo-stack-watch"]
 # and every third drop reinitializes the radio instead.
 wifi-wait-watch = ["esp-radio/wait-watch"]
 wifi-scan-stress = []
+# Times the handwriting classifier once per UI pass and checks it against
+# the host's probes and raster hash (`just ink-bench`, t-399).
+ink-bench = ["dep:theo-ink"]
+# Boots into the finger collection screen and logs each written character
+# as `ink` records in `/theo.log` (`just ink-collect`, t-403).
+ink-collect = ["dep:theo-ink"]
+# Replaces every keyboard with handwriting recognition (t-409, ADR-0057);
+# excludes `ink-collect`.
+handwriting = ["dep:theo-ink"]
 
 [build-dependencies]
 slint-build.workspace = true

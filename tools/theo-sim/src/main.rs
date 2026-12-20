@@ -2,6 +2,7 @@
 
 mod bind;
 mod bind_alarm;
+mod bind_ink;
 mod bind_keyboard;
 mod bind_search;
 mod bind_wifi;
@@ -274,7 +275,7 @@ impl Sim {
             })
     }
 
-    /// BOOT (on release) and PWR on the gallery's keyboard page.
+    /// BOOT (on release) and PWR on the gallery's Clavier and Écriture pages.
     fn gallery_button(&self, action: Action) {
         let Some(gallery) = self.gallery.upgrade() else {
             return;
@@ -455,6 +456,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let control = ControlWindow::new()?;
     let gallery = GalleryWindow::new()?;
     bind_keyboard::connect_keys(&gallery.global::<Pod>(), &gallery);
+    let started_ink = Instant::now();
+    let _ink_poll = bind_ink::connect(&gallery, theo_ink::classify, move || {
+        u64::try_from(started_ink.elapsed().as_millis()).unwrap_or(u64::MAX)
+    });
     bind_wifi::gallery_sample(&gallery.global::<Pod>());
 
     let (width, height) = Orientation::Portrait.size();

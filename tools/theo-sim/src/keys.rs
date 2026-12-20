@@ -98,6 +98,9 @@ pub fn allowed_while_asleep(action: Action) -> bool {
 /// Only this page takes BOOT and PWR; the Wi-Fi pages after it are a view.
 pub const KEYBOARD_PAGE: i32 = 3;
 
+/// The gallery's Écriture page (`handwriting-page` in `gallery.slint`).
+pub const HANDWRITING_PAGE: i32 = 4;
+
 /// Who receives the BOOT and PWR buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonTarget {
@@ -110,7 +113,8 @@ pub enum ButtonTarget {
 /// The gallery takes the buttons only while it shows its keyboard page and
 /// the device is awake (asleep, BOOT wakes the device).
 pub fn button_target(awake: bool, gallery_shown: bool, gallery_page: i32) -> ButtonTarget {
-    if awake && gallery_shown && gallery_page == KEYBOARD_PAGE {
+    if awake && gallery_shown && (gallery_page == KEYBOARD_PAGE || gallery_page == HANDWRITING_PAGE)
+    {
         ButtonTarget::Gallery
     } else {
         ButtonTarget::Device

@@ -21,12 +21,14 @@ path = "src/main.rs"
 # with the workspace `slint` entry (root Cargo.toml).
 # X11 only: `backend-winit` (and `unstable-winit-030`, which implies it) pulls
 # the Wayland stack and its quick-xml/ttf-parser advisories (ADR-0034).
-slint = { version = "1.18", default-features = false, features = ["compat-1-2", "std", "backend-winit-x11", "renderer-software", "software-renderer-systemfonts"] }
+slint = { version = "1.19", default-features = false, features = ["compat-1-2", "std", "backend-winit-x11", "renderer-software", "software-renderer-systemfonts"] }
 # Winit event hook (`WinitWindowAccessor`) without `unstable-winit-030`: the
 # same crate `slint::winit_030` re-exports, pinned to slint's exact version.
-i-slint-backend-winit = { version = "=1.18.1", default-features = false, features = ["x11"] }
+i-slint-backend-winit = { version = "=1.19.1", default-features = false, features = ["x11"] }
 theo-alarm.workspace = true
 theo-text.workspace = true
+# The handwriting session and model (t-408), run as on the board.
+theo-ink = { workspace = true, features = ["classifier"] }
 theo-drivers.workspace = true
 # Connection rules shared with the firmware (t-342); no `store`: the fake
 # backend keeps the known networks in memory.
@@ -49,4 +51,4 @@ slint-build.workspace = true
 speculoos.workspace = true
 # Headless Slint backend for the UI navigation tests (t-243), with the
 # software renderer that reads the embedded fonts. Pinned like `i-slint-backend-winit`.
-i-slint-backend-testing = { version = "=1.18.1", default-features = false, features = ["renderer-software"] }
+i-slint-backend-testing = { version = "=1.19.1", default-features = false, features = ["renderer-software"] }

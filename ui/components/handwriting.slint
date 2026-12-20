@@ -1,0 +1,243 @@
+// Handwriting input (t-408, ADR-0057): the keyboard's field over a writing
+// box, the candidates for the last character and five controls (⇧, mode,
+// space, ⌫, ✓). Portrait: field, candidates, box, then the controls in a
+// row. Landscape: the field on top, the candidates and the box on the left,
+// the controls in a two-column grid on the right.
+//
+// The box forwards the finger to `Pod.ink-*` and the controls go to
+// `Pod.ink-control` (`theo_ink::Control::from_raw`); the shell's session
+// turns them into window key events for the field, like the keyboard's
+// keys, so the cursor, the eye and the idle clear stay the field's. The
+// shell clears the field by bumping `Pod.ink-cleared`, and signals ✓ and
+// PWR by bumping `Pod.ink-done` and `Pod.ink-cancelled` once the edits
+// before them reached the field. The component keeps `Pod.ink-room` (what
+// the field still takes) current, so the shell stops typing at
+// `max-length`.
+//
+// ✓ is dimmed until the owner says the text is `ready`, but always sends
+// Accept: a pending character is typed first and may make it ready.
+
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Pod } from "../pod.slint";
+import { KeyCap } from "key_cap.slint";
+import { TextField } from "text_field.slint";
+import { InkBox } from "ink_box.slint";
+import { KeyboardCopy } from "keyboard.slint";
+
+export component Handwriting inherits Rectangle {
+    // Landscape layout.
+    in property <bool> wide;
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> secret;
+    // Whether ✓ accepts the text; dimmed otherwise.
+    in property <bool> ready: true;
+    in property <int> max-length: 256;
+    // The owner's margin below: the bottom controls' touch areas cover it.
+    in property <length> reach: 0px;
+    callback accepted();
+    callback cancelled();
+
+    // BOOT is ✓.
+    public function boot() {
+        Pod.ink-control(5, 0);
+    }
+
+    // PWR is Retour.
+    public function pwr() {
+        Pod.ink-control(6, 0);
+    }
+
+    // The text masked, the field focused.
+    public function reset() {
+        field.reset();
+    }
+
+    out property <bool> masked: field.masked;
+    property <bool> settling: false;
+    property <int> room: root.max-length - field.length;
+    property <int> done: Pod.ink-done;
+    property <int> cancelled-count: Pod.ink-cancelled;
+    property <int> cleared: Pod.ink-cleared;
+    property <bool> show-candidates: !root.masked && Pod.ink-candidates.length > 0;
+    property <string> layer: Pod.ink-mode == 1 ? "123" : Pod.ink-mode == 2 ? "#+="
+        : Pod.ink-shift > 0 ? "ABC" : "abc"; // i18n-ignore
+
+    // One instance at a time: its owner builds it with `if`.
+    changed room => { Pod.ink-room = root.room; }
+    changed done => {
+        if (root.ready) {
+            root.accepted();
+        }
+    }
+    changed cancelled-count => { root.cancelled(); }
+    changed cleared => { field.clear(); }
+    init => { Pod.ink-room = root.room; }
+
+    function control(kind: int, arg: int) {
+        field.touch();
+        Pod.ink-control(kind, arg);
+    }
+    function on-release() {
+        root.settling = true;
+        settle.restart();
+    }
+
+    settle := Timer {
+        interval: 25ms;
+        running: root.settling;
+        triggered => { root.settling = false; }
+    }
+
+    // Geometry: the field, then the candidates over the box; the controls
+    // below (portrait) or on the right (landscape).
+    property <length> field-height: 44px;
+    property <length> top: root.field-height + Theme.s2;
+    property <length> candidate-height: root.wide ? 40px : 48px;
+    property <length> key-gap: Theme.s1;
+    property <length> column-width: root.wide ? 2 * 72px + root.key-gap : 0px;
+    property <length> controls-height: root.wide ? 0px : 60px;
+    property <length> area-x: Theme.list-margin;
+    property <length> area-width: root.width - 2 * Theme.list-margin
+        - (root.wide ? root.column-width + Theme.s2 : 0px);
+    property <length> box-y: root.top + root.candidate-height + Theme.s1;
+    property <length> box-height: root.height - root.box-y
+        - (root.wide ? 0px : root.controls-height + Theme.s2);
+    // Portrait: one row of five; landscape: rows ⇧ mode / ␣ ⌫ / ✓ (both).
+    property <length> row-key-w: (root.width - 2 * Theme.list-margin - 4 * root.key-gap) / 5;
+    property <length> grid-key-w: (root.column-width - root.key-gap) / 2;
+    property <length> grid-key-h: (root.height - root.top - 2 * root.key-gap) / 3;
+    property <length> grid-x: root.width - Theme.list-margin - root.column-width;
+
+    function key-x(i: int) -> length {
+        root.wide
+            ? root.grid-x + (i == 4 ? 0px : Math.mod(i, 2) * (root.grid-key-w + root.key-gap))
+            : Theme.list-margin + i * (root.row-key-w + root.key-gap)
+    }
+    function key-y(i: int) -> length {
+        root.wide
+            ? root.top + Math.floor(i / 2) * (root.grid-key-h + root.key-gap)
+            : root.height - root.controls-height
+    }
+    function key-w(i: int) -> length {
+        root.wide ? (i == 4 ? root.column-width : root.grid-key-w) : root.row-key-w
+    }
+    function key-h() -> length {
+        root.wide ? root.grid-key-h : root.controls-height
+    }
+    function reach-down(i: int) -> length {
+        root.wide ? (i == 4 ? root.reach : 0px) : root.reach
+    }
+
+    field := TextField {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.field-height;
+        text <=> root.text;
+        placeholder: root.placeholder;
+        secret: root.secret;
+        layer: root.layer;
+        settling: root.settling;
+        engaged: Pod.ink-shift != 0;
+        returned => { root.control(5, 0); }
+        cancelled => { root.control(6, 0); }
+        released => { root.on-release(); }
+        idled => { Pod.ink-control(8, 0); }
+    }
+
+    // The candidates, best first: a tap replaces the last character.
+    if root.show-candidates: HorizontalLayout {
+        x: root.area-x;
+        y: root.top;
+        width: root.area-width;
+        height: root.candidate-height;
+        spacing: root.key-gap;
+        alignment: start;
+        for c[i] in Pod.ink-candidates: candidate := KeyCap {
+            width: max(Theme.touch-min, (root.area-width - 2 * root.key-gap) / 3);
+            label: c;
+            settling: root.settling;
+            released => { root.on-release(); }
+            activated => { root.control(7, i); }
+        }
+    }
+
+    InkBox {
+        x: root.area-x;
+        y: root.box-y;
+        width: root.area-width;
+        height: root.box-height;
+    }
+
+    shift := KeyCap {
+        x: root.key-x(0);
+        y: root.key-y(0);
+        width: root.key-w(0);
+        height: root.key-h();
+        tb: root.reach-down(0);
+        has-icon: true;
+        icon: Icons.arrow-up;
+        ink: Pod.ink-shift > 0 ? Theme.lagon : Theme.ecume;
+        outline: Pod.ink-shift == 2 ? Theme.lagon : transparent;
+        fill: Pod.ink-shift == 1 ? Theme.ecume : Theme.abysse;
+        settling: root.settling;
+        released => { root.on-release(); }
+        activated => { root.control(1, 0); }
+    }
+    // The mode: abc → 123 → #+= → abc.
+    mode := KeyCap {
+        x: root.key-x(1);
+        y: root.key-y(1);
+        width: root.key-w(1);
+        height: root.key-h();
+        tb: root.reach-down(1);
+        small: true;
+        label: Pod.ink-mode == 0 ? "123" : Pod.ink-mode == 1 ? "#+=" : "abc"; // i18n-ignore
+        settling: root.settling;
+        released => { root.on-release(); }
+        activated => { root.control(0, Math.mod(Pod.ink-mode + 1, 3)); }
+    }
+    space := KeyCap {
+        x: root.key-x(2);
+        y: root.key-y(2);
+        width: root.key-w(2);
+        height: root.key-h();
+        tb: root.reach-down(2);
+        small: true;
+        label: KeyboardCopy.space();
+        settling: root.settling;
+        released => { root.on-release(); }
+        activated => { root.control(2, 0); }
+    }
+    // A 500 ms hold clears the field.
+    erase := KeyCap {
+        x: root.key-x(3);
+        y: root.key-y(3);
+        width: root.key-w(3);
+        height: root.key-h();
+        tb: root.reach-down(3);
+        has-icon: true;
+        icon: Icons.backspace;
+        holdable: true;
+        settling: root.settling;
+        released => { root.on-release(); }
+        held => { root.control(4, 0); }
+        activated => { root.control(3, 0); }
+    }
+    ok := KeyCap {
+        x: root.key-x(4);
+        y: root.key-y(4);
+        width: root.key-w(4);
+        height: root.key-h();
+        tb: root.reach-down(4);
+        has-icon: true;
+        icon: Icons.check;
+        fill: root.ready ? Theme.lagon : Theme.abysse;
+        ink: root.ready ? Theme.nuit : Theme.galet;
+        settling: root.settling;
+        released => { root.on-release(); }
+        activated => { root.control(5, 0); }
+    }
+}

@@ -309,6 +309,44 @@ export global Pod {
     // cursor, or the character before it erased.
     callback keyboard-key(string);
     callback keyboard-erase();
+
+    // Handwriting (ADR-0057, theo-ink). Points are box-relative (0..1);
+    // `ink-box` gives the box's place in the window (x, y, width, height,
+    // logical pixels) before each `ink-down`: `ink-path` is in box pixels,
+    // and the firmware paints the stroke being drawn itself (t-430).
+    callback ink-box(float, float, float, float);
+    callback ink-down(float, float);
+    callback ink-move(float, float);
+    callback ink-up();
+    // (kind, argument): `theo_ink::Control::from_raw`.
+    callback ink-control(int, int);
+    // The collection screen's writer number: +1 or -1.
+    callback ink-writer(int);
+    // The collection screen's Refaire: asks the last character again and
+    // logs `ink undo`, which `just ink-extract` applies (t-436).
+    callback ink-redo();
+    // The current character's ink, SVG path commands in box pixels.
+    in property <string> ink-path;
+    // Up to three candidates for the last character, best first.
+    in property <[string]> ink-candidates;
+    // `theo_ink::ShiftState::to_raw`, `theo_ink::Mode::to_raw`.
+    in property <int> ink-shift;
+    in property <int> ink-mode;
+    // Incremented once an Accept (or a Cancel) went through the field.
+    in property <int> ink-done;
+    in property <int> ink-cancelled;
+    // Incremented when the session clears the field (⌫ held, idle).
+    in property <int> ink-cleared;
+    // What the shown handwriting field still takes; the component keeps it
+    // current, the session types nothing more at 0.
+    in-out property <int> ink-room: 256;
+    // Handwriting replaces the keyboard grid (false until t-396 ships).
+    in property <bool> handwriting;
+    // The finger test set (t-403): the character to write ("" = not
+    // collecting), the progress and the writer number.
+    in property <string> ink-target;
+    in property <string> ink-progress;
+    in property <int> ink-writer-id;
 }
 
 // The keyboard's text (ADR-0056, t-390): a key does not edit a string. The

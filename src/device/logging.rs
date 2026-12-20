@@ -5,7 +5,8 @@ use critical_section::Mutex;
 use theo_storage::{LogBuffer, log_enabled};
 
 pub(super) const QUEUE_SIZE: usize = 4096;
-const RECORD_SIZE: usize = 1024;
+/// The longest line one log record holds, level and target included.
+pub(crate) const RECORD_SIZE: usize = 1024;
 const FILTER: &str = match option_env!("ESP_LOG") {
     Some(value) => value,
     None => "off",

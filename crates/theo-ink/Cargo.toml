@@ -1,0 +1,19 @@
+[package]
+name = "theo-ink"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Handwriting input of the Theo Pod: strokes, raster and an int8 CNN, HAL-independent"
+
+[features]
+# The int8 model; off by default so tools can use the geometry alone.
+classifier = []
+
+[dependencies]
+libm.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+speculoos.workspace = true

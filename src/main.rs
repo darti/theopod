@@ -27,9 +27,24 @@
 #![no_std]
 #![no_main]
 
+// Both bind the `Pod.ink-*` callbacks.
+#[cfg(all(feature = "handwriting", feature = "ink-collect"))]
+compile_error!("`handwriting` and `ink-collect` exclude each other");
+
 extern crate alloc;
 
 mod device;
+#[cfg(all(feature = "handwriting", not(feature = "audio-bench")))]
+mod ink_classifier;
+#[cfg(feature = "ink-collect")]
+mod ink_collect;
+#[cfg(any(
+    all(feature = "handwriting", not(feature = "audio-bench")),
+    feature = "ink-collect"
+))]
+mod ink_overlay;
+#[cfg(all(feature = "handwriting", not(feature = "audio-bench")))]
+mod ink_ui;
 mod input;
 #[cfg(not(feature = "audio-bench"))]
 mod keyboard_ui;
@@ -98,6 +113,9 @@ const _: () = assert!(
     MAX_IDLE.as_millis() + FLUSH_TIMEOUT.as_millis() < input::INPUT_STALE_MS,
     "touch queue backpressure must fit within the input progress grace interval"
 );
+/// Longest wait while handwriting waits for the end of a character.
+#[cfg(not(feature = "audio-bench"))]
+const INK_POLL: Duration = Duration::from_millis(50);
 /// Time since start-up after which the start cause is logged (t-51).
 ///
 /// After a wake the USB serial port is back in about 0.15 s, so a
@@ -146,6 +164,8 @@ async fn main(spawner: Spawner) {
     }
     podcasts::spawn(spawner, wifi, usb);
     input::spawn(spawner, button, deep_sleep, touch, imu);
+    #[cfg(all(feature = "handwriting", not(feature = "audio-bench")))]
+    spawner.spawn(ink_classifier::run().expect("ink classifier once"));
     // Painting ran before the logger existed: report it now.
     #[cfg(feature = "stack-watch")]
     if painted {
@@ -174,6 +194,8 @@ async fn main(spawner: Spawner) {
     let pod_binding = pod::bind(&ui, language);
     #[cfg(feature = "audio-bench")]
     let _ = language;
+    #[cfg(feature = "ink-collect")]
+    let collect = ink_collect::start(&ui);
     // Showing the window is what requests the first redraw.
     ui.show().unwrap();
 
@@ -197,6 +219,8 @@ async fn main(spawner: Spawner) {
     // Dump the first frame, then the frame after each BOOT press.
     #[cfg(feature = "frame-dump")]
     let mut dump_pending = true;
+    #[cfg(feature = "ink-bench")]
+    let mut ink_bench = device::ink_bench::InkBench::new();
     loop {
         // Every pass ends within a few seconds (bounded waits, flushes and
         // sleep-in), so a missed feed means the loop or the executor hung.
@@ -210,6 +234,8 @@ async fn main(spawner: Spawner) {
             watchdog.feed();
         }
         let frame_start = Instant::now();
+        #[cfg(feature = "ink-bench")]
+        ink_bench.step();
         slint::platform::update_timers_and_animations();
         // The keys the last events queued (ADR-0056), in the field before
         // the frame is drawn; never dispatched from inside a callback.
@@ -229,6 +255,21 @@ async fn main(spawner: Spawner) {
         });
         if drawn {
             rotate_pending = false;
+        }
+        // The stroke being drawn, over what Slint drew (t-430).
+        #[cfg(any(
+            all(feature = "handwriting", not(feature = "audio-bench")),
+            feature = "ink-collect"
+        ))]
+        {
+            let panel = ink_overlay::panel(size, rotation);
+            #[cfg(feature = "ink-collect")]
+            let painted = collect.paint(display.frame_mut(), panel, dirty.bands());
+            #[cfg(not(feature = "ink-collect"))]
+            let painted = pod_binding.ink_paint(display.frame_mut(), panel, dirty.bands());
+            if let Some(rows) = painted {
+                dirty.add(rows);
+            }
         }
         if flush_retry.is_stale() {
             // Hold flushes until the resend is due, so redraws (an animation)
@@ -316,7 +357,15 @@ async fn main(spawner: Spawner) {
             device::clear_watchdog_resets_if_healthy(frame_start.as_millis());
         }
 
-        let wake_up = Timer::at(next_wake_up(&window, frame_start, resend_at));
+        let wake_at = next_wake_up(&window, frame_start, resend_at);
+        // A written character is recognised after its pause (ADR-0057).
+        #[cfg(not(feature = "audio-bench"))]
+        let wake_at = if pod_binding.ink_pending() {
+            wake_at.min(Instant::now() + INK_POLL)
+        } else {
+            wake_at
+        };
+        let wake_up = Timer::at(wake_at);
         let mut on_button = |message| match message {
             ButtonMessage::Changed(event) => {
                 #[cfg(feature = "frame-dump")]

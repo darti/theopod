@@ -171,6 +171,19 @@ fn screen_reports_failed_and_offline_answers() {
     assert_that!(screen.phase()).is_equal_to(Phase::Offline);
 }
 
+// Regression (t-454): a search without a trusted time said « La recherche
+// n'a pas abouti » instead of asking for the time.
+#[test]
+fn screen_reports_no_time_answer() {
+    let mut screen = Screen::new(3);
+    screen.sent(1);
+    screen.answer(&Answer {
+        ticket: 1,
+        outcome: Err(Phase::NoTime),
+    });
+    assert_that!(screen.phase()).is_equal_to(Phase::NoTime);
+}
+
 #[test]
 fn screen_times_out_unanswered_query() {
     let mut screen = Screen::new(3);

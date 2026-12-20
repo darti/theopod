@@ -122,7 +122,9 @@
 // - `search-state`: `idle` before any search; `searching` until the answer
 //   (`failed` after 30 s without one); `done` with `search-results` (at
 //   most 20 rows, possibly none); `offline` when the pod has no network (the
-//   screen points to Paramètres › Wi-Fi); `failed` for any other failure.
+//   screen points to Paramètres › Wi-Fi); `no-time` when it has no trusted
+//   time for TLS (ADR-0062: a USB `TIME` is needed); `failed` for any other
+//   failure.
 // - `search-results`: the last answer's rows, empty outside `done`.
 //   `followed` is true for a show the pod already follows, also one
 //   followed from this screen since.
@@ -149,7 +151,7 @@ export enum Language { fr, en }
 
 export enum WifiState { offline, connecting, connected, wrong-password, unreachable }
 
-export enum SearchState { idle, searching, done, offline, failed }
+export enum SearchState { idle, searching, done, offline, no-time, failed }
 
 export struct Show { id: int, title: string, unplayed: int }
 

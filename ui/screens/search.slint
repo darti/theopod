@@ -6,7 +6,8 @@
 //
 // States (`Pod.search-state`): « Recherche… »; the rows (title on two lines
 // at most, « Ajouter » with a plus, or « Suivie » dimmed and not tappable);
-// « Aucune émission trouvée »; the Wi-Fi hint; « La recherche n'a pas
+// « Aucune émission trouvée »; the Wi-Fi hint; the missing-time hint with
+// « Réessayer »; « La recherche n'a pas
 // abouti » with « Réessayer », which resends the last query. A failed
 // follow shows « Impossible d'ajouter l'émission » in corail under the
 // field until the next search or follow.
@@ -46,6 +47,9 @@ export global SearchCopy {
     }
     public pure function offline() -> string {
         return Tr.pick("Pas de Wi-Fi : connecte le pod dans Paramètres › Wi-Fi", "No Wi-Fi: connect the pod in Settings › Wi-Fi");
+    }
+    public pure function no-time() -> string {
+        return Tr.pick("Le pod n'a pas l'heure : branche-le à l'ordinateur", "The pod doesn't know the time: plug it into the computer");
     }
     public pure function failed() -> string {
         return Tr.pick("La recherche n'a pas abouti", "The search failed");
@@ -222,6 +226,29 @@ export component Search inherits Rectangle {
                     color: Theme.corail;
                     wrap: word-wrap;
                     vertical-alignment: center;
+                }
+
+                if root.sent != "" && Pod.search-state == SearchState.no-time: no-time := TextBody {
+                    x: Theme.list-margin + Theme.s2;
+                    y: root.body-y;
+                    width: parent.width - 2 * Theme.list-margin - Theme.s2;
+                    height: Theme.show-row-height + Theme.s4;
+                    text: SearchCopy.no-time();
+                    color: Theme.corail;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+
+                if root.sent != "" && Pod.search-state == SearchState.no-time: no-time-retry := Button {
+                    x: Theme.list-margin + Theme.s2;
+                    y: root.body-y + Theme.show-row-height + Theme.s4 + Theme.s1;
+                    width: self.preferred-width;
+                    height: Theme.touch-min;
+                    text: SearchCopy.retry();
+                    clicked => {
+                        list.content-y = 0px;
+                        SearchScreen.send(root.sent);
+                    }
                 }
 
                 if root.sent != "" && Pod.search-state == SearchState.failed: failed := TextBody {

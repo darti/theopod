@@ -57,6 +57,15 @@ fn bind_search_offline_radio_answers_offline_without_a_request() {
 }
 
 #[test]
+fn bind_search_no_time_answer_shows_no_time() {
+    let (window, backend, search) = setup();
+    let pod = window.global::<Pod>();
+    pod.invoke_search("heure".into());
+    run(&window, &backend, &search, 2);
+    assert_that!(pod.get_search_state()).is_equal_to(SearchState::NoTime);
+}
+
+#[test]
 fn bind_search_blank_query_is_ignored() {
     let (window, _backend, _search) = setup();
     let pod = window.global::<Pod>();

@@ -29,7 +29,7 @@ use theo_podcasts::{
 };
 
 use super::{
-    LINK_UP, WAKE, domain, job,
+    LINK_UP, WAKE, domain, has_time, job,
     transfer::{Buffers, transfer},
 };
 
@@ -89,16 +89,18 @@ pub(super) fn take() -> Option<(u32, String<MAX_QUERY_BYTES>)> {
 
 /// Answers a waiting query at once: the catalogue cannot serve it.
 ///
-/// Without DHCP the pod is offline; with it, the trusted time or the card
-/// is missing, so the search fails.
+/// Without DHCP the pod is offline; with it but no trusted time, it says
+/// so; otherwise the card is missing, so the search fails.
 pub(super) fn refuse() {
     let Some((ticket, query)) = take() else {
         return;
     };
-    let phase = if LINK_UP.load(Ordering::Acquire) {
-        Phase::Failed
-    } else {
+    let phase = if !LINK_UP.load(Ordering::Acquire) {
         Phase::Offline
+    } else if !has_time() {
+        Phase::NoTime
+    } else {
+        Phase::Failed
     };
     log::info!("search \"{query}\": {phase:?}, not sent");
     publish(refused(ticket, phase));
@@ -139,7 +141,14 @@ pub(super) async fn serve(
     let stopped = matches!(result, Err(Error::Stopped));
     let answer = result.unwrap_or_else(|error| {
         log::info!("search \"{query}\": failed: {error:?}");
-        refused(ticket, Phase::Failed)
+        // `Trust` also covers a rejected certificate: only a missing time
+        // is worth the « pas d'heure » hint.
+        let phase = if matches!(error, Error::Trust) && !has_time() {
+            Phase::NoTime
+        } else {
+            Phase::Failed
+        };
+        refused(ticket, phase)
     });
     if let Ok(hits) = &answer.outcome {
         log::info!("search \"{query}\": {} show(s)", hits.len());

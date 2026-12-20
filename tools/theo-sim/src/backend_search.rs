@@ -91,6 +91,7 @@ impl FakeSearch {
             "lent" => None,
             "offline" => Some(Err(Phase::Offline)),
             "panne" => Some(Err(Phase::Failed)),
+            "heure" => Some(Err(Phase::NoTime)),
             "odys" => Some(Ok(hits(&ODYS))),
             "rebelle" => Some(Ok(hits(&[("Émission rebelle", FEED_REBELLE)]))),
             _ => Some(Ok(Vec::new())),

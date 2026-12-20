@@ -43,6 +43,7 @@ fn state(phase: Phase) -> SearchState {
         Phase::Searching => SearchState::Searching,
         Phase::Done => SearchState::Done,
         Phase::Offline => SearchState::Offline,
+        Phase::NoTime => SearchState::NoTime,
         Phase::Failed => SearchState::Failed,
     }
 }

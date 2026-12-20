@@ -167,6 +167,11 @@ fn scene_search_failed(size: PhysicalSize) {
 }
 sizes!(scene_search_failed);
 
+fn scene_search_no_time(size: PhysicalSize) {
+    search_scene(size, "heure", "search-no-time");
+}
+sizes!(scene_search_no_time);
+
 fn scene_search_searching(size: PhysicalSize) {
     search_scene(size, "lent", "search-searching");
 }

@@ -240,6 +240,10 @@ fn search_copy_is_the_agreed_wording() {
             "Pas de Wi-Fi : connecte le pod dans Paramètres › Wi-Fi",
         ),
         (copy.invoke_failed(), "La recherche n'a pas abouti"),
+        (
+            copy.invoke_no_time(),
+            "Le pod n'a pas l'heure : branche-le à l'ordinateur",
+        ),
         (copy.invoke_retry(), "Réessayer"),
         (
             copy.invoke_follow_failed(),
@@ -288,6 +292,21 @@ fn search_failed_offers_retry() {
     assert_that!(host.queries()).is_equal_to(vec!["panne".to_owned(), "panne".to_owned()]);
     assert_that!(host.state()).is_equal_to(SearchState::Searching);
     assert_that!(host.count("searching")).is_equal_to(1);
+}
+
+// Regression (t-454): a search without a trusted time said « La recherche
+// n'a pas abouti » instead of asking for the time.
+#[test]
+fn search_without_time_says_so_and_offers_retry() {
+    let host = Host::new();
+    host.search("heure");
+
+    assert_that!(host.state()).is_equal_to(SearchState::NoTime);
+    assert_that!(host.count("no-time")).is_equal_to(1);
+    assert_that!(host.count("failed")).is_equal_to(0);
+    host.ui.tap_id("Search::no-time-retry", 0);
+    host.push();
+    assert_that!(host.queries()).is_equal_to(vec!["heure".to_owned(), "heure".to_owned()]);
 }
 
 #[test]

@@ -328,6 +328,8 @@ pub enum Phase {
     Searching,
     Done,
     Offline,
+    /// The pod has no trusted time, so TLS cannot check the host (ADR-0062).
+    NoTime,
     Failed,
 }
 
@@ -335,7 +337,7 @@ pub enum Phase {
 #[derive(Clone, Debug)]
 pub struct Answer {
     pub ticket: u32,
-    /// `Err` carries [`Phase::Offline`] or [`Phase::Failed`].
+    /// `Err` carries [`Phase::Offline`], [`Phase::NoTime`] or [`Phase::Failed`].
     pub outcome: core::result::Result<Vec<Hit, MAX_RESULTS>, Phase>,
 }
 
@@ -385,7 +387,10 @@ impl Screen {
                 self.phase = Phase::Done;
             }
             Err(Phase::Offline) => self.phase = Phase::Offline,
-            Err(_) => self.phase = Phase::Failed,
+            Err(Phase::NoTime) => self.phase = Phase::NoTime,
+            Err(Phase::Failed | Phase::Idle | Phase::Searching | Phase::Done) => {
+                self.phase = Phase::Failed;
+            }
         }
     }
 

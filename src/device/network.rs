@@ -103,7 +103,12 @@ pub fn status() -> &'static str {
 }
 /// Whether catalogue work may run: DHCP up and a trusted time.
 pub fn catalogue_ready() -> bool {
-    LINK_UP.load(Ordering::Acquire) && Clock::now().is_some()
+    LINK_UP.load(Ordering::Acquire) && has_time()
+}
+
+/// Whether TLS has a trusted time (ADR-0018, ADR-0062).
+fn has_time() -> bool {
+    Clock::now().is_some()
 }
 /// The banner's state: the radio's alone, so joined without a card is
 /// online (t-342).

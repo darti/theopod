@@ -55,6 +55,7 @@ fn search_zzz_is_empty_offline_and_panne_fail() {
     assert_that!(ask(&mut b, "zzz")[0].outcome.clone().expect("hits").len()).is_equal_to(0);
     assert_that!(ask(&mut b, "offline")[0].outcome.clone().err()).is_equal_to(Some(Phase::Offline));
     assert_that!(ask(&mut b, "panne")[0].outcome.clone().err()).is_equal_to(Some(Phase::Failed));
+    assert_that!(ask(&mut b, "heure")[0].outcome.clone().err()).is_equal_to(Some(Phase::NoTime));
 }
 
 #[test]

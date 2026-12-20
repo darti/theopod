@@ -52,10 +52,14 @@ has the same code.
   The warning only exists with the `log-04` feature, which the firmware
   leaves off (t-182), so `HealLog` also keeps a running total, exposed as
   `esp_radio::wifi::tx_heals()`; the firmware logs it after each job.
-- `src/wifi/mod.rs` also adds `WifiController::restart()` (t-453): stop
-  then start, keeping mode and configuration, then set the TX power
-  again, to recover a deaf radio (ADR-0064). It starts even when the stop
-  fails.
+- `src/wifi/mod.rs` also adds `WifiController::reinit()` (t-453): deinit
+  then init the driver as `new` does (`wifi_init`'s blob part, split out as
+  `wifi_init_blob`), then apply the country, power saving, initial
+  configuration and TX power, to recover a deaf radio (ADR-0064). Its
+  deinit, `wifi_deinit_for_reinit`, runs under `state::locked` as drop
+  does, goes on past a failed stop or supplicant deinit, and skips the
+  init when the blob deinit fails; `wifi_deinit`'s RX drain is split out
+  as `drain_rx_queues` for it.
 - `src/wait_watch.rs` (new, t-453 diagnostic, feature `wait-watch`, off
   in normal builds): runs the blob's forever waits as 1 s slices and
   reports each empty slice to a firmware hook with the blob's caller
@@ -96,5 +100,5 @@ Remove the `[patch.crates-io]` entry and this directory once upstream
 esp-radio no longer lets a missing tx-done callback block TX for good. Then
 re-run the board download test from t-172. Do not update this copy in
 place to a newer upstream version: vendor that version afresh and port the
-change. `WifiController::restart()` (t-453) must be ported too, or
-replaced by an upstream way to stop and start the driver.
+change. `WifiController::reinit()` (t-453) must be ported too, or
+replaced by an upstream way to reinitialize the driver in place.

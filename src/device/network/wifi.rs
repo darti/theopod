@@ -245,6 +245,8 @@ impl Radio<'_, '_> {
     async fn run(&mut self) -> Result<(), Error> {
         let mut ticker = Ticker::every(HOUSEKEEPING);
         let mut ticks = 0u8;
+        #[cfg(feature = "wifi-scan-stress")]
+        let mut drops = 0u8;
         loop {
             self.housekeeping();
             while !self.pending.is_empty() {
@@ -264,9 +266,20 @@ impl Radio<'_, '_> {
                     ticks += 1;
                     #[cfg(feature = "wifi-scan-stress")]
                     if ticks.is_multiple_of(diag::STRESS_TICKS) && matches!(self.link, Link::Up) {
-                        // Dropped by the link watch, as a router's drop.
-                        log::warn!("wifi: stress drop");
-                        let _ = with_timeout(LEAVE, self.controller.disconnect_async()).await;
+                        drops += 1;
+                        if drops >= diag::STRESS_RESTART_DROPS {
+                            drops = 0;
+                            // The restart a deaf radio gets, on a hearing
+                            // one: the rescan and rejoin must follow it.
+                            // `RestartRadio` leaves the network itself.
+                            log::warn!("wifi: stress restart");
+                            self.link_changed(Event::Dropped).await;
+                            self.perform(Action::RestartRadio).await;
+                        } else {
+                            // Dropped by the link watch, as a router's drop.
+                            log::warn!("wifi: stress drop");
+                            let _ = with_timeout(LEAVE, self.controller.disconnect_async()).await;
+                        }
                     }
                     if ticks >= TICKS_PER_MINUTE {
                         ticks = 0;
@@ -415,10 +428,7 @@ impl Radio<'_, '_> {
             Action::RestartRadio => {
                 let _cut = job::abort_job().await;
                 self.leave().await;
-                match self.controller.restart() {
-                    Ok(()) => log::warn!("wifi: radio restarted, it heard nothing"),
-                    Err(error) => log::warn!("wifi: radio restart failed: {error:?}"),
-                }
+                self.reinit();
             }
             Action::Connect {
                 ssid,
@@ -460,6 +470,19 @@ impl Radio<'_, '_> {
                 log::warn!("wifi: scan timeout ({} s)", SCAN.as_secs());
                 Event::ScanFailed
             }
+        }
+    }
+
+    /// Reinitializes the deaf radio's driver.
+    ///
+    /// A stop and start, even with the station's network cleared, left it
+    /// deaf; a full deinit and init cured it (t-453, ADR-0064). A failure
+    /// leaves the driver down: scans then fail, count as deaf, and the
+    /// session asks for the next reinit.
+    fn reinit(&mut self) {
+        match self.controller.reinit(&super::controller_config()) {
+            Ok(()) => log::warn!("wifi: radio reinitialized"),
+            Err(error) => log::warn!("wifi: radio not reinitialized: {error:?}"),
         }
     }
 

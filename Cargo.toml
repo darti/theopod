@@ -141,7 +141,8 @@ pmic-probe = []
 # high-water mark (`just stack-watch`, t-328).
 stack-watch = ["dep:theo-stack-watch"]
 # Logs every forever wait of the radio blob past 1 s with its caller
-# (t-453); `wifi-scan-stress` drops the link every 20 s to rescan often.
+# (t-453); `wifi-scan-stress` drops the link every 20 s to rescan often,
+# and every third drop reinitializes the radio instead.
 wifi-wait-watch = ["esp-radio/wait-watch"]
 wifi-scan-stress = []
 

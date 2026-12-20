@@ -5,10 +5,15 @@
 //! `wifi-scan-stress` drops the link every [`STRESS_TICKS`] housekeeping
 //! periods so the session rescans, as after the router's inactivity
 //! disconnect, many times an hour instead of once every five minutes.
+//! Every [`STRESS_RESTART_DROPS`]th drop restarts the radio instead.
 
 /// Housekeeping periods (5 s) between two forced drops.
 #[cfg(feature = "wifi-scan-stress")]
 pub(super) const STRESS_TICKS: u8 = 4;
+
+/// Every this many forced drops, the last one restarts the radio instead.
+#[cfg(feature = "wifi-scan-stress")]
+pub(super) const STRESS_RESTART_DROPS: u8 = 3;
 
 /// Installs the wait hook; a no-op without `wifi-wait-watch`.
 pub(super) fn install() {

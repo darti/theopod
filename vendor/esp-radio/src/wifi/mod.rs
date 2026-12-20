@@ -1165,6 +1165,12 @@ fn set_mac_time_update_cb(_wifi: crate::hal::peripherals::WIFI<'_>) {
 pub(crate) fn wifi_init(_wifi: crate::hal::peripherals::WIFI<'_>) -> Result<(), WifiError> {
     #[cfg(esp32)]
     set_mac_time_update_cb(_wifi);
+    wifi_init_blob()
+}
+
+/// Initializes the blob with `G_CONFIG` and registers the driver's
+/// callbacks; `wifi_init` less the peripheral (Theo split, t-453).
+fn wifi_init_blob() -> Result<(), WifiError> {
     unsafe {
         #[cfg(feature = "coex")]
         esp_wifi_result!(coex_init())?;
@@ -1222,7 +1228,31 @@ pub(crate) unsafe extern "C" fn coex_init() -> i32 {
 
 fn wifi_deinit() -> Result<(), WifiError> {
     esp_wifi_result!(unsafe { esp_wifi_stop() })?;
+    drain_rx_queues();
+    esp_wifi_result!(unsafe { esp_wifi_deinit_internal() })?;
+    esp_wifi_result!(unsafe { esp_supplicant_deinit() })?;
+    Ok(())
+}
 
+/// [`wifi_deinit`] going on past a failed stop or supplicant deinit (Theo, t-453).
+///
+/// Fails only when the blob is still initialized, so that
+/// [`WifiController::reinit`] never initializes it twice.
+fn wifi_deinit_for_reinit() -> Result<(), WifiError> {
+    if let Err(error) = esp_wifi_result!(unsafe { esp_wifi_stop() }) {
+        warn!("reinit: stop failed: {:?}", error);
+    }
+    drain_rx_queues();
+    esp_wifi_result!(unsafe { esp_wifi_deinit_internal() })?;
+    if let Err(error) = esp_wifi_result!(unsafe { esp_supplicant_deinit() }) {
+        warn!("reinit: supplicant deinit failed: {:?}", error);
+    }
+    Ok(())
+}
+
+/// Frees the received frames still queued (`wifi_deinit`'s, split out for
+/// [`wifi_deinit_for_reinit`], t-453).
+fn drain_rx_queues() {
     // Drain RX queues before deinit so that any stale PacketBuffers are freed
     // while the driver is still alive. Without this, an Interface that outlives
     // the controller could hold PacketBuffers with dangling `eb` pointers.
@@ -1235,10 +1265,6 @@ fn wifi_deinit() -> Result<(), WifiError> {
     while let Some(packet) = DATA_QUEUE_RX_AP.with(|q| q.pop_front()) {
         drop(packet);
     }
-
-    esp_wifi_result!(unsafe { esp_wifi_deinit_internal() })?;
-    esp_wifi_result!(unsafe { esp_supplicant_deinit() })?;
-    Ok(())
 }
 
 unsafe extern "C" fn recv_cb_sta(
@@ -3238,26 +3264,32 @@ ignored."
         esp_wifi_result!(unsafe { esp_wifi_set_max_tx_power(power) })
     }
 
-    /// Stops and starts the driver, keeping its mode and configuration.
+    /// Deinitializes the driver and initializes it again, as `new` does.
     ///
-    /// Theo addition (t-453): after a drop the radio once heard no network
-    /// at all until restarted; stopping turns the PHY off, starting
-    /// powers and calibrates it again. Leave any network first.
+    /// Theo addition (t-453): after a refused connect the radio heard no
+    /// network at all, and a stop and start, even with the station's
+    /// network cleared, left it deaf; this cured it on the board. It frees
+    /// and reallocates the blob's state, then applies `config`'s country,
+    /// the default power saving, its initial configuration (which starts
+    /// the driver) and the TX power. The init-only settings (buffers,
+    /// queues) keep the values of the first `new`, whatever `config` says.
+    /// Leave any network first.
     ///
-    /// Starts even when stopping fails, so a failed stop never leaves the
-    /// driver down; returns the first error. The TX power, which `new` sets
-    /// after the first start, is set again.
-    pub fn restart(&mut self) -> Result<(), WifiError> {
-        let stopped = Self::stop_impl();
-        set_access_point_state(WifiAccessPointState::Starting);
-        set_station_state(WifiStationState::Starting);
-        let started = esp_wifi_result!(unsafe { esp_wifi_start() });
-        if started.is_err() {
-            set_access_point_state(WifiAccessPointState::Stopped);
-            set_station_state(WifiStationState::Stopped);
-        }
-        stopped?;
-        started?;
+    /// A failed stop or supplicant deinit is logged and the init still
+    /// runs; a failed blob deinit returns before it, so the blob is never
+    /// initialized twice. On any error the driver is left down (states
+    /// `Uninitialized`) and calling `reinit` again is the way back.
+    pub fn reinit(&mut self, config: &ControllerConfig) -> Result<(), WifiError> {
+        // As `WifiRefGuard::drop` does.
+        state::locked(|| {
+            set_access_point_state(WifiAccessPointState::Uninitialized);
+            set_station_state(WifiStationState::Uninitialized);
+            wifi_deinit_for_reinit()
+        })?;
+        wifi_init_blob()?;
+        self.set_country_info(&config.country_info)?;
+        self.set_power_saving(PowerSaveMode::default())?;
+        self.set_config(&config.initial_config)?;
         esp_wifi_result!(unsafe { esp_wifi_set_max_tx_power(20) })
     }
 

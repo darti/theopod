@@ -302,12 +302,13 @@ async fn run(wifi: WIFI<'static>) {
     RUNNING.store(false, Ordering::Release);
     STOPPED.signal(());
 }
-/// Radio from boot; the catalogue waits for the card and the time.
+
+/// The radio's configuration, at boot and when [`wifi`] reinitializes it.
 ///
-/// The radio stays up for the session: [`wifi::serve`] scans, joins and
-/// remembers the networks chosen on the device (t-342).
-async fn serve(wifi: WIFI<'static>) -> Result<(), Error> {
-    let config = ControllerConfig::default()
+/// A reinit applies only its country and initial configuration: the
+/// init-only settings (buffers, queues) keep their boot values.
+fn controller_config() -> ControllerConfig {
+    ControllerConfig::default()
         // Wi-Fi RX buffering (internal RAM, ~1.6 KB per buffer). At 6/8
         // buffers, a BA window of 3 and an RX queue of 2, the socket ran dry
         // and a download stayed near 150 KB/s whatever the TCP window; with
@@ -329,7 +330,15 @@ async fn serve(wifi: WIFI<'static>) -> Result<(), Error> {
         // download at ~187 KB/s (t-172, ADR-0027).
         .with_ampdu_rx_enable(false)
         // No network yet: the session sets one before each connect.
-        .with_initial_config(Config::Station(StationConfig::default()));
+        .with_initial_config(Config::Station(StationConfig::default()))
+}
+
+/// Radio from boot; the catalogue waits for the card and the time.
+///
+/// The radio stays up for the session: [`wifi::serve`] scans, joins and
+/// remembers the networks chosen on the device (t-342).
+async fn serve(wifi: WIFI<'static>) -> Result<(), Error> {
+    let config = controller_config();
     let mut controller = WifiController::new(wifi, config).map_err(|_| Error::Network)?;
     // The controller started the PHY; it runs until the controller drops,
     // so TLS keeps its entropy even across a reconnect mid-job.

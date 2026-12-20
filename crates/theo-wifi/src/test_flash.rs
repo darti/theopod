@@ -1,7 +1,7 @@
 //! In-RAM NOR flash with fault injection, for the store tests.
 
 use embedded_storage_async::nor_flash::{
-    ErrorType, NorFlash, NorFlashError, NorFlashErrorKind, ReadNorFlash,
+    ErrorType, MultiwriteNorFlash, NorFlash, NorFlashError, NorFlashErrorKind, ReadNorFlash,
 };
 
 /// Erase size of the simulated flash.
@@ -130,3 +130,6 @@ impl NorFlash for FaultFlash {
         if fail { Err(Interrupted) } else { Ok(()) }
     }
 }
+
+// A write only clears bits, so a word can be rewritten.
+impl MultiwriteNorFlash for FaultFlash {}

@@ -12,10 +12,25 @@ import { Theme } from "../theme.slint";
 import { TextTitle, TextSmall } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Pod, PlaybackState } from "../pod.slint";
+import { Tr } from "../tr.slint";
 import { Icon, Row, Badge } from "../components.slint";
 import { Header } from "common.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
 import { MiniPlayer } from "mini-player.slint";
+
+// The Library's texts, for the UI tests (a `Text` has no accessible label in
+// the testing backend).
+export global LibraryCopy {
+    out property <string> title: Tr.pick("Podcasts", "Podcasts");
+    out property <string> no-card-title: Tr.pick("Pas de carte SD", "No SD card");
+    out property <string> no-card-body: Tr.pick(
+        "Remets la carte microSD pour retrouver tes épisodes. Le réveil sonnera quand même, avec le son intégré.",
+        "Put the microSD card back to find your episodes. The alarm will still ring, with the built-in sound.");
+    out property <string> no-show-title: Tr.pick("Aucune émission", "No shows");
+    out property <string> no-show-body: Tr.pick(
+        "Ajoute une émission dans Paramètres › Ajouter une émission.",
+        "Add a show in Settings › Add a show.");
+}
 
 // Vertical list of fixed-pitch rows in a Flickable, with the 4 px galet
 // scroll indicator. `first-visible` is the first fully visible row.
@@ -126,15 +141,15 @@ component EmptyState inherits Rectangle {
 component NoCard inherits EmptyState {
     icon: Icons.sd-card-48;
     accent: Theme.corail;
-    title: "Pas de carte SD";
-    body: "Remets la carte microSD pour retrouver tes épisodes. Le réveil sonnera quand même, avec le son intégré.";
+    title: LibraryCopy.no-card-title;
+    body: LibraryCopy.no-card-body;
 }
 
 component NoShow inherits EmptyState {
     icon: Icons.headphones-48;
     accent: Theme.lagon;
-    title: "Aucune émission";
-    body: "Ajoute une émission dans Paramètres › Ajouter une émission.";
+    title: LibraryCopy.no-show-title;
+    body: LibraryCopy.no-show-body;
 }
 
 // The full screen that takes the list's place: no card wins over no show.
@@ -181,7 +196,7 @@ export component Library inherits Rectangle {
 
     VerticalLayout {
         header := Header {
-            title: "Podcasts";
+            title: LibraryCopy.title;
             back => { root.back(); }
         }
 

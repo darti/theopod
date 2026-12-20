@@ -14,6 +14,22 @@ import { Icons } from "../icons.slint";
 import { Pod, WakeEpisode, DownloadState, NetworkState } from "../pod.slint";
 import { Icon, Button, ButtonKind, RoundButton } from "../components.slint";
 import { Header, Format } from "common.slint";
+import { Tr } from "../tr.slint";
+
+// The playlist's texts, for the UI tests (pure functions, see `AlarmCopy`).
+export global PlaylistCopy {
+    public pure function title() -> string { return Tr.pick("Playlist Réveil", "Alarm playlist"); }
+    public pure function edit(editing: bool) -> string {
+        return editing ? Tr.pick("OK", "OK") : Tr.pick("Modifier", "Edit");
+    }
+    public pure function add() -> string {
+        return Tr.pick("Ajouter depuis la bibliothèque", "Add from library");
+    }
+    public pure function help() -> string {
+        return Tr.pick("Le réveil joue le prochain épisode non écouté et téléchargé, à la suite du dernier joué.",
+            "The alarm plays the next downloaded, unplayed episode after the last one played.");
+    }
+}
 
 // The line under a title (mockup 10): the state, then the show in galet
 // ("prochain · Les Odyssées"). The next ring's episode is corail with the
@@ -165,14 +181,14 @@ export component AlarmPlaylist inherits Rectangle {
 
     VerticalLayout {
         Header {
-            title: "Playlist Réveil";
+            title: PlaylistCopy.title();
             back => { root.back(); }
             VerticalLayout {
                 alignment: center;
                 edit := Button {
                     height: Theme.touch-min;
                     compact: true;
-                    text: root.editing ? "OK" : "Modifier";
+                    text: PlaylistCopy.edit(root.editing);
                     icon: Icons.check;
                     has-icon: root.editing;
                     kind: root.editing ? ButtonKind.primary : ButtonKind.secondary;
@@ -209,7 +225,7 @@ export component AlarmPlaylist inherits Rectangle {
                         remove => { Pod.wake-remove(ep.id); }
                     }
                     if !root.editing: add := Button {
-                        text: "Ajouter depuis la bibliothèque";
+                        text: PlaylistCopy.add();
                         icon: Icons.plus;
                         has-icon: true;
                         compact: true;
@@ -217,7 +233,7 @@ export component AlarmPlaylist inherits Rectangle {
                         clicked => { root.add(); }
                     }
                     if !root.editing: TextSmall {
-                        text: "Le réveil joue le prochain épisode non écouté et téléchargé, à la suite du dernier joué.";
+                        text: PlaylistCopy.help();
                         color: Theme.galet;
                         wrap: word-wrap;
                     }

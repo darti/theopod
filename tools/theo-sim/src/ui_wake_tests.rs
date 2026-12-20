@@ -37,7 +37,7 @@ impl Ui {
     }
 
     /// Opens Playlist Réveil from the Accueil, through Réveil.
-    fn open_playlist(&self) {
+    pub(super) fn open_playlist(&self) {
         self.open_alarm();
         self.open_playlist_row();
     }
@@ -59,7 +59,7 @@ impl Ui {
     }
 
     /// Marks row `index` alone as the next ring's episode.
-    fn set_next(&self, index: usize) {
+    pub(super) fn set_next(&self, index: usize) {
         for i in 0..self.wake.row_count() {
             let mut row = self.wake.row_data(i).expect("a playlist row");
             row.next = i == index;

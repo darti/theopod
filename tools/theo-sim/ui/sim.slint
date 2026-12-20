@@ -4,14 +4,28 @@ export { MainWindow, GalleryWindow }
 // The UI tests read the banner's state and the rows' meta line (t-244).
 export { Notices, NoticeKind } from "../../../ui/screens/notice.slint";
 export { Format } from "../../../ui/screens/common.slint";
-export { AlarmWeeks, NextAlarm, DayName } from "../../../ui/screens/alarm.slint";
+export { Calendar } from "../../../ui/calendar.slint";
+export { AlarmWeeks, NextAlarm, AlarmCopy } from "../../../ui/screens/alarm.slint";
+export { AlarmDayCopy } from "../../../ui/screens/alarm-day.slint";
+export { PlaylistCopy } from "../../../ui/screens/alarm-playlist.slint";
+export { Tr } from "../../../ui/tr.slint";
+export { LanguageCopy } from "../../../ui/screens/language.slint";
 export { Lookup } from "../../../ui/screens/lookup.slint";
 export { UnfollowText } from "../../../ui/screens/unfollow.slint";
-export { RingClock } from "../../../ui/screens/alarm-ring.slint";
-export { WeekDates } from "../../../ui/screens/alarm-period.slint";
+export { LibraryCopy } from "../../../ui/screens/library.slint";
+export { EraseCopy } from "../../../ui/screens/erase.slint";
+export { PlayerCopy } from "../../../ui/screens/player.slint";
+export { MiniPlayerCopy } from "../../../ui/screens/mini-player.slint";
+export { EpisodeCopy } from "../../../ui/screens/episode-row.slint";
+export { PeriodName } from "../../../ui/screens/periods.slint";
+export { RingClock, RingCopy } from "../../../ui/screens/alarm-ring.slint";
+export { WeekDates, PeriodCopy } from "../../../ui/screens/alarm-period.slint";
 export { WifiCopy, WifiScreen } from "../../../ui/screens/wifi.slint";
+export { SettingsCopy } from "../../../ui/screens/settings.slint";
+export { KeyboardCopy } from "../../../ui/components/keyboard.slint";
+export { HomeCopy } from "../../../ui/screens/home.slint";
 export { SearchCopy, SearchScreen } from "../../../ui/screens/search.slint";
-export { Pod, Show, Episode, DownloadState, PlaybackState, NetworkState, EraseState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing, WifiState, WifiNetwork, SearchState, SearchResult, TextEdit } from "../../../ui/pod.slint";
+export { Pod, Show, Episode, DownloadState, PlaybackState, NetworkState, EraseState, Language, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing, WifiState, WifiNetwork, SearchState, SearchResult, TextEdit } from "../../../ui/pod.slint";
 
 // Host display scale factor for the control window: SLINT_SCALE_FACTOR=1
 // keeps the device at one pixel per board pixel, which made the controls

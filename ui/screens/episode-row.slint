@@ -7,6 +7,17 @@ import { Icons } from "../icons.slint";
 import { Pod, Episode, DownloadState, NetworkState } from "../pod.slint";
 import { Icon, Row, Button, ButtonKind, ProgressBar, DotRing } from "../components.slint";
 import { Format } from "common.slint";
+import { Tr } from "../tr.slint";
+
+// The buttons' texts, for the UI tests (a `Text` has no accessible label in
+// the testing backend).
+export global EpisodeCopy {
+    out property <string> play: Tr.pick("Lire", "Play");
+    out property <string> wake: Tr.pick("Réveil", "Alarm");
+    public pure function played(already: bool) -> string {
+        return already ? Tr.pick("Déjà écouté", "Already played") : Tr.pick("Écouté", "Played");
+    }
+}
 
 // Buttons of an expanded row, in focus order.
 export enum EpisodeAction { play, played, wake }
@@ -169,7 +180,7 @@ export component EpisodeRow inherits Row {
                 horizontal-stretch: 1;
                 height: Theme.touch-large;
                 kind: ButtonKind.primary;
-                text: "Lire";
+                text: EpisodeCopy.play;
                 has-icon: root.wide;
                 icon: Icons.play;
                 compact: !root.wide;
@@ -180,7 +191,7 @@ export component EpisodeRow inherits Row {
             Button {
                 horizontal-stretch: 1;
                 height: Theme.touch-large;
-                text: root.ep.played ? "Déjà écouté" : "Écouté";
+                text: EpisodeCopy.played(root.ep.played);
                 has-icon: root.wide;
                 icon: Icons.check;
                 compact: !root.wide;
@@ -193,7 +204,7 @@ export component EpisodeRow inherits Row {
             Button {
                 horizontal-stretch: 1;
                 height: Theme.touch-large;
-                text: "Réveil";
+                text: EpisodeCopy.wake;
                 has-icon: root.wide;
                 icon: Icons.alarm;
                 compact: !root.wide;

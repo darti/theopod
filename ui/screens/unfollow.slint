@@ -10,16 +10,28 @@ import { TextTitle, TextBody } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components.slint";
 import { Header } from "common.slint";
+import { Tr } from "../tr.slint";
 
 export global UnfollowText {
     // "Ses 12 épisodes seront effacés de la carte.", singular for one,
     // without a count when unknown (0: lists not loaded, or past the 32
     // years `Lookup.show-episodes` sums).
     public pure function episodes(count: int) -> string {
-        return count == 1 ? "Son épisode sera effacé de la carte."
-            : count > 1 ? "Ses " + count + " épisodes seront effacés de la carte."
-            : "Ses épisodes seront effacés de la carte.";
+        return count == 1 ? Tr.pick("Son épisode sera effacé de la carte.", "Its episode will be deleted from the card.")
+            : count > 1 ? Tr.pick("Ses " + count + " épisodes seront effacés de la carte.",
+                "Its " + count + " episodes will be deleted from the card.")
+            : Tr.pick("Ses épisodes seront effacés de la carte.", "Its episodes will be deleted from the card.");
     }
+    // "Ne plus suivre" / "Unfollow": the header, the footer button.
+    out property <string> title: Tr.pick("Ne plus suivre", "Unfollow");
+    // The question naming the show: no-break spaces inside the guillemets
+    // and before "?" in French, curly quotes in English.
+    public pure function question(show-title: string) -> string {
+        return Tr.pick("Ne plus suivre «\u{a0}" + show-title + "\u{a0}»\u{a0}?",
+            "Unfollow “" + show-title + "”?");
+    }
+    out property <string> cancel: Tr.pick("Annuler", "Cancel");
+    out property <string> confirm: Tr.pick("Supprimer", "Delete");
 }
 
 // The list footer under "Ne plus suivre": the gap above it, the button and
@@ -30,7 +42,7 @@ export global UnfollowFooter {
 
 // "Ne plus suivre" at the end of a show's first level: touch only.
 export component UnfollowButton inherits Button {
-    text: "Ne plus suivre";
+    text: UnfollowText.title;
     has-icon: true;
     icon: Icons.close;
 }
@@ -46,7 +58,7 @@ export component Unfollow inherits Rectangle {
 
     VerticalLayout {
         Header {
-            title: "Ne plus suivre";
+            title: UnfollowText.title;
             back => { root.cancel(); }
         }
         VerticalLayout {
@@ -57,8 +69,7 @@ export component Unfollow inherits Rectangle {
             padding-bottom: Theme.s4;
             spacing: Theme.s3;
             TextTitle {
-                // No-break spaces inside the guillemets and before "?".
-                text: "Ne plus suivre «\u{a0}" + root.show-title + "\u{a0}»\u{a0}?";
+                text: UnfollowText.question(root.show-title);
                 wrap: word-wrap;
             }
             TextBody {
@@ -71,13 +82,13 @@ export component Unfollow inherits Rectangle {
                 spacing: Theme.s3;
                 cancel-button := Button {
                     horizontal-stretch: 1;
-                    text: "Annuler";
+                    text: UnfollowText.cancel;
                     focused: true;
                     clicked => { root.cancel(); }
                 }
                 confirm-button := Button {
                     horizontal-stretch: 1;
-                    text: "Supprimer";
+                    text: UnfollowText.confirm;
                     has-icon: true;
                     icon: Icons.close;
                     outline: Theme.corail;

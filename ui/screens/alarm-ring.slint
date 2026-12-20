@@ -16,20 +16,39 @@ import { TextGrand, TextGrandSmall, TextBody, TextLabel, TextSmall, TextCaption 
 import { Icons } from "../icons.slint";
 import { Pod, AlarmRing } from "../pod.slint";
 import { Icon, Button, ProgressBar, SwipeTrack } from "../components.slint";
-import { DayName } from "alarm.slint";
-import { Format } from "common.slint";
+import { Tr } from "../tr.slint";
 import { Lookup } from "lookup.slint";
+
+// The ring screen's texts, for the UI tests (pure functions, see `AlarmCopy`).
+export global RingCopy {
+    public pure function tone(wide: bool) -> string {
+        return wide ? Tr.pick("Son intégré", "Built-in sound")
+            : Tr.pick("Son du réveil intégré", "Built-in alarm sound");
+    }
+    public pure function no-episode() -> string {
+        return Tr.pick("Aucun épisode prêt dans la playlist", "No episode ready in the playlist");
+    }
+    public pure function rising() -> string { return Tr.pick("monte…", "rising…"); }
+    public pure function snooze() -> string { return Tr.pick("Encore 5 min", "Snooze 5 min"); }
+    public pure function track(wide: bool) -> string {
+        return wide ? Tr.pick("Glisse", "Slide") : Tr.pick("Glisse pour arrêter", "Slide to stop");
+    }
+    public pure function stop() -> string { return Tr.pick("arrêter", "stop"); }
+    public pure function plus-five() -> string { return Tr.pick("+5 min", "+5 min"); }
+    // The face without a clock.
+    public pure function no-clock() -> string { return Tr.pick("Réveil", "Alarm"); }
+}
 
 // The ring screen's face: the wall clock (ADR-0050), "" while unknown.
 export global RingClock {
     // "7h05".
     public pure function time() -> string {
         return Pod.clock-day >= 0 && Pod.clock-minute >= 0 && Pod.clock-minute < 1440
-            ? Format.time(Pod.clock-minute) : "";
+            ? Tr.time(Pod.clock-minute) : "";
     }
     // "mardi 15 décembre".
     public pure function date() -> string {
-        return RingClock.time() == "" ? "" : DayName.date(Pod.clock-day);
+        return RingClock.time() == "" ? "" : Tr.date(Pod.clock-day);
     }
 }
 
@@ -60,14 +79,14 @@ component RingCard inherits Rectangle {
             }
             TextBody {
                 horizontal-stretch: 1;
-                text: root.wide ? "Son intégré" : "Son du réveil intégré";
+                text: RingCopy.tone(root.wide);
                 vertical-alignment: center;
             }
         }
         // Why the tone rings (t-338, §5f): only when nothing is ready. Two
         // set lines in the narrow landscape column.
         if root.tone: reason := TextSmall {
-            text: "Aucun épisode prêt dans la playlist";
+            text: RingCopy.no-episode();
             color: Theme.galet;
             wrap: root.wide ? TextWrap.word-wrap : TextWrap.no-wrap;
             height: root.wide ? 2 * Theme.small-line : Theme.small-line;
@@ -96,7 +115,7 @@ component RingCard inherits Rectangle {
                 }
             }
             TextCaption {
-                text: "monte…";
+                text: RingCopy.rising();
                 vertical-alignment: center;
             }
         }
@@ -108,15 +127,17 @@ component KeyHint inherits HorizontalLayout {
     alignment: center;
     spacing: Theme.s1;
     TextLabel { text: "BOOT"; color: Theme.lagon; }
-    TextLabel { text: "arrêter"; color: Theme.galet; }
+    TextLabel { text: RingCopy.stop(); color: Theme.galet; }
     Rectangle { width: Theme.s3; }
     TextLabel { text: "PWR"; color: Theme.corail; }
-    TextLabel { text: "+5 min"; color: Theme.galet; }
+    TextLabel { text: RingCopy.plus-five(); color: Theme.galet; }
 }
 
 // The clock and the date; "Réveil" without a clock (the firmware today).
 component RingFace inherits VerticalLayout {
     in property <TextHorizontalAlignment> align: center;
+    // The narrow landscape column: a shorter date.
+    in property <bool> wide;
 
     property <string> time: RingClock.time();
 
@@ -128,12 +149,12 @@ component RingFace inherits VerticalLayout {
         vertical-alignment: center;
     }
     if root.time != "": TextBody {
-        text: RingClock.date();
+        text: root.wide ? Tr.date-short(Pod.clock-day) : RingClock.date();
         color: Theme.corail;
         horizontal-alignment: root.align;
     }
     if root.time == "": TextGrandSmall {
-        text: "Réveil";
+        text: RingCopy.no-clock();
         color: Theme.corail;
         horizontal-alignment: root.align;
     }
@@ -172,13 +193,13 @@ export component AlarmRinging inherits Rectangle {
         RingCard { }
         Rectangle { vertical-stretch: 1; }
         snooze := Button {
-            text: "Encore 5 min";
+            text: RingCopy.snooze();
             icon: Icons.zz;
             has-icon: true;
             clicked => { root.snooze(); }
         }
         track := SwipeTrack {
-            text: "Glisse pour arrêter";
+            text: RingCopy.track(false);
             focused: true;
             done => { root.stop(); }
         }
@@ -196,7 +217,7 @@ export component AlarmRinging inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: Theme.s2;
-                RingFace { align: left; }
+                RingFace { align: left; wide: true; }
                 Rectangle { vertical-stretch: 1; }
                 RingCard { wide: true; }
             }
@@ -206,14 +227,14 @@ export component AlarmRinging inherits Rectangle {
                 spacing: Theme.s3;
                 alignment: end;
                 snooze-wide := Button {
-                    text: "Encore 5 min";
+                    text: RingCopy.snooze();
                     icon: Icons.zz;
                     has-icon: true;
                     compact: true;
                     clicked => { root.snooze(); }
                 }
                 track-wide := SwipeTrack {
-                    text: "Glisse";
+                    text: RingCopy.track(true);
                     focused: true;
                     done => { root.stop(); }
                 }
@@ -227,7 +248,7 @@ export component AlarmRinging inherits Rectangle {
         alignment: center;
         spacing: Theme.s2;
         if Pod.alarm-next-minute >= 0: TextGrand {
-            text: Format.time(Pod.alarm-next-minute);
+            text: Tr.time(Pod.alarm-next-minute);
             color: Theme.galet;
             horizontal-alignment: center;
         }
@@ -235,7 +256,7 @@ export component AlarmRinging inherits Rectangle {
             alignment: center;
             spacing: Theme.s1;
             TextLabel { text: "BOOT"; color: Theme.lagon; }
-            TextLabel { text: "arrêter"; color: Theme.galet; }
+            TextLabel { text: RingCopy.stop(); color: Theme.galet; }
         }
     }
 }

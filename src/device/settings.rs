@@ -1,0 +1,293 @@
+//! The pod's settings in the `nvs` data partition of the internal flash:
+//! the known Wi-Fi networks and the interface language (t-415).
+//!
+//! This module is the only owner of the store (ADR-0051):
+//! - [`open`]: finds the partition, binds [`theo_wifi::Store`] to it and
+//!   reads the language, once at start.
+//! - [`load_networks`] / [`save_networks`]: the radio's list.
+//! - [`choose_language`]: records a choice without waiting; [`run`] writes
+//!   it once the flash is free ([`busy`]), [`flush_before_sleep`] before
+//!   sleep.
+//!
+//! The default partition table leaves `nvs` unused (ESP-IDF NVS is not
+//! used by this firmware). The range comes from the table read at run
+//! time, so a custom table moves the store without a code change.
+
+use core::{
+    cell::RefCell,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+use embassy_embedded_hal::adapter::BlockingAsync;
+use embassy_futures::select::select;
+use embassy_sync::{
+    blocking_mutex::{self, raw::CriticalSectionRawMutex},
+    mutex::Mutex,
+    signal::Signal,
+};
+use embassy_time::{Duration, Ticker};
+use esp_bootloader_esp_idf::partitions::{
+    DataPartitionSubType, PARTITION_TABLE_MAX_LEN, PartitionType, read_partition_table,
+};
+use esp_storage::FlashStorage;
+use theo_wifi::{KnownNetworks, Language, Pending, Store, StoreError};
+
+/// The internal flash as an async NOR flash.
+type Flash = BlockingAsync<FlashStorage<'static>>;
+
+/// Flash page the store erases at a time.
+const PAGE: u32 = FlashStorage::SECTOR_SIZE;
+
+/// Fewest pages `sequential-storage` needs.
+const MIN_PAGES: u32 = 2;
+
+/// Period of the retry of a language write deferred by [`busy`].
+const RETRY: Duration = Duration::from_secs(5);
+
+/// Allowance for one language write before sleep: a 4 KB sector erase (up
+/// to 400 ms on common SPI NOR parts; not measured on this board) and a
+/// record of a few bytes. Counted in `storage::flush_before_sleep`'s bound.
+pub(super) const FLUSH_BUDGET: Duration = Duration::from_millis(400);
+
+/// The store; `None` until [`open`], and when the partition is unusable.
+static STORE: Mutex<CriticalSectionRawMutex, Option<Region>> = Mutex::new(None);
+
+/// The language waiting to be written.
+static PENDING: blocking_mutex::Mutex<CriticalSectionRawMutex, RefCell<Pending<Language>>> =
+    blocking_mutex::Mutex::new(RefCell::new(Pending::new(None)));
+
+/// Wakes [`run`] after a choice or a sleep flush request.
+static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// [`flush_before_sleep`] waits for the next pass of [`run`].
+static FLUSH_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// [`run`] is running: a sleep flush has someone to answer it.
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// The pass [`flush_before_sleep`] asked for is done.
+static FLUSHED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// The settings, persisted in the `nvs` partition.
+struct Region {
+    store: Store<Flash>,
+}
+
+/// Opens the store on the `data/nvs` partition and reads the language.
+///
+/// `None` when no language is stored, or when the store is unusable or
+/// unreadable (logged; nothing is erased). Call once, before [`run`]: the
+/// flash peripheral is consumed. Writes park the second core for their
+/// duration (`multicore_auto_park`).
+pub async fn open(flash: esp_hal::peripherals::FLASH<'static>) -> Option<Language> {
+    let region = bind(flash)?;
+    // Free at start. Placed before the read: a region kept by value across
+    // the await would sit in `main`'s static future for good.
+    let Ok(mut store) = STORE.try_lock() else {
+        log::error!("settings: store already open");
+        return None;
+    };
+    let region = store.insert(region);
+    let language = match region.store.load_language().await {
+        Ok(language) => language,
+        Err(StoreError::Corrupt) => {
+            log::warn!("settings: stored language corrupt; asking again");
+            None
+        }
+        Err(StoreError::Flash) => {
+            log::warn!("settings: language unreadable; asking again");
+            None
+        }
+    };
+    PENDING.lock(|pending| *pending.borrow_mut() = Pending::new(language));
+    language
+}
+
+/// Binds the store to the `data/nvs` partition, `None` when unusable.
+fn bind(flash: esp_hal::peripherals::FLASH<'static>) -> Option<Region> {
+    let mut storage = FlashStorage::new(flash).multicore_auto_park();
+    let mut table_bytes = [0u8; PARTITION_TABLE_MAX_LEN];
+    let range = read_partition_table(&mut storage, &mut table_bytes)
+        .ok()
+        .and_then(|table| {
+            table
+                .find_partition(PartitionType::Data(DataPartitionSubType::Nvs))
+                .ok()
+                .flatten()
+        })
+        .and_then(|entry| usable_range(entry.offset(), entry.len()));
+    let Some(range) = range else {
+        log::warn!("settings: no nvs partition; networks and language not stored");
+        return None;
+    };
+    log::info!(
+        "settings: store at {:#x}, {} KB",
+        range.start,
+        (range.end - range.start) / 1024
+    );
+    Some(Region {
+        store: Store::new(BlockingAsync::new(storage), range),
+    })
+}
+
+/// The partition as a store range if page-aligned and at least two pages.
+fn usable_range(offset: u32, len: u32) -> Option<core::ops::Range<u32>> {
+    let end = offset.checked_add(len)?;
+    (offset.is_multiple_of(PAGE) && len.is_multiple_of(PAGE) && len / PAGE >= MIN_PAGES)
+        .then_some(offset..end)
+}
+
+/// Whether a flash write would stall core 1's work (playback or a job).
+pub fn busy() -> bool {
+    playing() || super::network::job_running()
+}
+
+/// Whether an episode plays: a write would stall its audio, not break it
+/// (`multicore_auto_park` parks core 1 for the write).
+fn playing() -> bool {
+    #[cfg(not(feature = "audio-bench"))]
+    let playing = super::player::status().episode.is_some();
+    #[cfg(feature = "audio-bench")]
+    let playing = false;
+    playing
+}
+
+/// The stored networks; `None` without a store.
+///
+/// A corrupt list is removed (the whole store erased only if that fails);
+/// a flash fault reads as an empty list.
+pub async fn load_networks() -> Option<KnownNetworks> {
+    let mut store = STORE.lock().await;
+    let region = store.as_mut()?;
+    let known = match region.store.load().await {
+        Ok(known) => known,
+        Err(StoreError::Corrupt) => {
+            if region.store.remove_networks().await.is_ok() {
+                log::warn!("wifi: credential store corrupt; networks removed");
+            } else if region.store.erase().await.is_ok() {
+                // The language went with it: the one shown is written again.
+                PENDING.lock(|pending| pending.borrow_mut().forget_stored());
+                log::warn!("settings: credential store corrupt; erased");
+            } else {
+                log::warn!("settings: credential store corrupt; erase failed");
+            }
+            KnownNetworks::default()
+        }
+        Err(StoreError::Flash) => {
+            log::warn!("wifi: credential store unreadable; starting empty");
+            KnownNetworks::default()
+        }
+    };
+    Some(known)
+}
+
+/// Why [`save_networks`] wrote nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveError {
+    /// A flash write would stall playback or a job: retry later.
+    Busy,
+    /// The write failed.
+    Failed,
+    /// No usable store.
+    NoStore,
+}
+
+/// Replaces the stored networks, unless [`busy`] right before the write.
+pub async fn save_networks(known: &KnownNetworks) -> Result<(), SaveError> {
+    let mut store = STORE.lock().await;
+    let region = store.as_mut().ok_or(SaveError::NoStore)?;
+    // Checked under the lock, just before the write: playback may have
+    // started while the lock was awaited (ADR-0051).
+    if busy() {
+        return Err(SaveError::Busy);
+    }
+    region.store.save(known).await.map_err(|error| {
+        log::warn!("wifi: save failed: {error:?}");
+        SaveError::Failed
+    })
+}
+
+/// Chooses `language`; [`run`] writes it once the flash is free. Never
+/// blocks.
+pub fn choose_language(language: Language) {
+    PENDING.lock(|pending| pending.borrow_mut().choose(language));
+    WAKE.signal(());
+}
+
+/// Writes the chosen language after each choice, and retries a deferred
+/// one every [`RETRY`].
+#[embassy_executor::task]
+pub async fn run() {
+    RUNNING.store(true, Ordering::Release);
+    let mut ticker = Ticker::every(RETRY);
+    loop {
+        select(WAKE.wait(), ticker.next()).await;
+        // Read before the pass: a request made during it waits for the next.
+        let flushing = FLUSH_REQUESTED.swap(false, Ordering::AcqRel);
+        let unwritten = write_pending(flushing).await;
+        if flushing {
+            if let Some(language) = unwritten {
+                log::warn!("settings: language {language:?} not kept across sleep");
+            }
+            FLUSHED.signal(());
+        }
+    }
+}
+
+/// Writes the pending language once: deferred while [`busy`], dropped
+/// (logged) on a failed write.
+///
+/// Before sleep (`at_sleep`) playback does not defer it: the last moments
+/// of audio may stall, the choice is kept. A job still does. Returns the
+/// language left unwritten, if any.
+async fn write_pending(at_sleep: bool) -> Option<Language> {
+    let language = PENDING.lock(|pending| pending.borrow_mut().take())?;
+    let mut store = STORE.lock().await;
+    let Some(region) = store.as_mut() else {
+        log::warn!("settings: no store; language {language:?} not kept");
+        return Some(language);
+    };
+    // Checked under the lock, just before the write (ADR-0051).
+    let busy = if at_sleep {
+        super::network::job_running()
+    } else {
+        busy()
+    };
+    if busy {
+        log::debug!("settings: flash busy; language write deferred");
+        PENDING.lock(|pending| pending.borrow_mut().restore());
+        return Some(language);
+    }
+    match region.store.save_language(language).await {
+        Ok(()) => {
+            PENDING.lock(|pending| pending.borrow_mut().written(language));
+            log::info!("settings: language {language:?} stored");
+            None
+        }
+        Err(error) => {
+            // Dropped on purpose, so as not to hammer a failing erase.
+            log::warn!("settings: language not stored: {error:?}");
+            Some(language)
+        }
+    }
+}
+
+/// Writes a pending language before sleep, once.
+///
+/// Called by `storage::flush_before_sleep` once the radio stopped, inside
+/// its bound ([`FLUSH_BUDGET`]). [`run`] makes the write: awaited here, the
+/// write's future made the sleep path's static future 2.5 KB larger.
+pub async fn flush_before_sleep() {
+    if !RUNNING.load(Ordering::Acquire) {
+        // No task to write it.
+        let pending = PENDING.lock(|pending| pending.borrow().peek());
+        if let Some(language) = pending {
+            log::warn!("settings: no settings task; language {language:?} not kept across sleep");
+        }
+        return;
+    }
+    FLUSHED.reset();
+    FLUSH_REQUESTED.store(true, Ordering::Release);
+    WAKE.signal(());
+    FLUSHED.wait().await;
+}

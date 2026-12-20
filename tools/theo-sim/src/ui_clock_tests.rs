@@ -1,18 +1,18 @@
 //! The wall clock in the status bar (t-351, docs/design/README.md §2):
 //! "7h05" once synced, "--h--" in corail before. The status bar's text has
 //! no accessible label in the testing backend, so the text is checked
-//! through `Format.status-clock`, which `ui/main.slint` binds to it.
+//! through `Tr.status-clock`, which `ui/main.slint` binds to it.
 
 use std::time::Duration;
 
 use super::*;
-use crate::{AlarmPeriodicity, AlarmWeek, AlarmWeeks, DayName, Format, WeekDates};
+use crate::{AlarmPeriodicity, AlarmWeek, AlarmWeeks, Calendar, Tr, WeekDates};
 
 impl Ui {
     /// The status bar's clock text for these `Pod` clock members.
     fn status_clock(&self, synced: bool, minute: i32) -> String {
         self.window
-            .global::<Format>()
+            .global::<Tr>()
             .invoke_status_clock(synced, minute)
             .to_string()
     }
@@ -114,13 +114,13 @@ impl Ui {
 #[test]
 fn ui_weekday_counts_from_monday() {
     let ui = Ui::new(vec![], &[]);
-    let format = ui.window.global::<Format>();
+    let calendar = ui.window.global::<Calendar>();
 
     // 1970-01-01 was a Thursday.
-    assert_that!(format.invoke_weekday(0)).is_equal_to(3);
-    assert_that!(format.invoke_weekday(MONDAY)).is_equal_to(0);
-    assert_that!(format.invoke_weekday(MONDAY + 6)).is_equal_to(6);
-    assert_that!(format.invoke_weekday(MONDAY + 7)).is_equal_to(0);
+    assert_that!(calendar.invoke_weekday(0)).is_equal_to(3);
+    assert_that!(calendar.invoke_weekday(MONDAY)).is_equal_to(0);
+    assert_that!(calendar.invoke_weekday(MONDAY + 6)).is_equal_to(6);
+    assert_that!(calendar.invoke_weekday(MONDAY + 7)).is_equal_to(0);
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn ui_today_tile_is_on_week_a_every_week() {
 #[test]
 fn ui_date_names_weekday_day_and_month() {
     let ui = Ui::new(vec![], &[]);
-    let names = ui.window.global::<DayName>();
+    let names = ui.window.global::<Tr>();
     let cases = [
         (0, "jeudi 1er janvier"),
         (MONDAY, "lundi 14 décembre"),
@@ -186,7 +186,7 @@ fn ui_date_names_weekday_day_and_month() {
 fn ui_date_is_empty_without_a_day() {
     let ui = Ui::new(vec![], &[]);
 
-    assert_that!(ui.window.global::<DayName>().invoke_date(-1).as_str()).is_equal_to("");
+    assert_that!(ui.window.global::<Tr>().invoke_date(-1).as_str()).is_equal_to("");
 }
 
 impl Ui {
@@ -226,7 +226,7 @@ fn ui_week_label_wide_is_mondays_day() {
 #[test]
 fn ui_month_short_names_every_month() {
     let ui = Ui::new(vec![], &[]);
-    let names = ui.window.global::<DayName>();
+    let names = ui.window.global::<Tr>();
     let months: Vec<String> = (1..=12)
         .map(|month| names.invoke_month_short(month).into())
         .collect();

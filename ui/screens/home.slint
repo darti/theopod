@@ -15,7 +15,27 @@ import { Icons } from "../icons.slint";
 import { Pod, PlaybackState } from "../pod.slint";
 import { Icon, FocusRing, PressArea, Badge, ProgressBar, RoundButton } from "../components.slint";
 import { NextAlarm } from "alarm.slint";
+import { Tr } from "../tr.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
+
+// The screen's words, read by the UI tests.
+export global HomeCopy {
+    public pure function podcasts() -> string {
+        return Tr.pick("Podcasts", "Podcasts");
+    }
+    public pure function alarm() -> string {
+        return Tr.pick("Réveil", "Alarm");
+    }
+    public pure function player() -> string {
+        return Tr.pick("Lecture", "Player");
+    }
+    public pure function settings() -> string {
+        return Tr.pick("Paramètres", "Settings");
+    }
+    public pure function nothing-playing() -> string {
+        return Tr.pick("Rien en cours", "Not playing");
+    }
+}
 
 export enum HomeKind { podcasts, alarm, player, settings }
 
@@ -80,10 +100,10 @@ export component Home inherits Rectangle {
     property <float> progress: Pod.duration-s > 0 ? Pod.position-s / Pod.duration-s : 0;
 
     property <[HomeTile]> tiles: [
-        { kind: HomeKind.podcasts, icon: root.wide ? Icons.headphones-48 : Icons.headphones-64, label: "Podcasts" },
-        { kind: HomeKind.alarm, icon: root.wide ? Icons.alarm-48 : Icons.alarm-64, label: "Réveil" },
-        { kind: HomeKind.player, icon: root.wide ? Icons.play-48 : Icons.play-64, label: "Lecture" },
-        { kind: HomeKind.settings, icon: root.wide ? Icons.settings-48 : Icons.settings-64, label: "Paramètres" },
+        { kind: HomeKind.podcasts, icon: root.wide ? Icons.headphones-48 : Icons.headphones-64, label: HomeCopy.podcasts() },
+        { kind: HomeKind.alarm, icon: root.wide ? Icons.alarm-48 : Icons.alarm-64, label: HomeCopy.alarm() },
+        { kind: HomeKind.player, icon: root.wide ? Icons.play-48 : Icons.play-64, label: HomeCopy.player() },
+        { kind: HomeKind.settings, icon: root.wide ? Icons.settings-48 : Icons.settings-64, label: HomeCopy.settings() },
     ];
 
     // Fixed tile size, from the whole screen and not the scrolled area: the
@@ -208,7 +228,7 @@ export component Home inherits Rectangle {
                                 horizontal-alignment: center;
                             }
                             if tile.kind == HomeKind.player: TextMeta {
-                                text: "Rien en cours";
+                                text: HomeCopy.nothing-playing();
                                 color: Theme.galet;
                                 horizontal-alignment: center;
                             }

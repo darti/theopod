@@ -465,6 +465,11 @@ fn main() -> Result<(), slint::PlatformError> {
     let models = Rc::new(PodModels::install(&device.global::<Pod>()));
     bind::connect(&backend, &device.global::<Pod>());
     bind_wifi::connect(&backend, &device.global::<Pod>());
+    // THEO_SIM_WELCOME=1: a pod whose language was never chosen, so the UI
+    // starts on the welcome (t-415).
+    if std::env::var_os("THEO_SIM_WELCOME").is_some_and(|value| value == "1") {
+        device.global::<Pod>().set_language_chosen(false);
+    }
     let search = bind_search::Search::install(&device.global::<Pod>());
     bind_search::Search::connect(&search, &backend, &device);
     bind_keyboard::connect_edit(&device.global::<TextEdit>());

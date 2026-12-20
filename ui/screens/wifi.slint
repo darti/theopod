@@ -31,23 +31,44 @@ import { Pod, WifiState, WifiNetwork, TextEdit } from "../pod.slint";
 import { Icon, Row, Button, ButtonKind, RoundButton, Keyboard } from "../components.slint";
 import { Header } from "common.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
+import { Tr } from "../tr.slint";
 
 // The screen's words, read by the UI tests.
 export global WifiCopy {
     // The line under the current network.
     public pure function state(state: WifiState, current: string) -> string {
-        return state == WifiState.connecting ? "Connexion…" : current != "" ? "Connecté" : "Hors ligne";
+        return state == WifiState.connecting ? Tr.pick("Connexion…", "Connecting…")
+            : current != "" ? Tr.pick("Connecté", "Connected") : Tr.pick("Hors ligne", "Offline");
     }
     // The line under a network whose last attempt failed.
     public pure function failure(failure: WifiState) -> string {
-        return failure == WifiState.wrong-password ? "Mot de passe incorrect"
-            : failure == WifiState.unreachable ? "Réseau injoignable" : "";
+        return failure == WifiState.wrong-password ? Tr.pick("Mot de passe incorrect", "Wrong password")
+            : failure == WifiState.unreachable ? Tr.pick("Réseau injoignable", "Network unreachable") : "";
     }
     // Instead of the signal bars of a stored network the scan did not find.
-    out property <string> out-of-range: "Hors de portée";
+    public pure function out-of-range() -> string {
+        return Tr.pick("Hors de portée", "Out of range");
+    }
     // Under the heading: scanning, or a scan that found nothing.
     public pure function nearby(scanning: bool, count: int) -> string {
-        return scanning ? "Recherche…" : count == 0 ? "Aucun réseau trouvé" : "";
+        return scanning ? Tr.pick("Recherche…", "Scanning…")
+            : count == 0 ? Tr.pick("Aucun réseau trouvé", "No networks found") : "";
+    }
+    // The screen's title, and the keyboard's.
+    public pure function title() -> string {
+        return Tr.pick("Wi-Fi", "Wi-Fi");
+    }
+    // The heading over the list of networks.
+    public pure function nearby-heading() -> string {
+        return Tr.pick("Réseaux à proximité", "Nearby networks");
+    }
+    // The button that forgets a stored network.
+    public pure function forget() -> string {
+        return Tr.pick("Oublier", "Forget");
+    }
+    // The keyboard's placeholder.
+    public pure function password() -> string {
+        return Tr.pick("Mot de passe", "Password");
     }
 }
 
@@ -236,7 +257,7 @@ export component Wifi inherits Rectangle {
 
     VerticalLayout {
         header := Header {
-            title: WifiScreen.asking ? WifiScreen.network : "Wi-Fi";
+            title: WifiScreen.asking ? WifiScreen.network : WifiCopy.title();
             back => { root.pwr(); }
         }
         if root.visible && !WifiScreen.asking && Notices.kind != NoticeKind.none: Notice { }
@@ -289,7 +310,7 @@ export component Wifi inherits Rectangle {
                                 height: Theme.touch-min;
                                 compact: true;
                                 on-surface: true;
-                                text: "Oublier";
+                                text: WifiCopy.forget();
                                 clicked => { Pod.wifi-forget(Pod.wifi-current); }
                             }
                         }
@@ -304,7 +325,7 @@ export component Wifi inherits Rectangle {
                     height: Theme.touch-min;
                     spacing: Theme.s2;
                     TextLabel {
-                        text: Pod.wifi-scanning ? WifiCopy.nearby(true, root.count) : "Réseaux à proximité";
+                        text: Pod.wifi-scanning ? WifiCopy.nearby(true, root.count) : WifiCopy.nearby-heading();
                         color: Pod.wifi-scanning ? Theme.galet : Theme.ecume;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
@@ -352,7 +373,7 @@ export component Wifi inherits Rectangle {
                             // Under the name, so a narrow row keeps its name; the
                             // failure line, when there is one, takes the place.
                             if network.bars == 0 && !(network.ssid == Pod.wifi-failed-ssid && Pod.wifi-failure != WifiState.offline): out-of-range := TextSmall {
-                                text: WifiCopy.out-of-range;
+                                text: WifiCopy.out-of-range();
                                 color: Theme.galet;
                             }
                         }
@@ -373,7 +394,7 @@ export component Wifi inherits Rectangle {
                             forget := Button {
                                 height: Theme.touch-min;
                                 compact: true;
-                                text: "Oublier";
+                                text: WifiCopy.forget();
                                 clicked => { Pod.wifi-forget(network.ssid); }
                             }
                         }
@@ -398,7 +419,7 @@ export component Wifi inherits Rectangle {
                 reach: Theme.list-margin;
                 wide: root.wide;
                 secret: true;
-                placeholder: "Mot de passe";
+                placeholder: WifiCopy.password();
                 text <=> WifiScreen.password;
                 max-length: root.max-password;
                 ready: TextEdit.passphrase-valid(WifiScreen.password);

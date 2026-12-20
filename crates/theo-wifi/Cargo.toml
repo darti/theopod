@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "Wi-Fi credentials, known networks and scan list rules of the Theo Pod, HAL-independent"
+description = "Wi-Fi credentials, known networks, scan list rules and the pod's settings of the Theo Pod, HAL-independent"
 
 [features]
 # Flash store of the known networks (needs `sequential-storage`).

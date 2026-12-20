@@ -22,6 +22,8 @@ Theo Pod: Rust `no_std`/`no_main` firmware for the ESP32-S3-Touch-AMOLED-1.8 V2
 - Regression tests live in side-by-side `*_tests.rs`, tagged
   `// Regression (t-N): ...` (ADR-0007).
 - Use `just` for firmware operations (it sets the ESP environment).
+- Every user-facing string in `ui/` goes through `Tr` with every language;
+  write the translations in the same change (`just test` checks).
 
 NEVER:
 - add an unbounded wait in the UI loop; use `with_timeout` (ADR-0009);

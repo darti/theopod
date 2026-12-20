@@ -37,7 +37,7 @@ use theo_wifi::{
 };
 
 use super::{Clock, LINK_UP, LinkState, job, sync};
-use crate::device::wifi_store::{self, Region};
+use crate::device::settings::{self, SaveError, busy};
 
 mod esp;
 use esp::{failure_event, station};
@@ -138,15 +138,6 @@ fn next_request() -> impl Future<Output = (u32, Request)> {
     })
 }
 
-/// Whether a flash write would stall core 1's work (playback or a job).
-fn busy() -> bool {
-    #[cfg(not(feature = "audio-bench"))]
-    let playing = crate::device::player::status().episode.is_some();
-    #[cfg(feature = "audio-bench")]
-    let playing = false;
-    playing || job::running()
-}
-
 /// Where the current association stands.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Link {
@@ -168,7 +159,6 @@ fn publish(session: &Session, handled: u32) {
 struct Radio<'a, 'c> {
     controller: &'a mut WifiController<'c>,
     stack: Stack<'a>,
-    store: Option<&'a mut Region>,
     session: Session,
     link: Link,
     /// Actions not run yet, in order; `StartScan` and `Save` coalesce.
@@ -204,19 +194,12 @@ fn enqueue(pending: &mut heapless::Vec<Action, 8>, actions: Actions) {
 pub(super) async fn serve(
     controller: &mut WifiController<'_>,
     stack: Stack<'_>,
-    mut store: Option<&mut Region>,
 ) -> Result<(), Error> {
-    let known = match store.as_deref_mut() {
-        Some(region) => wifi_store::load_or_reset(region).await,
-        None => KnownNetworks::default(),
-    };
-    log::info!("wifi: {} known network(s)", known.iter().count());
-    let first_scan = !known.is_empty();
+    let (session, first_scan) = start(settings::load_networks().await);
     let mut radio = Radio {
         controller,
         stack,
-        session: Session::new(known, store.is_some()),
-        store,
+        session,
         link: Link::Down,
         pending: heapless::Vec::new(),
         busy: false,
@@ -228,6 +211,19 @@ pub(super) async fn serve(
         enqueue(&mut radio.pending, actions);
     }
     radio.run().await
+}
+
+/// The session over the stored networks (`None`: no store), and whether
+/// to scan first.
+///
+/// Not inlined in [`serve`]: a list borrowed there stays in its future
+/// across the session loop's await.
+fn start(loaded: Option<KnownNetworks>) -> (Session, bool) {
+    let has_store = loaded.is_some();
+    let known = loaded.unwrap_or_default();
+    log::info!("wifi: {} known network(s)", known.iter().count());
+    let first_scan = !known.is_empty();
+    (Session::new(known, has_store), first_scan)
 }
 
 /// Minute ticks are counted in [`HOUSEKEEPING`] periods.
@@ -376,22 +372,16 @@ impl Radio<'_, '_> {
         match action {
             Action::Save => {
                 // `self.busy` is up to one housekeeping period old: playback
-                // started since would stall on the flash write (core 1 parks).
-                if busy() {
-                    log::info!("wifi: flash busy; save deferred");
-                    self.busy = true;
-                    self.feed(Event::SaveDeferred);
-                    return;
-                }
-                let event = match self.store.as_deref_mut() {
-                    Some(region) => match region.save(self.session.known()).await {
-                        Ok(()) => Event::Saved,
-                        Err(error) => {
-                            log::warn!("wifi: save failed: {error:?}");
-                            Event::SaveFailed
-                        }
-                    },
-                    None => Event::SaveFailed,
+                // started since would stall on the flash write (core 1
+                // parks), so the owner checks again right before writing.
+                let event = match settings::save_networks(self.session.known()).await {
+                    Ok(()) => Event::Saved,
+                    Err(SaveError::Busy) => {
+                        log::info!("wifi: flash busy; save deferred");
+                        self.busy = true;
+                        Event::SaveDeferred
+                    }
+                    Err(SaveError::Failed | SaveError::NoStore) => Event::SaveFailed,
                 };
                 self.feed(event);
             }

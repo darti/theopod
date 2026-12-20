@@ -13,6 +13,7 @@ import { Theme } from "../theme.slint";
 import { TextTitle } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Period } from "../pod.slint";
+import { Tr } from "../tr.slint";
 import { Icon, Row, Badge } from "../components.slint";
 import { Header } from "common.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
@@ -21,18 +22,21 @@ import { UnfollowButton, UnfollowFooter } from "unfollow.slint";
 export global PeriodName {
     // "2024", or "Sans date" for year 0.
     public pure function year(year: int) -> string {
-        return year == 0 ? "Sans date" : "\{year}";
+        return year == 0 ? Tr.pick("Sans date", "No date") : "\{year}";
     }
     // "Mars", or "Sans date" for month 0.
     public pure function month(month: int) -> string {
         return month >= 1 && month <= 12
-            ? ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet",
-               "Août", "Septembre", "Octobre", "Novembre", "Décembre"][month - 1]
-            : "Sans date";
+            ? Tr.pick(
+                ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet",
+                 "Août", "Septembre", "Octobre", "Novembre", "Décembre"][month - 1],
+                ["January", "February", "March", "April", "May", "June", "July",
+                 "August", "September", "October", "November", "December"][month - 1])
+            : Tr.pick("Sans date", "No date");
     }
     // "Mars 2024", or "Sans date" for the undated episodes.
     public pure function full(year: int, month: int) -> string {
-        return year == 0 ? "Sans date" : self.month(month) + " " + year;
+        return year == 0 ? Tr.pick("Sans date", "No date") : self.month(month) + " " + year;
     }
 }
 

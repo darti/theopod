@@ -1,0 +1,105 @@
+// Strings and formats by interface language (t-415): `Pod.language` picks
+// French or English. Screens never branch on the language themselves; they
+// call `Tr.pick` for a sentence, `Tr.plural` for a count's form, and the
+// helpers below for names, the clock and dates.
+//
+// A sentence with a value is one `pick` whole, the value concatenated inside
+// each branch, never French fragments joined.
+
+import { Pod, Language } from "pod.slint";
+import { Calendar } from "calendar.slint";
+
+export global Tr {
+    public pure function pick(fr: string, en: string) -> string {
+        return Pod.language == Language.en ? en : fr;
+    }
+
+    // The form for a count: French "one" is 0 and 1, English "one" is 1.
+    public pure function plural(n: int, fr-one: string, fr-other: string, en-one: string, en-other: string) -> string {
+        return Pod.language == Language.en
+            ? (n == 1 ? en-one : en-other)
+            : (n == 0 || n == 1 ? fr-one : fr-other);
+    }
+
+    // "mardi" / "Tuesday" (0 = Monday).
+    public pure function weekday(day: int) -> string {
+        return Pod.language == Language.en
+            ? ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][day]
+            : ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"][day];
+    }
+    // "mar" / "Tue".
+    public pure function weekday-short(day: int) -> string {
+        return Pod.language == Language.en
+            ? ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][day]
+            : ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"][day];
+    }
+    // "MAR" / "TUE" for a day tile.
+    public pure function weekday-tile(day: int) -> string {
+        return Pod.language == Language.en
+            ? ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"][day]
+            : ["LUN", "MAR", "MER", "JEU", "VEN", "SAM", "DIM"][day];
+    }
+    // "Mardi" / "Tuesday" for the day editor's title.
+    public pure function weekday-title(day: int) -> string {
+        return Pod.language == Language.en
+            ? ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][day]
+            : ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"][day];
+    }
+
+    // "décembre" / "December" (1 = January).
+    public pure function month(month: int) -> string {
+        return Pod.language == Language.en
+            ? ["January", "February", "March", "April", "May", "June", "July", "August",
+                "September", "October", "November", "December"][month - 1]
+            : ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+                "septembre", "octobre", "novembre", "décembre"][month - 1];
+    }
+    // "déc" / "Dec" for the Périodicité preview (1 = January). French "mar":
+    // "mars" would not fit "28 fév–6 mars" in a preview row.
+    public pure function month-short(month: int) -> string {
+        return Pod.language == Language.en
+            ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
+                "Nov", "Dec"][month - 1]
+            : ["jan", "fév", "mar", "avr", "mai", "juin", "juil", "août", "sept", "oct",
+                "nov", "déc"][month - 1];
+    }
+
+    // "7h05" / "7:05" for a minute of the day.
+    public pure function time(minute: int) -> string {
+        let m = Calendar.two-digits(Math.mod(minute, 60));
+        let h = Math.floor(minute / 60);
+        return Pod.language == Language.en ? h + ":" + m : h + "h" + m;
+    }
+    // The status bar's clock (t-351): "7h05" / "7:05", "--h--" / "--:--"
+    // until synced, empty when synced without a time (a backend without a
+    // clock) or out of 0..=1439.
+    public pure function status-clock(synced: bool, minute: int) -> string {
+        return !synced ? Tr.pick("--h--", "--:--")
+            : minute >= 0 && minute < 1440 ? Tr.time(minute) : "";
+    }
+    // "mar 7h05" / "Tue 7:05" for the next alarm (day 0 = Monday).
+    public pure function next-alarm(day: int, minute: int) -> string {
+        return Tr.weekday-short(day) + " " + Tr.time(minute);
+    }
+    // "mardi 15 décembre", "vendredi 1er janvier" / "Tuesday 15 December"
+    // for a day since 1970-01-01 (`Pod.clock-day`); empty when unknown (-1).
+    public pure function date(day-since-epoch: int) -> string {
+        if (day-since-epoch < 0) {
+            return "";
+        }
+        let civil = Calendar.civil(day-since-epoch);
+        let name = Tr.weekday(Calendar.weekday(day-since-epoch));
+        return Pod.language == Language.en
+            ? name + " " + civil.day + " " + Tr.month(civil.month)
+            : name + " " + (civil.day == 1 ? "1er" : "" + civil.day) + " " + Tr.month(civil.month);
+    }
+    // The narrow landscape column's date: French as `date`, English "Tue 15 Dec"
+    // ("Tuesday 15 December" does not fit it); empty when unknown (-1).
+    public pure function date-short(day-since-epoch: int) -> string {
+        if (day-since-epoch < 0 || Pod.language != Language.en) {
+            return Tr.date(day-since-epoch);
+        }
+        let civil = Calendar.civil(day-since-epoch);
+        return Tr.weekday-short(Calendar.weekday(day-since-epoch)) + " " + civil.day + " " + Tr.month-short(civil.month);
+    }
+}

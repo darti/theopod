@@ -50,6 +50,12 @@ ICONS = {
         DOT,
         ("path", {"d": "M3.5 3.5 20.5 20.5"}),
     ],
+    # Langue (t-415): the Settings row that picks the interface language.
+    "globe": [
+        ("circle", {"cx": "12", "cy": "12", "r": "9"}),
+        ("path", {"d": "M3 12h18"}),
+        ("ellipse", {"cx": "12", "cy": "12", "rx": "4", "ry": "9"}),
+    ],
     "bolt": [("path", {"d": "M13.5 2.5 4.5 13.5h7l-1 8 9-11h-7z", "fill": True})],
     "home": [
         ("path", {"d": "M3.5 11.5 12 4l8.5 7.5"}),

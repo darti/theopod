@@ -6,7 +6,9 @@ use std::rc::Rc;
 use slint::{Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use theo_sim::backend as fake;
 
-use crate::{DownloadState, Episode, EraseState, NetworkState, Period, PlaybackState, Pod, Show};
+use crate::{
+    DownloadState, Episode, EraseState, Language, NetworkState, Period, PlaybackState, Pod, Show,
+};
 
 /// A request raised by the UI through a `Pod` callback.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +73,22 @@ pub fn apply(backend: &mut fake::Backend, intent: Intent) {
             }
         }
         Intent::EraseAll => backend.erase_all(),
+    }
+}
+
+/// The UI's language for a stored one.
+pub fn language(language: theo_wifi::Language) -> Language {
+    match language {
+        theo_wifi::Language::Fr => Language::Fr,
+        theo_wifi::Language::En => Language::En,
+    }
+}
+
+/// The stored language for the UI's, and its name in the intent log.
+pub fn stored_language(language: Language) -> (theo_wifi::Language, &'static str) {
+    match language {
+        Language::Fr => (theo_wifi::Language::Fr, "fr"),
+        Language::En => (theo_wifi::Language::En, "en"),
     }
 }
 
@@ -317,6 +335,7 @@ pub fn push(backend: &fake::Backend, models: &PodModels, pod: &Pod<'_>) {
     let (day, minute) = clock(backend);
     pod.set_clock_day(day);
     pod.set_clock_minute(minute);
+    pod.set_language(language(backend.language()));
 
     let shows: Vec<Show> = backend
         .shows()
@@ -365,6 +384,12 @@ pub fn connect(backend: &Rc<RefCell<fake::Backend>>, pod: &Pod<'_>) {
         let call = handler(backend, move |_| intent);
         move || call(0)
     };
+    let b = backend.clone();
+    pod.on_choose_language(move |chosen| {
+        let (stored, name) = stored_language(chosen);
+        eprintln!("choose-language {name}");
+        b.borrow_mut().set_language(stored);
+    });
     pod.on_pause(bare(Intent::Pause));
     pod.on_resume(bare(Intent::Resume));
     pod.on_volume_up(bare(Intent::VolumeUp));

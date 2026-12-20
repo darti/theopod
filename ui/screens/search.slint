@@ -21,20 +21,41 @@ import { Icons } from "../icons.slint";
 import { Pod, SearchState, SearchResult, TextEdit } from "../pod.slint";
 import { Icon, Row, Button, ButtonKind, Keyboard } from "../components.slint";
 import { Header } from "common.slint";
+import { Tr } from "../tr.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
 
 // The screen's words, read by the UI tests.
 export global SearchCopy {
-    out property <string> title: "Ajouter une émission";
-    out property <string> submit: "Rechercher";
-    out property <string> searching: "Recherche…";
-    out property <string> add: "Ajouter";
-    out property <string> followed: "Suivie";
-    out property <string> none: "Aucune émission trouvée";
-    out property <string> offline: "Pas de Wi-Fi : connecte le pod dans Paramètres › Wi-Fi";
-    out property <string> failed: "La recherche n'a pas abouti";
-    out property <string> retry: "Réessayer";
-    out property <string> follow-failed: "Impossible d'ajouter l'émission";
+    public pure function title() -> string {
+        return Tr.pick("Ajouter une émission", "Add a show");
+    }
+    public pure function submit() -> string {
+        return Tr.pick("Rechercher", "Search");
+    }
+    public pure function searching() -> string {
+        return Tr.pick("Recherche…", "Searching…");
+    }
+    public pure function add() -> string {
+        return Tr.pick("Ajouter", "Add");
+    }
+    public pure function followed() -> string {
+        return Tr.pick("Suivie", "Following");
+    }
+    public pure function none() -> string {
+        return Tr.pick("Aucune émission trouvée", "No shows found");
+    }
+    public pure function offline() -> string {
+        return Tr.pick("Pas de Wi-Fi : connecte le pod dans Paramètres › Wi-Fi", "No Wi-Fi: connect the pod in Settings › Wi-Fi");
+    }
+    public pure function failed() -> string {
+        return Tr.pick("La recherche n'a pas abouti", "The search failed");
+    }
+    public pure function retry() -> string {
+        return Tr.pick("Réessayer", "Try again");
+    }
+    public pure function follow-failed() -> string {
+        return Tr.pick("Impossible d'ajouter l'émission", "Couldn't add the show");
+    }
 }
 
 // The screen's state, read by the UI tests. It lives here, not in the
@@ -129,7 +150,7 @@ export component Search inherits Rectangle {
 
     VerticalLayout {
         header := Header {
-            title: SearchCopy.title;
+            title: SearchCopy.title();
             back => { root.pwr(); }
         }
         if root.visible && !SearchScreen.asking && Notices.kind != NoticeKind.none: Notice { }
@@ -166,7 +187,7 @@ export component Search inherits Rectangle {
                     y: root.pad + Theme.show-row-height + Theme.s1;
                     width: parent.width - 2 * Theme.list-margin - Theme.s2;
                     height: 28px;
-                    text: SearchCopy.follow-failed;
+                    text: SearchCopy.follow-failed();
                     color: Theme.corail;
                     vertical-alignment: center;
                 }
@@ -177,7 +198,7 @@ export component Search inherits Rectangle {
                     y: root.body-y;
                     width: parent.width - 2 * Theme.list-margin - Theme.s2;
                     height: Theme.show-row-height;
-                    text: SearchCopy.searching;
+                    text: SearchCopy.searching();
                     color: Theme.galet;
                     vertical-alignment: center;
                 }
@@ -187,7 +208,7 @@ export component Search inherits Rectangle {
                     y: root.body-y;
                     width: parent.width - 2 * Theme.list-margin - Theme.s2;
                     height: Theme.show-row-height;
-                    text: SearchCopy.none;
+                    text: SearchCopy.none();
                     color: Theme.galet;
                     vertical-alignment: center;
                 }
@@ -197,7 +218,7 @@ export component Search inherits Rectangle {
                     y: root.body-y;
                     width: parent.width - 2 * Theme.list-margin - Theme.s2;
                     height: Theme.show-row-height + Theme.s4;
-                    text: SearchCopy.offline;
+                    text: SearchCopy.offline();
                     color: Theme.corail;
                     wrap: word-wrap;
                     vertical-alignment: center;
@@ -208,7 +229,7 @@ export component Search inherits Rectangle {
                     y: root.body-y;
                     width: parent.width - 2 * Theme.list-margin - Theme.s2;
                     height: Theme.show-row-height / 2;
-                    text: SearchCopy.failed;
+                    text: SearchCopy.failed();
                     color: Theme.corail;
                     wrap: word-wrap;
                     vertical-alignment: center;
@@ -218,7 +239,7 @@ export component Search inherits Rectangle {
                     x: Theme.list-margin + Theme.s2;
                     y: root.body-y + Theme.show-row-height / 2 + Theme.s1;
                     height: Theme.touch-min;
-                    text: SearchCopy.retry;
+                    text: SearchCopy.retry();
                     clicked => {
                         list.content-y = 0px;
                         SearchScreen.send(root.sent);
@@ -253,7 +274,7 @@ export component Search inherits Rectangle {
                             Icon { source: Icons.plus; color: row.ink; }
                         }
                         TextSmall {
-                            text: result.followed ? SearchCopy.followed : SearchCopy.add;
+                            text: result.followed ? SearchCopy.followed() : SearchCopy.add();
                             color: row.ink;
                             vertical-alignment: center;
                         }
@@ -268,7 +289,7 @@ export component Search inherits Rectangle {
                 reach: Theme.list-margin;
                 wide: root.wide;
                 secret: false;
-                placeholder: SearchCopy.submit;
+                placeholder: SearchCopy.submit();
                 text <=> SearchScreen.query;
                 max-length: root.max-query;
                 ready: TextEdit.query-ready(SearchScreen.query);

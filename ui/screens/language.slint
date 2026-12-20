@@ -1,0 +1,108 @@
+// Langue (t-415): the interface language, French or English. It
+// is the first screen of a pod whose language was never chosen (the welcome,
+// `welcome`: "Bonjour · Hello", no back), and a Paramètres screen
+// otherwise (back and PWR go to Paramètres).
+//
+// Focus: the current language's row on opening. A tap picks a row and
+// moves the focus there; BOOT picks the focused row (on the welcome, the
+// French one: nothing moves the focus but a tap, as on Périodicité).
+// Picking sets `Pod.language` at once, then asks the backend to store it
+// (`Pod.choose-language`); the welcome then goes to the Library, Paramètres
+// stays on the list, the current language marked with a check.
+
+import { Theme } from "../theme.slint";
+import { TextBody } from "../text.slint";
+import { Icons } from "../icons.slint";
+import { Icon, Row } from "../components.slint";
+import { Pod, Language } from "../pod.slint";
+import { Tr } from "../tr.slint";
+import { Header } from "common.slint";
+
+// The header's text, for the UI tests (a `Text` has no accessible label in
+// the testing backend).
+export global LanguageCopy {
+    out property <string> title: Tr.pick("Langue", "Language");
+}
+
+// One 80 px row: the language's own name, a check when it is the current one.
+component LanguageRow inherits Row {
+    in property <string> name;
+    in property <bool> current;
+
+    height: Theme.show-row-height;
+
+    HorizontalLayout {
+        padding-left: Theme.s4;
+        padding-right: Theme.s3;
+        spacing: Theme.s3;
+        TextBody {
+            text: root.name;
+            color: root.ink;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.current: VerticalLayout {
+            alignment: center;
+            check := Icon { source: Icons.check; color: Theme.lagon; }
+        }
+    }
+}
+
+export component LanguageList inherits Rectangle {
+    in property <bool> welcome;
+    in property <bool> wide;
+    callback back();
+    // A language was picked.
+    callback chosen();
+
+    // The focused row: 0 French, 1 English.
+    property <int> cursor: Pod.language == Language.en ? 1 : 0;
+
+    // On opening from Paramètres: the focus on the language in force.
+    public function reset() {
+        root.cursor = Pod.language == Language.en ? 1 : 0;
+    }
+
+    // BOOT short: picks the focused row.
+    public function activate() {
+        root.pick(root.cursor == 1 ? Language.en : Language.fr);
+    }
+
+    function pick(language: Language) {
+        root.cursor = language == Language.en ? 1 : 0;
+        Pod.language = language;
+        Pod.choose-language(language);
+        root.chosen();
+    }
+
+    VerticalLayout {
+        header := Header {
+            // Both languages on purpose: the welcome greets in each.
+            title: root.welcome ? "Bonjour · Hello" : LanguageCopy.title; // i18n-ignore
+            has-back: !root.welcome;
+            back => { root.back(); }
+        }
+
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: start;
+            padding-left: Theme.list-margin;
+            padding-right: Theme.list-margin;
+            padding-top: Theme.s2;
+            spacing: Theme.s2;
+            fr-row := LanguageRow {
+                // A language's own name, whatever the interface language.
+                name: "Français"; // i18n-ignore
+                focused: root.cursor == 0;
+                current: !root.welcome && Pod.language == Language.fr;
+                clicked => { root.pick(Language.fr); }
+            }
+            en-row := LanguageRow {
+                name: "English"; // i18n-ignore
+                focused: root.cursor == 1;
+                current: !root.welcome && Pod.language == Language.en;
+                clicked => { root.pick(Language.en); }
+            }
+        }
+    }
+}

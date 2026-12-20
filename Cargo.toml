@@ -23,7 +23,7 @@ embedded-hal = "1.0"
 embedded-hal-async = "1.0"
 embedded-io-async = "0.7"
 embedded-storage-async = "0.4"
-esp-alloc = { version = "0.11", features = ["esp32s3"] }
+esp-alloc = { version = "0.11", default-features = false, features = ["esp32s3", "compat"] }
 esp-backtrace = { version = "0.20", features = ["esp32s3", "panic-handler", "println"] }
 esp-bootloader-esp-idf = { version = "0.6", features = ["esp32s3"] }
 # `unstable` exposes the half-duplex QSPI API; keep the `~1.2` pin because

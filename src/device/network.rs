@@ -13,7 +13,7 @@ use embassy_net::{Stack, StackResources};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, with_timeout};
 use embedded_tls::TlsClock;
-use esp_hal::peripherals::{FLASH, WIFI};
+use esp_hal::peripherals::WIFI;
 use esp_radio::wifi::{Config, ControllerConfig, Interface, WifiController, sta::StationConfig};
 use static_cell::StaticCell;
 use theo_podcasts::{
@@ -31,7 +31,6 @@ pub mod search;
 mod sync;
 mod transfer;
 pub mod wifi;
-use super::wifi_store::{self, Region};
 
 static RF_READY: AtomicBool = AtomicBool::new(false);
 /// DHCP is up on the current association; lowered on link down.
@@ -258,27 +257,21 @@ const WIFI_FUTURE_BYTES: usize = 16 * 1024;
 fn future_bytes<F: Future>(_: &impl FnOnce() -> F) -> usize {
     core::mem::size_of::<F>()
 }
-/// Opens the credential store and spawns the network task, radio first.
-///
-/// Call once: the flash peripheral is consumed.
-pub fn start(spawner: Spawner, wifi: WIFI<'static>, flash: FLASH<'static>) {
-    let store = wifi_store::open(flash);
-    match run(wifi, store) {
+/// Spawns the network task, radio first.
+pub fn start(spawner: Spawner, wifi: WIFI<'static>) {
+    match run(wifi) {
         Ok(task) => spawner.spawn(task),
         Err(error) => log::error!("network: task not spawned: {error:?}"),
     }
 }
 #[embassy_executor::task]
-async fn run(wifi: WIFI<'static>, mut store: Option<Region>) {
+async fn run(wifi: WIFI<'static>) {
     RUNNING.store(true, Ordering::Release);
     STOPPED.reset();
     // The 64 KB transfer state lives in PSRAM, polled in a frame of its own:
     // as this task's static storage it took that much internal RAM from the
     // main stack, which the TLS/storage call chain overflowed (t-133).
-    // The store stays here, borrowed: moved into the future, it kept the
-    // optimizer from building that future in place, and the poll frame took
-    // a 65 KB copy of it.
-    let make = || serve(wifi, store.as_mut());
+    let make = || serve(wifi);
     let bytes = future_bytes(&make);
     log::debug!("network: task future {bytes} B of {NETWORK_FUTURE_BYTES} B");
     let result =
@@ -306,7 +299,7 @@ async fn run(wifi: WIFI<'static>, mut store: Option<Region>) {
 ///
 /// The radio stays up for the session: [`wifi::serve`] scans, joins and
 /// remembers the networks chosen on the device (t-342).
-async fn serve(wifi: WIFI<'static>, store: Option<&mut Region>) -> Result<(), Error> {
+async fn serve(wifi: WIFI<'static>) -> Result<(), Error> {
     let config = ControllerConfig::default()
         // Wi-Fi RX buffering (internal RAM, ~1.6 KB per buffer). At 6/8
         // buffers, a BA window of 3 and an RX queue of 2, the socket ran dry
@@ -347,7 +340,7 @@ async fn serve(wifi: WIFI<'static>, store: Option<&mut Region>) -> Result<(), Er
         // future and of the placement temporary in `run`.
         async {
             theo_storage::future::run_in(
-                || wifi::serve(&mut controller, stack, store),
+                || wifi::serve(&mut controller, stack),
                 &esp_alloc::ExternalMemory,
                 WIFI_FUTURE_BYTES,
             )
@@ -364,6 +357,10 @@ async fn serve(wifi: WIFI<'static>, store: Option<&mut Region>) -> Result<(), Er
         Either3::First(never) => match never {},
         Either3::Second(result) | Either3::Third(result) => result,
     }
+}
+/// Whether a catalogue job is running, for [`super::settings::busy`].
+pub(crate) fn job_running() -> bool {
+    job::running()
 }
 /// Free internal heap: the Wi-Fi driver's RX/TX buffers come from it.
 fn internal_free() -> usize {

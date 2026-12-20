@@ -23,12 +23,32 @@ import { TextGrand, TextGrandSmall } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Pod, AlarmWeek, AlarmPeriodicity } from "../pod.slint";
 import { Banner, Button, ButtonKind, Toggle } from "../components.slint";
-import { Format, Header } from "common.slint";
-import { DayName, AlarmWeeks } from "alarm.slint";
+import { Header } from "common.slint";
+import { Calendar } from "../calendar.slint";
+import { AlarmWeeks } from "alarm.slint";
+import { Tr } from "../tr.slint";
+
+// The day editor's texts, for the UI tests (pure functions, see `AlarmCopy`).
+export global AlarmDayCopy {
+    public pure function ok() -> string { return Tr.pick("OK", "OK"); }
+    // Between the hours and the minutes: "7 h 05" / "7 : 05".
+    public pure function hour-mark() -> string { return Tr.pick("h", ":"); }
+    public pure function copy-school-days(wide: bool) -> string {
+        return wide ? Tr.pick("Copier jours d'école", "Copy school days")
+            : Tr.pick("Copier sur les jours d'école", "Copy to school days");
+    }
+    // "Mardi" / "Tuesday", with the week when they alternate.
+    public pure function title(day: int, week: AlarmWeek) -> string {
+        return Tr.weekday-title(day)
+            + (Pod.alarm-periodicity == AlarmPeriodicity.every-other-week
+                ? (week == AlarmWeek.a ? Tr.pick(" · sem. A", " · A") : Tr.pick(" · sem. B", " · B"))
+                : "");
+    }
+}
 
 // OK: saves (each step already did) and goes back. Focused: BOOT.
 component OkButton inherits Button {
-    text: "OK";
+    text: AlarmDayCopy.ok();
     has-icon: true;
     icon: Icons.check;
     kind: ButtonKind.primary;
@@ -58,7 +78,7 @@ component TimeColumn inherits VerticalLayout {
         clicked => { root.up(); }
     }
     TextGrand {
-        text: Format.two-digits(root.value);
+        text: Calendar.two-digits(root.value);
         color: root.enabled ? Theme.ecume : Theme.galet;
         horizontal-alignment: center;
     }
@@ -116,9 +136,7 @@ export component AlarmDayEditor inherits Rectangle {
 
     VerticalLayout {
         Header {
-            title: DayName.title(root.day)
-                + (Pod.alarm-periodicity == AlarmPeriodicity.every-other-week
-                    ? (root.week == AlarmWeek.a ? " · sem. A" : " · sem. B") : "");
+            title: AlarmDayCopy.title(root.day, root.week);
             back => { root.back(); }
             Rectangle { horizontal-stretch: 1; }
             day-switch := Toggle {
@@ -148,7 +166,7 @@ export component AlarmDayEditor inherits Rectangle {
                         down => { root.hour(-1); }
                     }
                     TextGrandSmall {
-                        text: "h";
+                        text: AlarmDayCopy.hour-mark();
                         color: Theme.galet;
                         vertical-alignment: center;
                     }
@@ -163,7 +181,7 @@ export component AlarmDayEditor inherits Rectangle {
                     spacing: Theme.s3;
                     copy := Button {
                         horizontal-stretch: 1;
-                        text: "Copier sur les jours d'école";
+                        text: AlarmDayCopy.copy-school-days(false);
                         wrap: true;
                         has-icon: true;
                         icon: Icons.copy;
@@ -181,7 +199,7 @@ export component AlarmDayEditor inherits Rectangle {
                 spacing: Theme.s3;
                 copy-wide := Button {
                     height: 88px;
-                    text: "Copier jours d'école";
+                    text: AlarmDayCopy.copy-school-days(true);
                     wrap: true;
                     has-icon: true;
                     icon: Icons.copy;

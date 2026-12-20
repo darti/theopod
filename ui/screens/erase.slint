@@ -12,6 +12,20 @@ import { TextTitle, TextBody } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Button } from "../components.slint";
 import { Header } from "common.slint";
+import { Tr } from "../tr.slint";
+
+// The question's texts, for the UI tests (a `Text` has no accessible label
+// in the testing backend).
+export global EraseCopy {
+    out property <string> title: Tr.pick("Tout supprimer", "Delete all");
+    // A no-break space before "?" in French.
+    out property <string> question: Tr.pick("Supprimer tous les épisodes\u{a0}?", "Delete all episodes?");
+    out property <string> body: Tr.pick(
+        "Ils seront effacés de la carte et comptés comme écoutés. Les prochains épisodes seront téléchargés comme d'habitude.",
+        "They will be deleted from the card and counted as played. The next episodes will be downloaded as usual.");
+    out property <string> cancel: Tr.pick("Annuler", "Cancel");
+    out property <string> confirm: Tr.pick("Supprimer", "Delete");
+}
 
 export component EraseAll inherits Rectangle {
     // Supprimer waits for the SD card.
@@ -28,7 +42,7 @@ export component EraseAll inherits Rectangle {
 
     VerticalLayout {
         header := Header {
-            title: "Tout supprimer";
+            title: EraseCopy.title;
             back => { root.cancel(); }
         }
         VerticalLayout {
@@ -39,12 +53,11 @@ export component EraseAll inherits Rectangle {
             padding-bottom: Theme.s4;
             spacing: Theme.s3;
             TextTitle {
-                // A no-break space before "?".
-                text: "Supprimer tous les épisodes\u{a0}?";
+                text: EraseCopy.question;
                 wrap: word-wrap;
             }
             TextBody {
-                text: "Ils seront effacés de la carte et comptés comme écoutés. Les prochains épisodes seront téléchargés comme d'habitude.";
+                text: EraseCopy.body;
                 color: Theme.galet;
                 wrap: word-wrap;
             }
@@ -53,13 +66,13 @@ export component EraseAll inherits Rectangle {
                 spacing: Theme.s3;
                 cancel-button := Button {
                     horizontal-stretch: 1;
-                    text: "Annuler";
+                    text: EraseCopy.cancel;
                     focused: true;
                     clicked => { root.cancel(); }
                 }
                 confirm-button := Button {
                     horizontal-stretch: 1;
-                    text: "Supprimer";
+                    text: EraseCopy.confirm;
                     has-icon: true;
                     icon: Icons.close;
                     outline: Theme.corail;

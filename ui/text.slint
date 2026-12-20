@@ -14,7 +14,11 @@
 //   input (Nunito 500/24); change them together (`just test` checks it);
 //   text drawn at a size its face lacks uses the next smaller kept size, or
 //   the smallest one, so it renders larger;
-// - `Charset` holds the characters runtime strings (titles) may use.
+// - `Charset` holds the characters runtime strings (titles) may use;
+// - every language's text is a literal (`Tr.pick` and friends in
+//   `tr.slint`, ADR-0061), so its glyphs are embedded with no `Charset`
+//   change. French quotes are « » with `\u{a0}` inside, English “ ” with
+//   plain spaces; the three faces hold both, and U+00A0, U+202F, U+2011.
 
 import { Theme } from "theme.slint";
 // SemiBold before Medium (t-412): Slint 1.18 embeds the default family's

@@ -13,13 +13,15 @@
 // (ADR-0008). Navigation is presentation state, kept here; `Pod` holds the
 // domain state (ADR-0034).
 
-export { Pod, Show, Period, Episode, DownloadState, PlaybackState, NetworkState, EraseState, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing, WifiState, WifiNetwork, SearchState, SearchResult, TextEdit } from "pod.slint";
+export { Pod, Show, Period, Episode, DownloadState, PlaybackState, NetworkState, EraseState, Language, AlarmDay, WakeEpisode, AlarmPeriodicity, AlarmWeek, AlarmRing, WifiState, WifiNetwork, SearchState, SearchResult, TextEdit } from "pod.slint";
 
 import { Pod, AlarmRing, EraseState } from "pod.slint";
+export { Tr } from "tr.slint";
 import { Theme } from "theme.slint";
 import { Charset } from "text.slint";
 import { StatusBar } from "components.slint";
-import { Transport, Format } from "screens/common.slint";
+import { Transport } from "screens/common.slint";
+import { Tr } from "tr.slint";
 import { Lookup } from "screens/lookup.slint";
 import { Home } from "screens/home.slint";
 import { Library } from "screens/library.slint";
@@ -33,15 +35,18 @@ import { AlarmPeriod } from "screens/alarm-period.slint";
 import { AlarmPlaylist } from "screens/alarm-playlist.slint";
 import { AlarmRinging } from "screens/alarm-ring.slint";
 import { Settings } from "screens/settings.slint";
+import { LanguageList } from "screens/language.slint";
 import { Wifi, WifiScreen } from "screens/wifi.slint";
 import { Search, SearchScreen } from "screens/search.slint";
 import { Unfollow } from "screens/unfollow.slint";
 import { EraseAll } from "screens/erase.slint";
 
+// `welcome` is the language choice of a pod that never had one (first boot);
+// `language` the same list, reached from Paramètres (t-415).
 // `episodes` is an opened show, at the level `Pod` selected (`level`);
 // `unfollow` confirms unfollowing it; `erase` confirms erasing every
 // episode.
-enum Screen { home, library, episodes, unfollow, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi, search, erase }
+enum Screen { welcome, language, home, library, episodes, unfollow, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi, search, erase }
 enum Level { years, months, episodes }
 
 export component MainWindow inherits Window {
@@ -52,7 +57,8 @@ export component MainWindow inherits Window {
     forward-focus: keys;
 
     property <bool> wide: root.width > root.height;
-    property <Screen> screen: Screen.home;
+    // A binding: the firmware sets `language-chosen` after `MainWindow::new`.
+    property <Screen> screen: Pod.language-chosen ? Screen.home : Screen.welcome;
     // Where Lecture goes back to.
     property <Screen> player-from: Screen.home;
     // An opened show's level: its years until one is selected (or the
@@ -217,6 +223,8 @@ export component MainWindow inherits Window {
             alarm-playlist.activate();
         } else if (root.screen == Screen.settings) {
             // Its own branch, or BOOT would reach Lecture's play/pause.
+        } else if (root.screen == Screen.welcome || root.screen == Screen.language) {
+            language-list.activate();
         } else if (root.screen == Screen.wifi) {
             wifi.boot();
         } else if (root.screen == Screen.search) {
@@ -231,6 +239,10 @@ export component MainWindow inherits Window {
             ringing.snooze();
         } else if (Pod.alarm-ring == AlarmRing.snoozed || root.screen == Screen.home) {
             root.screen-off = true;
+        } else if (root.screen == Screen.welcome) {
+            // Nothing to go back to: the language must be chosen.
+        } else if (root.screen == Screen.language) {
+            root.screen = Screen.settings;
         } else if (root.screen == Screen.unfollow) {
             root.screen = Screen.episodes;
         } else if (root.screen == Screen.erase) {
@@ -328,13 +340,15 @@ export component MainWindow inherits Window {
         StatusBar {
             network: Pod.network;
             // "--h--" in corail until synced (t-338, t-351).
-            clock: Format.status-clock(Pod.clock-synced, Pod.clock-minute);
+            clock: Tr.status-clock(Pod.clock-synced, Pod.clock-minute);
             clock-known: Pod.clock-synced;
             battery-percent: Pod.battery-percent;
             battery-known: Pod.battery-known;
             charging: Pod.charging;
-            // No way out of the ringing or snoozed overlay.
-            home-shown: root.screen != Screen.home && Pod.alarm-ring == AlarmRing.idle;
+            // No way out of the ringing or snoozed overlay, nor of the
+            // first-boot language choice (t-415).
+            home-shown: root.screen != Screen.home && root.screen != Screen.welcome
+                && Pod.alarm-ring == AlarmRing.idle;
             home => { root.go-home(); }
         }
         Rectangle {
@@ -503,6 +517,10 @@ export component MainWindow inherits Window {
                 visible: root.screen == Screen.settings;
                 wide: root.wide;
                 back => { root.screen = Screen.home; }
+                language => {
+                    language-list.reset();
+                    root.screen = Screen.language;
+                }
                 wifi => {
                     wifi.open();
                     root.screen = Screen.wifi;
@@ -512,6 +530,28 @@ export component MainWindow inherits Window {
                     root.screen = Screen.search;
                 }
                 erase => { root.screen = Screen.erase; }
+            }
+            language-list := LanguageList {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                visible: root.screen == Screen.welcome || root.screen == Screen.language;
+                welcome: root.screen == Screen.welcome;
+                wide: root.wide;
+                back => { root.screen = Screen.settings; }
+                chosen => {
+                    // The welcome ends with the first choice.
+                    if (root.screen == Screen.welcome) {
+                        root.screen = Screen.home;
+                    }
+                }
             }
             // Built only while shown, like Ajouter une émission (ADR-0060).
             if root.screen == Screen.erase: erase := EraseAll {
@@ -657,9 +697,11 @@ export component MainWindow inherits Window {
         height: root.height;
         visible: Pod.alarm-ring != AlarmRing.idle;
         wide: root.wide;
-        // After Arrêter, Lecture shows the episode paused where it was.
+        // After Arrêter, Lecture shows the episode paused where it was;
+        // the welcome stays (an upgraded pod rings before its language is
+        // chosen) and keeps `screen` bound to `Pod.language-chosen`.
         stopped(episode) => {
-            if (episode) {
+            if (episode && root.screen != Screen.welcome) {
                 root.open-player(Screen.home);
             }
         }

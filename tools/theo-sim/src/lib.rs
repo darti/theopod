@@ -15,6 +15,7 @@ pub mod catalogue;
 pub mod clock;
 pub mod rotation;
 pub mod snapshot;
+pub mod ui_strings;
 
 pub use alarm::Alarm;
 pub use backend::{Backend, Download, Episode, Network, Playback, Scenario, Show};

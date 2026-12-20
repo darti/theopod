@@ -38,7 +38,7 @@ impl Ui {
     }
 
     /// How many elements of type `name` the window holds.
-    fn count(&self, name: &str) -> usize {
+    pub(super) fn count(&self, name: &str) -> usize {
         ElementHandle::find_by_element_type_name(&self.window, name).count()
     }
 

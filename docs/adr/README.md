@@ -35,7 +35,7 @@
 | [0031](0031-collect-tombstones-after-a-complete-sync.md) | Collect tombstones after a complete sync | Accepted |
 | [0032](0032-prune-from-the-largest-subscription.md) | Prune from the largest subscription | Accepted; amends ADR-0030 |
 | [0033](0033-trust-the-proxycast-audio-origin.md) | Trust the proxycast audio origin | Accepted; amends ADR-0016 and ADR-0018 |
-| [0034](0034-simulate-the-ui-on-the-host.md) | Simulate the UI on the host | Accepted |
+| [0034](0034-simulate-the-ui-on-the-host.md) | Simulate the UI on the host | Accepted; amended by ADR-0061 |
 | [0035](0035-poll-the-pmic-and-wake-on-the-rtc-timer.md) | Poll the PMIC and wake on the RTC timer | Accepted; board checks pending; amends ADR-0008 |
 | [0036](0036-compute-the-alarm-in-a-pure-crate.md) | Compute the alarm in a pure crate | Accepted |
 | [0037](0037-ui-design-system-for-the-software-renderer.md) | UI design system for the software renderer | Accepted; amended by ADR-0043, ADR-0044 |
@@ -52,7 +52,7 @@
 | [0048](0048-wake-rows-carry-their-show-and-download.md) | Wake rows carry their show and download | Accepted; firmware source pending (t-273) |
 | [0049](0049-on-screen-keyboard-contract.md) | On-screen keyboard contract | Accepted; used by the firmware Wi-Fi screen (ADR-0051); grid and pages superseded by ADR-0054, typed / erased contract by ADR-0056 |
 | [0050](0050-the-contract-carries-the-wall-clock.md) | The contract carries the wall clock | Accepted; firmware source pending (t-233) |
-| [0051](0051-store-wifi-networks-in-the-internal-flash.md) | Store Wi-Fi networks in the internal flash | Accepted; hardware confirmation pending; amends ADR-0018, ADR-0034, ADR-0049 |
+| [0051](0051-store-wifi-networks-in-the-internal-flash.md) | Store Wi-Fi networks in the internal flash | Accepted; hardware confirmation pending; amends ADR-0018, ADR-0034, ADR-0049; amended by ADR-0061 |
 | [0052](0052-unfollow-a-show-then-purge-its-episodes-in-steps.md) | Unfollow a show, then purge its episodes in steps | Accepted |
 | [0053](0053-erase-every-episode-in-steps.md) | Erase every episode in steps | Accepted |
 | [0054](0054-keyboard-half-alphabet-pages.md) | Keyboard with half-alphabet pages | Accepted; supersedes ADR-0049's grid and pages; grid and pages superseded by ADR-0056 |
@@ -61,3 +61,4 @@
 | [0058](0058-home-screen-as-the-root.md) | Home screen as the root of navigation | Accepted; board check pending |
 | [0059](0059-search-shows-on-aerion-me.md) | Search shows on aerion.me | Accepted; board check pending |
 | [0060](0060-rare-screens-built-on-demand.md) | Rare screens built on demand | Accepted; board check pending |
+| [0061](0061-translate-the-interface-in-slint.md) | Translate the interface in Slint | Accepted; board check pending; amends ADR-0034, ADR-0051 |

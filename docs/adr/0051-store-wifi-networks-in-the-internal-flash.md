@@ -1,6 +1,7 @@
 # ADR-0051: Store Wi-Fi networks in the internal flash
 
-- Status: Accepted; hardware confirmation pending (Task 0 spike)
+- Status: Accepted; hardware confirmation pending (Task 0 spike); amended
+  by ADR-0061 (settings owner)
 - Date: 2026-12-16
 - Related: t-342 (parent t-340); supersedes ADR-0018's compiled
   credentials; amends ADR-0034 (UI contract) and ADR-0049 (keyboard);
@@ -26,7 +27,7 @@ the SD card or the clock.
 
 - **Internal flash, `nvs` partition.** The known networks live in the
   `data/nvs` partition of the default table, unused by this firmware (no
-  ESP-IDF NVS). `src/device/wifi_store.rs` finds it at run time from the
+  ESP-IDF NVS). `src/device/settings.rs` (ADR-0061) finds it at run time from the
   partition table (`esp-bootloader-esp-idf`), so no custom `partitions.csv`
   is needed and a custom table moves the store without a code change.
   Writes go through `esp-storage` with `multicore_auto_park` (the second
@@ -96,6 +97,18 @@ the SD card or the clock.
   callbacks `wifi-scan`, `wifi-connect`, `wifi-forget`, `wifi-cancel`; the
   `TextEdit` global and the keyboard's `ready` (ADR-0049). The simulator and
   the firmware run the same `theo_wifi::Session` and `Shown` mapping.
+- Amendment (t-415, 2026-12-19): **a settings owner, two keys.** The
+  store moves from the network task to `src/device/settings.rs`, its only
+  owner (ADR-0061); the network task loads and saves through it. Key 0
+  holds the networks as above, key 1 the interface language
+  (`[LANGUAGE_VERSION, code]`). A corrupt network record removes key 0
+  only; the whole partition is erased only if that fails. **Sleep-time
+  exception:** `flush_before_sleep` runs `write_pending(at_sleep = true)`,
+  which defers a pending language only for a running job, not for
+  playback. The write parks core 1 (`multicore_auto_park`), so the last
+  moments of audio before sleep may stall; kept, since the choice
+  otherwise waits for the next boot. A choice still unwritten is logged
+  as a warning ("not kept across sleep").
 
 ## Rejected
 

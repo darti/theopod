@@ -12,8 +12,8 @@ use slint::{
 use speculoos::prelude::*;
 
 use super::{
-    AlarmRing, DownloadState, Episode, MainWindow, NetworkState, Period, PlaybackState, Pod, Show,
-    WakeEpisode,
+    AlarmRing, DownloadState, Episode, Language, MainWindow, NetworkState, Period, PlaybackState,
+    Pod, Show, WakeEpisode,
 };
 
 #[path = "ui_find.rs"]
@@ -52,6 +52,21 @@ mod search;
 #[path = "ui_clock_tests.rs"]
 mod clock;
 
+#[path = "ui_tr_tests.rs"]
+mod tr;
+
+#[path = "ui_language_tests.rs"]
+mod language;
+
+#[path = "ui_english_library_tests.rs"]
+mod english_library;
+
+#[path = "ui_english_alarm_tests.rs"]
+mod english_alarm;
+
+#[path = "ui_english_settings_tests.rs"]
+mod english_settings;
+
 #[path = "ui_unfollow_tests.rs"]
 mod unfollow;
 
@@ -63,6 +78,9 @@ mod volume;
 
 #[path = "ui_home_tests.rs"]
 mod home;
+
+#[path = "ui_english_home_tests.rs"]
+mod english_home;
 
 const SHOW: i32 = 1;
 
@@ -328,6 +346,11 @@ impl Ui {
         });
         let log = calls.clone();
         pod.on_seek_by(move |delta| log.borrow_mut().push(format!("seek-by {delta}")));
+        let log = calls.clone();
+        pod.on_choose_language(move |language| {
+            let name = if language == Language::En { "en" } else { "fr" };
+            log.borrow_mut().push(format!("choose-language {name}"));
+        });
         let log = calls.clone();
         pod.on_volume_up(move || log.borrow_mut().push("volume-up".to_owned()));
         let log = calls.clone();

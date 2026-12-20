@@ -164,6 +164,8 @@ pub struct Backend {
     clock_synced: bool,
     alarm: Alarm,
     erase: erase::EraseRun,
+    /// The interface language the pod stores (t-415).
+    language: theo_wifi::Language,
     search: search::FakeSearch,
 }
 
@@ -198,8 +200,21 @@ impl Backend {
             clock_synced: scenario != Scenario::NoWifi,
             alarm: Alarm::seed(library),
             erase: erase::EraseRun::default(),
+            language: theo_wifi::Language::Fr,
             search: search::FakeSearch::default(),
         }
+    }
+
+    /// Returns the interface language the pod stores.
+    #[must_use]
+    pub fn language(&self) -> theo_wifi::Language {
+        self.language
+    }
+
+    /// Stores the interface language; it survives a scenario switch, as
+    /// the pod's flash does.
+    pub fn set_language(&mut self, language: theo_wifi::Language) {
+        self.language = language;
     }
 
     /// Returns the active scenario.
@@ -210,7 +225,9 @@ impl Backend {
 
     /// Switches scenario with a full reset, even to the same one.
     pub fn set_scenario(&mut self, scenario: Scenario) {
+        let language = self.language;
         *self = Self::new(scenario);
+        self.language = language;
     }
 
     /// Advances simulated time, applying whole seconds one at a time.

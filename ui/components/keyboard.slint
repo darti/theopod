@@ -27,6 +27,15 @@ import { Theme } from "../theme.slint";
 import { TextTitle, TextCaption, TextBody } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Icon } from "base.slint";
+import { Tr } from "../tr.slint";
+
+// The keyboard's words, read by the UI tests. The key caps stay as they are.
+export global KeyboardCopy {
+    // The space bar.
+    public pure function space() -> string {
+        return Tr.pick("espace", "space");
+    }
+}
 
 // One key: a label or an icon, inverted while pressed. Its touch area is
 // the key plus the margins `tl`, `tr`, `tt`, `tb` (outward).
@@ -186,12 +195,19 @@ export component Keyboard inherits Rectangle {
         ["$", "%", "^", "~", "|", "`", "\"", "\\"],
         [" "],
     ];
-    property <[string]> group-labels: ["abcdefghi", "jklmnopqr", "stuvwxyz", "0123456789", "@#&_-+=*", ".,;:!?'", "()[]{}<>/", "$%^~|`\"\\", "espace"];
+    // The letters on the group keys are key caps; the last one is a word.
+    property <[string]> group-labels: [
+        "abcdefghi", // i18n-ignore
+        "jklmnopqr", // i18n-ignore
+        "stuvwxyz", // i18n-ignore
+        "0123456789", "@#&_-+=*", ".,;:!?'", "()[]{}<>/", "$%^~|`\"\\",
+        KeyboardCopy.space(),
+    ];
     property <bool> letters: root.group <= 2;
     property <bool> upper: root.shift > 0 && (root.level == 0 || root.letters);
     // The layer shown in the field: `abc` / `ABC`, `123`, symbols.
     property <string> layer: root.level == 1 && root.group == 3 ? "123"
-        : root.level == 1 && root.group >= 4 ? "#&@" : root.shift > 0 ? "ABC" : "abc";
+        : root.level == 1 && root.group >= 4 ? "#&@" : root.shift > 0 ? "ABC" : "abc"; // i18n-ignore
     property <string> info: root.length + " · " + root.layer
         + (root.secret && root.last-char != "" ? " · " + root.last-char : "");
     // In the digits group the `0` takes the ⌫ cell.

@@ -31,7 +31,7 @@ fn week() -> ModelRc<AlarmDay> {
 
 impl Ui {
     /// The alarm on, every week, next ringing on `next_day` at 7h05.
-    fn alarm(&self, next_day: i32) {
+    pub(super) fn alarm(&self, next_day: i32) {
         let pod = self.window.global::<Pod>();
         pod.set_alarm_enabled(true);
         pod.set_alarm_week_a(week());
@@ -75,7 +75,7 @@ impl Ui {
     }
 }
 
-fn alarm_ui(size: PhysicalSize, next_day: i32) -> Ui {
+pub(super) fn alarm_ui(size: PhysicalSize, next_day: i32) -> Ui {
     let ui = Ui::with(
         vec![episode(101, DownloadState::Downloaded)],
         &[],
@@ -318,7 +318,7 @@ impl Ui {
     }
 
     /// Opens Périodicité from the Accueil, through Réveil.
-    fn open_period(&self, size: PhysicalSize) {
+    pub(super) fn open_period(&self, size: PhysicalSize) {
         self.open_alarm();
         self.tap_id(&Self::oriented(size, "AlarmOverview", "period-row"), 0);
     }

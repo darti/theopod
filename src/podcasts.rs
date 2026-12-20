@@ -3,7 +3,7 @@ use crate::device::{network, storage};
 use embassy_executor::Spawner;
 use embassy_time::Timer;
 use esp_hal::{
-    peripherals::{FLASH, USB_DEVICE, WIFI},
+    peripherals::{USB_DEVICE, WIFI},
     usb::usb_serial_jtag::UsbSerialJtag,
 };
 use theo_podcasts::{
@@ -12,13 +12,8 @@ use theo_podcasts::{
     setup::{SetupCommand, SetupInput},
 };
 use theo_wifi::Request;
-pub fn spawn(
-    spawner: Spawner,
-    wifi: WIFI<'static>,
-    flash: FLASH<'static>,
-    usb: USB_DEVICE<'static>,
-) {
-    network::start(spawner, wifi, flash);
+pub fn spawn(spawner: Spawner, wifi: WIFI<'static>, usb: USB_DEVICE<'static>) {
+    network::start(spawner, wifi);
     spawner.spawn(setup(usb).expect("USB setup once"));
     #[cfg(not(feature = "audio-bench"))]
     crate::device::library::spawn(spawner);

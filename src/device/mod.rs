@@ -57,12 +57,12 @@ mod pmic_probe;
 mod psram_tx_buf;
 mod restart;
 mod sd;
+pub(crate) mod settings;
 mod sleep;
 #[cfg(feature = "stack-watch")]
 pub(crate) mod stack_watch;
 pub(crate) mod storage;
 mod tls_aes;
-pub(crate) mod wifi_store;
 
 use core::fmt;
 
@@ -664,3 +664,30 @@ pub fn dump_frame((width, height): (u16, u16), frame: &[u8]) {
         log::error!("frame dump failed: {error}");
     }
 }
+
+// esp-alloc's `EspHeap` as the global allocator, called rather than inlined.
+// Inlined at opt-level 3, every allocation site carried about 440 B of
+// allocator code (3 heap regions), which pushed `InnerMainWindow::new` past
+// the Xtensa l32r reach of 256 KB (t-415). `HEAP` and its regions are
+// unchanged; only the call is out of line.
+struct OutlinedHeap;
+
+// SAFETY: both methods forward unchanged to `esp_alloc::HEAP`, which upholds
+// the `GlobalAlloc` contract; `realloc` and `alloc_zeroed` use the trait
+// defaults, built on these two.
+unsafe impl core::alloc::GlobalAlloc for OutlinedHeap {
+    #[inline(never)]
+    unsafe fn alloc(&self, layout: core::alloc::Layout) -> *mut u8 {
+        // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract.
+        unsafe { core::alloc::GlobalAlloc::alloc(&esp_alloc::HEAP, layout) }
+    }
+
+    #[inline(never)]
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: core::alloc::Layout) {
+        // SAFETY: the caller upholds `GlobalAlloc::dealloc`'s contract.
+        unsafe { core::alloc::GlobalAlloc::dealloc(&esp_alloc::HEAP, ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: OutlinedHeap = OutlinedHeap;

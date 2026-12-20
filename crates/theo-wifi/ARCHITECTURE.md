@@ -16,6 +16,11 @@ every type holding one zeroes it on drop (`zeroize`).
   `Save`) and a `View` come out. One attempt at a time, manual or auto; only
   a manual attempt that gets DHCP is stored; a refused known network is
   skipped by auto attempts for the session. Not tied to the store.
-- `store` (feature `store`): the known networks in flash.
+- `language`: `Language` (`Fr`, `En`) and its stable flash code.
+- `pending`: `Pending<T>`, the last chosen value waiting for a free flash;
+  a choice equal to the stored value is skipped.
+- `store` (feature `store`): the known networks (key 0) and the language
+  (key 1, `[version, code]`) in flash. `remove_networks` keeps the language
+  and needs a `MultiwriteNorFlash`; `erase` clears both.
 
 Tests: side-by-side `src/*_tests.rs` (`just test`).

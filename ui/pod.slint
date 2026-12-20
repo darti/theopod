@@ -144,6 +144,9 @@ export enum AlarmPeriodicity { every-week, every-other-week }
 export enum AlarmWeek { a, b }
 export enum AlarmRing { idle, ringing, snoozed }
 
+// The interface language (t-415); `Tr` picks every string and format by it.
+export enum Language { fr, en }
+
 export enum WifiState { offline, connecting, connected, wrong-password, unreachable }
 
 export enum SearchState { idle, searching, done, offline, failed }
@@ -213,6 +216,14 @@ export global Pod {
     in property <bool> clock-synced: true;
     in property <int> clock-day: -1;
     in property <int> clock-minute: -1;
+    // The interface language (t-415). `in-out`: `Tr` reads it and
+    // the language screen shows it. The firmware sets it from the stored
+    // choice; `choose-language` asks the backend to store a new one.
+    in-out property <Language> language: Language.fr;
+    // false until the pod's language is chosen (first boot): the UI shows
+    // the language screen first. true by default; the firmware passes false without a usable store, so such a pod asks on every boot.
+    in property <bool> language-chosen: true;
+    callback choose-language(Language);
     callback select-show(int);
     callback select-year(int);
     callback select-month(int);

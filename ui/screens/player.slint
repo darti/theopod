@@ -10,6 +10,13 @@ import { Pod, PlaybackState } from "../pod.slint";
 import { Icon, Button, RoundButton, ButtonKind, ProgressBar, PressArea } from "../components.slint";
 import { Format, Header, BackButton, Transport } from "common.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
+import { Tr } from "../tr.slint";
+
+// The header's text, for the UI tests (a `Text` has no accessible label in
+// the testing backend: the software renderer build drops `accessible-*`).
+export global PlayerCopy {
+    out property <string> title: Tr.pick("Lecture", "Now playing");
+}
 
 // Focusable controls, in reading order.
 export enum PlayerControl { rewind, play, forward, volume-down, volume-up }
@@ -181,7 +188,7 @@ export component Player inherits Rectangle {
     VerticalLayout {
         // Portrait: header, then the cover and title.
         if !root.wide: Header {
-            title: root.notice ? "" : "Lecture";
+            title: root.notice ? "" : PlayerCopy.title;
             back-icon: Icons.chevron-down;
             back => { root.back(); }
             if root.notice: Notice {

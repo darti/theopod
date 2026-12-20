@@ -20,19 +20,19 @@ const WRONG: &str = "theo4321";
 
 /// The UI over a fake radio; its Wi-Fi callbacks are recorded, then sent
 /// to the radio as the simulator does.
-struct Air {
-    ui: Ui,
+pub(super) struct Air {
+    pub(super) ui: Ui,
     wifi: Rc<RefCell<FakeWifi>>,
 }
 
 impl Air {
     /// Booted in `scenario` for a while: in `Normal`, on Maison-Box.
-    fn new(scenario: Scenario) -> Self {
+    pub(super) fn new(scenario: Scenario) -> Self {
         Self::sized(scenario, PORTRAIT)
     }
 
     /// As `new`, on a `size` screen.
-    fn sized(scenario: Scenario, size: PhysicalSize) -> Self {
+    pub(super) fn sized(scenario: Scenario, size: PhysicalSize) -> Self {
         let ui = Ui::with(vec![], &[], &[SHOW], size);
         let wifi = Rc::new(RefCell::new(FakeWifi::new(scenario)));
         bind_keyboard::connect_edit(&ui.window.global::<TextEdit>());
@@ -69,7 +69,7 @@ impl Air {
     }
 
     /// `seconds` of fake time, then the view pushed into the UI.
-    fn run(&self, seconds: u64) {
+    pub(super) fn run(&self, seconds: u64) {
         self.wifi.borrow_mut().advance(Duration::from_secs(seconds));
         self.sync();
     }
@@ -81,7 +81,7 @@ impl Air {
     }
 
     /// Paramètres › Wi-Fi, from the Accueil (t-428).
-    fn open(&self) {
+    pub(super) fn open(&self) {
         self.ui.open_settings();
         self.ui.tap_id("Settings::wifi", 0);
         self.sync();
@@ -96,7 +96,7 @@ impl Air {
     }
 
     /// A tap on the row of `ssid`.
-    fn tap_row(&self, ssid: &str) {
+    pub(super) fn tap_row(&self, ssid: &str) {
         self.ui.tap_id("Wifi::row", self.row(ssid));
         self.sync();
     }
@@ -104,7 +104,7 @@ impl Air {
     /// Types `text` (lowercase letters and digits) on the keyboard: a
     /// group, then its key, a pause past the debounce after each tap, so
     /// the key events of the bridge reach the field (t-390).
-    fn type_text(&self, text: &str) {
+    pub(super) fn type_text(&self, text: &str) {
         const GROUPS: [&str; 4] = ["abcdefghi", "jklmnopqr", "stuvwxyz", "1234567890"];
         let tap = |id: &str, nth: usize| {
             self.ui.tap_id(id, nth);
@@ -128,7 +128,7 @@ impl Air {
     }
 
     /// Taps OK on the keyboard.
-    fn ok(&self) {
+    pub(super) fn ok(&self) {
         self.ui.tap_id("Keyboard::ok", 0);
         self.sync();
     }
@@ -143,7 +143,7 @@ impl Air {
     }
 
     /// Joins `ssid` (open, or stored) outside the screen.
-    fn join(&self, ssid: &str) {
+    pub(super) fn join(&self, ssid: &str) {
         if let Some(request) = theo_wifi::connect_request(ssid, "") {
             self.wifi.borrow_mut().request(request);
         }

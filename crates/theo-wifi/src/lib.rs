@@ -13,7 +13,9 @@ extern crate std;
 
 mod credentials;
 mod known;
+mod language;
 mod nearby;
+mod pending;
 pub mod queue;
 pub mod radio;
 mod screen;
@@ -28,7 +30,9 @@ pub mod wipe;
 
 pub use credentials::{CredentialError, Passphrase, Ssid};
 pub use known::{KnownNetwork, KnownNetworks, MAX_KNOWN, Security, Seen};
+pub use language::Language;
 pub use nearby::{Away, MAX_NEARBY, Nearby, away, bars, nearby};
+pub use pending::Pending;
 pub use screen::{Held, Link, MAX_ROWS, Row, Shade, Shown, connect_request, link, row_key};
 pub use session::{Action, Actions, Event, Failure, MAX_SEEN, Request, Session, State, View};
 #[cfg(feature = "store")]

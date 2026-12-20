@@ -13,7 +13,7 @@ const WAKE: i32 = 101;
 
 impl Ui {
     /// The UI ringing: `episode` playing (-1: the tone), in `size`.
-    fn ringing(episode: i32, size: PhysicalSize) -> Self {
+    pub(super) fn ringing(episode: i32, size: PhysicalSize) -> Self {
         let ui = Self::with(
             vec![super::episode(WAKE, DownloadState::Downloaded)],
             &[WAKE],

@@ -20,14 +20,14 @@ use theo_podcasts::{
 };
 
 use crate::{
-    DownloadState, Episode, EraseState, MainWindow, NetworkState, Period, PlaybackState, Pod, Show,
-    TextEdit,
+    DownloadState, Episode, EraseState, Language, MainWindow, NetworkState, Period, PlaybackState,
+    Pod, Show, TextEdit,
     device::{
         battery,
         library::{self, Action, Selection, Snapshot},
         network::{self, Link},
         player::{self, Request},
-        set_volume, volume,
+        set_volume, settings, volume,
     },
     keyboard_ui, search_ui, wifi_ui,
 };
@@ -120,9 +120,32 @@ struct Models {
     episodes: Rc<VecModel<Episode>>,
 }
 
+/// The UI's language for a stored one.
+fn ui_language(language: theo_wifi::Language) -> Language {
+    match language {
+        theo_wifi::Language::Fr => Language::Fr,
+        theo_wifi::Language::En => Language::En,
+    }
+}
+
+/// The stored language for the UI's.
+fn stored_language(language: Language) -> theo_wifi::Language {
+    match language {
+        Language::Fr => theo_wifi::Language::Fr,
+        Language::En => theo_wifi::Language::En,
+    }
+}
+
 /// Connects the callbacks and starts the pushes.
-pub fn bind(ui: &MainWindow) -> Binding {
+///
+/// `language` is the stored one; `None` (first boot) starts in French on
+/// the language screen.
+pub fn bind(ui: &MainWindow, language: Option<theo_wifi::Language>) -> Binding {
     let pod = ui.global::<Pod>();
+    pod.set_language(ui_language(language.unwrap_or(theo_wifi::Language::Fr)));
+    pod.set_language_chosen(language.is_some());
+    // The screen already shows the choice: only the store follows.
+    pod.on_choose_language(|chosen| settings::choose_language(stored_language(chosen)));
     let models = Models {
         shows: Rc::new(VecModel::default()),
         years: Rc::new(VecModel::default()),

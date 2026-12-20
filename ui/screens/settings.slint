@@ -1,6 +1,6 @@
-// Paramètres (t-341), opened from the Accueil's tile: Wi-Fi (t-342), adding
-// a show (t-343, search.slint) and erasing every episode (t-384, its
-// confirmation in erase.slint).
+// Paramètres (t-341), opened from the Accueil's tile: Langue (t-415), Wi-Fi
+// (t-342), adding a show (t-343, search.slint) and erasing every episode
+// (t-384, its confirmation in erase.slint).
 //
 // Focus: none. BOOT does nothing; PWR and the header go back to the
 // Accueil.
@@ -11,6 +11,7 @@ import { Icons } from "../icons.slint";
 import { Icon, Row } from "../components.slint";
 import { Header } from "common.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
+import { Tr } from "../tr.slint";
 
 // One 80 px row: an icon, its label and a chevron.
 component SettingsRow inherits Row {
@@ -40,16 +41,36 @@ component SettingsRow inherits Row {
     }
 }
 
+// The screen's words, read by the UI tests.
+export global SettingsCopy {
+    public pure function title() -> string {
+        return Tr.pick("Paramètres", "Settings");
+    }
+    public pure function language() -> string {
+        return Tr.pick("Langue", "Language");
+    }
+    public pure function wifi() -> string {
+        return Tr.pick("Wi-Fi", "Wi-Fi");
+    }
+    public pure function add-show() -> string {
+        return Tr.pick("Ajouter une émission", "Add a show");
+    }
+    public pure function erase() -> string {
+        return Tr.pick("Supprimer tous les épisodes", "Delete all episodes");
+    }
+}
+
 export component Settings inherits Rectangle {
     in property <bool> wide;
     callback back();
+    callback language();
     callback wifi();
     callback add-show();
     callback erase();
 
     VerticalLayout {
         header := Header {
-            title: "Paramètres";
+            title: SettingsCopy.title();
             back => { root.back(); }
         }
 
@@ -62,19 +83,24 @@ export component Settings inherits Rectangle {
             padding-right: Theme.list-margin;
             padding-top: Theme.s2;
             spacing: Theme.s2;
+            language := SettingsRow {
+                icon: Icons.globe;
+                label: SettingsCopy.language();
+                clicked => { root.language(); }
+            }
             wifi := SettingsRow {
                 icon: Icons.wifi;
-                label: "Wi-Fi";
+                label: SettingsCopy.wifi();
                 clicked => { root.wifi(); }
             }
             add-show := SettingsRow {
                 icon: Icons.plus;
-                label: "Ajouter une émission";
+                label: SettingsCopy.add-show();
                 clicked => { root.add-show(); }
             }
             erase := SettingsRow {
                 icon: Icons.close;
-                label: "Supprimer tous les épisodes";
+                label: SettingsCopy.erase();
                 clicked => { root.erase(); }
             }
         }

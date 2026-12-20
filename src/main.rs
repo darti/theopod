@@ -135,7 +135,13 @@ async fn main(spawner: Spawner) {
     device::spawn_storage(spawner, sd);
     #[cfg(not(feature = "audio-bench"))]
     device::spawn_audio(spawner);
-    podcasts::spawn(spawner, wifi, flash, usb);
+    // One flash read before the first frame: the language the UI starts in.
+    let language = device::settings::open(flash).await;
+    match device::settings::run() {
+        Ok(task) => spawner.spawn(task),
+        Err(error) => log::error!("settings: task not spawned: {error:?}"),
+    }
+    podcasts::spawn(spawner, wifi, usb);
     input::spawn(spawner, button, deep_sleep, touch, imu);
     // Painting ran before the logger existed: report it now.
     #[cfg(feature = "stack-watch")]
@@ -162,7 +168,9 @@ async fn main(spawner: Spawner) {
     slint::platform::set_platform(Box::new(TheoPlatform::new(window.clone()))).unwrap();
     let ui = MainWindow::new().unwrap();
     #[cfg(not(feature = "audio-bench"))]
-    let pod_binding = pod::bind(&ui);
+    let pod_binding = pod::bind(&ui, language);
+    #[cfg(feature = "audio-bench")]
+    let _ = language;
     // Showing the window is what requests the first redraw.
     ui.show().unwrap();
 

@@ -14,43 +14,38 @@ import { TextTitle, TextBody, TextSmall, TextLabel, TextCaption, TextMeta } from
 import { Icons } from "../icons.slint";
 import { Pod, AlarmDay, AlarmWeek, AlarmPeriodicity } from "../pod.slint";
 import { Icon, Row, Toggle, FocusRing, PressArea, Banner } from "../components.slint";
-import { Format, Header } from "common.slint";
+import { Header } from "common.slint";
+import { Calendar } from "../calendar.slint";
+import { Tr } from "../tr.slint";
 import { Lookup } from "lookup.slint";
 
-export global DayName {
-    // "LUN" for a tile (0 = Monday).
-    public pure function tile(day: int) -> string {
-        return ["LUN", "MAR", "MER", "JEU", "VEN", "SAM", "DIM"][day];
+// The overview's texts, for the UI tests (a `Text` has no accessible label in
+// the testing backend). Pure functions: a bound property per text would add
+// code to the root window's constructor (t-415).
+export global AlarmCopy {
+    public pure function title() -> string { return Tr.pick("Réveil", "Alarm"); }
+    public pure function off() -> string { return Tr.pick("off", "off"); }
+    public pure function current() -> string { return Tr.pick("en cours", "current"); }
+    public pure function week-a() -> string { return Tr.pick("Semaine A", "Week A"); }
+    public pure function week-b() -> string { return Tr.pick("Semaine B", "Week B"); }
+    public pure function periodicity-title() -> string { return Tr.pick("Périodicité", "Repeat"); }
+    public pure function periodicity-subtitle(wide: bool) -> string {
+        return Pod.alarm-periodicity == AlarmPeriodicity.every-week
+            ? Tr.pick("chaque semaine", "every week")
+            : wide ? Tr.pick("1 sem. sur 2", "every 2 weeks")
+            : Tr.pick("une semaine sur deux", "every 2 weeks");
     }
-    // "mardi" for the next alarm.
-    public pure function lower(day: int) -> string {
-        return ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"][day];
+    public pure function playlist-title(wide: bool) -> string {
+        return wide ? Tr.pick("Playlist", "Playlist") : Tr.pick("Playlist Réveil", "Alarm playlist");
     }
-    // "Mardi" for the day editor's title.
-    public pure function title(day: int) -> string {
-        return ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"][day];
+    public pure function waiting() -> string { return Tr.pick("heure ?", "no time"); }
+    public pure function clock-banner() -> string {
+        return Tr.pick("Heure pas encore réglée : elle se règle seule dès que le Wi‑Fi est capté.",
+            "Time not set yet: it sets itself once Wi‑Fi connects.");
     }
-    // "mardi 15 décembre", "vendredi 1er janvier" for a day since
-    // 1970-01-01 (`Pod.clock-day`); empty when unknown (-1).
-    public pure function date(day: int) -> string {
-        if (day < 0) {
-            return "";
-        }
-        let civil = Format.civil(day);
-        return DayName.lower(Format.weekday(day)) + " "
-            + (civil.day == 1 ? "1er" : "" + civil.day) + " " + DayName.month(civil.month);
-    }
-    // "décembre" (1 = January).
-    public pure function month(month: int) -> string {
-        return ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
-            "septembre", "octobre", "novembre", "décembre"][month - 1];
-    }
-    // "déc" for the Périodicité preview (1 = January): "mar", as "mars" would
-    // not fit "28 fév–6 mars" in a preview row.
-    public pure function month-short(month: int) -> string {
-        return ["jan", "fév", "mar", "avr", "mai", "juin", "juil", "août", "sept", "oct",
-            "nov", "déc"][month - 1];
-    }
+    public pure function next-alarm() -> string { return Tr.pick("Prochain réveil", "Next alarm"); }
+    public pure function no-alarm() -> string { return Tr.pick("Aucun réveil prévu", "No alarm set"); }
+    public pure function alarm-off() -> string { return Tr.pick("Réveil coupé", "Alarm off"); }
 }
 
 // The 7 days of a week (`Pod.alarm-week-a` or `-b`).
@@ -65,7 +60,7 @@ export global AlarmWeeks {
         if (Pod.clock-day < 0 || (AlarmWeeks.biweekly() && week != Pod.alarm-current-week)) {
             return -1;
         }
-        return Format.weekday(Pod.clock-day);
+        return Calendar.weekday(Pod.clock-day);
     }
 
     public pure function biweekly() -> bool {
@@ -74,8 +69,10 @@ export global AlarmWeeks {
 
     // The banner after copying a day of `week` to the school days (t-339).
     public pure function copied(week: AlarmWeek) -> string {
-        return "Copié sur lun–ven"
-            + (AlarmWeeks.biweekly() ? (week == AlarmWeek.a ? " (sem. A)" : " (sem. B)") : "");
+        return Tr.pick("Copié sur lun–ven", "Copied to Mon–Fri")
+            + (AlarmWeeks.biweekly()
+                ? (week == AlarmWeek.a ? Tr.pick(" (sem. A)", " (week A)") : Tr.pick(" (sem. B)", " (week B)"))
+                : "");
     }
 
     // The week `offset` weeks from this one: A every week, else alternating
@@ -111,12 +108,12 @@ component DayTile inherits Rectangle {
     VerticalLayout {
         alignment: center;
         TextCaption {
-            text: DayName.tile(root.day);
+            text: Tr.weekday-tile(root.day);
             color: touch.inside ? Theme.nuit : root.today ? Theme.corail : Theme.galet;
             horizontal-alignment: center;
         }
         TextMeta {
-            text: root.alarm.enabled ? Format.time(root.alarm.minute) : "off";
+            text: root.alarm.enabled ? Tr.time(root.alarm.minute) : AlarmCopy.off();
             color: touch.inside ? Theme.nuit : root.lit ? Theme.ecume : Theme.galet;
             horizontal-alignment: center;
         }
@@ -156,7 +153,7 @@ component WeekTab inherits Rectangle {
             vertical-alignment: center;
         }
         if root.current: TextCaption {
-            text: "en cours";
+            text: AlarmCopy.current();
             color: root.ink;
             vertical-alignment: center;
         }
@@ -169,7 +166,7 @@ component WeekTab inherits Rectangle {
             horizontal-alignment: center;
         }
         if root.current: TextCaption {
-            text: "en cours";
+            text: AlarmCopy.current();
             color: root.ink;
             horizontal-alignment: center;
         }
@@ -215,9 +212,8 @@ component LinkRow inherits Row {
 component PeriodicityRow inherits LinkRow {
     in property <bool> wide;
     icon: Icons.repeat;
-    title: "Périodicité";
-    subtitle: Pod.alarm-periodicity == AlarmPeriodicity.every-week ? "chaque semaine"
-        : root.wide ? "1 sem. sur 2" : "une semaine sur deux";
+    title: AlarmCopy.periodicity-title();
+    subtitle: AlarmCopy.periodicity-subtitle(root.wide);
 }
 
 // Its size and the next ring's episode (`Lookup.wake-summary`), in corail
@@ -225,7 +221,7 @@ component PeriodicityRow inherits LinkRow {
 component PlaylistRow inherits LinkRow {
     in property <bool> wide;
     icon: Icons.playlist;
-    title: root.wide ? "Playlist" : "Playlist Réveil";
+    title: AlarmCopy.playlist-title(root.wide);
     warn: Lookup.wake-tone();
     subtitle: Lookup.wake-summary(root.wide);
 }
@@ -238,9 +234,9 @@ export global NextAlarm {
     out property <bool> set: Pod.alarm-enabled && Pod.alarm-next-day >= 0 && Pod.alarm-next-day <= 6;
     // The battery may not last until it.
     out property <bool> risk: root.set && Pod.alarm-low-battery-risk;
-    // The chip's text: "mar 7h05", "heure ?" or "off".
-    out property <string> label: root.waiting ? "heure ?"
-        : root.set ? Format.alarm(Pod.alarm-next-day, Pod.alarm-next-minute) : "off";
+    // The chip's text: "mar 7h05" / "Tue 7:05", "heure ?" / "no time" or "off".
+    out property <string> label: root.waiting ? AlarmCopy.waiting()
+        : root.set ? Tr.next-alarm(Pod.alarm-next-day, Pod.alarm-next-minute) : AlarmCopy.off();
 }
 
 // The next alarm in a pill (t-243, §5f): `NextAlarm.label`, an alert in
@@ -327,7 +323,7 @@ export component AlarmOverview inherits Rectangle {
 
     VerticalLayout {
         Header {
-            title: "Réveil";
+            title: AlarmCopy.title();
             back => { root.back(); }
             Rectangle { horizontal-stretch: 1; }
             if root.wide: VerticalLayout {
@@ -359,7 +355,7 @@ export component AlarmOverview inherits Rectangle {
                     lines: 3;
                     icon: Icons.alert;
                     accent: Theme.corail;
-                    text: "Heure pas encore réglée : elle se règle seule dès que le Wi‑Fi est capté.";
+                    text: AlarmCopy.clock-banner();
                 }
                 // Landscape shows it in the header.
                 if !root.wide && !root.waiting: Rectangle {
@@ -380,15 +376,15 @@ export component AlarmOverview inherits Rectangle {
                         if root.has-next: VerticalLayout {
                             alignment: center;
                             horizontal-stretch: 1;
-                            TextSmall { text: "Prochain réveil"; color: Theme.galet; }
+                            TextSmall { text: AlarmCopy.next-alarm(); color: Theme.galet; }
                             TextTitle {
-                                text: DayName.lower(Pod.alarm-next-day) + " " + Format.time(Pod.alarm-next-minute);
+                                text: Tr.weekday(Pod.alarm-next-day) + " " + Tr.time(Pod.alarm-next-minute);
                                 color: Theme.corail;
                             }
                         }
                         if !root.has-next: TextTitle {
                             horizontal-stretch: 1;
-                            text: Pod.alarm-enabled ? "Aucun réveil prévu" : "Réveil coupé";
+                            text: Pod.alarm-enabled ? AlarmCopy.no-alarm() : AlarmCopy.alarm-off();
                             color: Theme.galet;
                             vertical-alignment: center;
                         }
@@ -402,14 +398,14 @@ export component AlarmOverview inherits Rectangle {
                     HorizontalLayout {
                         padding: Theme.s1;
                         tab-a := WeekTab {
-                            text: "Semaine A";
+                            text: AlarmCopy.week-a();
                             wide: root.wide;
                             current: Pod.alarm-current-week == AlarmWeek.a;
                             selected: root.week == AlarmWeek.a;
                             clicked => { root.week = AlarmWeek.a; }
                         }
                         tab-b := WeekTab {
-                            text: "Semaine B";
+                            text: AlarmCopy.week-b();
                             wide: root.wide;
                             current: Pod.alarm-current-week == AlarmWeek.b;
                             selected: root.week == AlarmWeek.b;

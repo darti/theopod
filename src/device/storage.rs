@@ -68,11 +68,15 @@ pub async fn command_boxed(command: sd::PodcastRequest) -> Result<Reply, ()> {
 }
 const IO_TIMEOUT: Duration = Duration::from_millis(500);
 /// Bound on the stop before sleep: an in-flight podcast request
-/// (`PODCAST_BUDGET`) then the final log append (`IO_TIMEOUT`). User-approved
-/// 2026-11-12 (t-133): 2 s, up from 1.2 s once podcast requests got 1 s.
+/// (`PODCAST_BUDGET`), a pending language write (`settings::FLUSH_BUDGET`)
+/// then the final log append (`IO_TIMEOUT`). User-approved 2026-11-12
+/// (t-133): 2 s, up from 1.2 s once podcast requests got 1 s.
 const SLEEP_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 const _: () = assert!(
-    sd::PODCAST_BUDGET.as_millis() + IO_TIMEOUT.as_millis() <= SLEEP_FLUSH_TIMEOUT.as_millis()
+    sd::PODCAST_BUDGET.as_millis()
+        + super::settings::FLUSH_BUDGET.as_millis()
+        + IO_TIMEOUT.as_millis()
+        <= SLEEP_FLUSH_TIMEOUT.as_millis()
         && SLEEP_FLUSH_TIMEOUT.as_millis() < super::WATCHDOG_TIMEOUT_MS / 2
 );
 static FLUSH: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -90,7 +94,12 @@ pub fn spawn(spawner: Spawner, volume: Option<SdStorage>) {
 pub async fn flush_before_sleep() {
     STOPPED.store(true, Ordering::Release);
     let completed = theo_podcasts::worker::shutdown(
-        super::network::stop(),
+        // The radio stops first: stopping it releases any settings store
+        // guard it held, so the language write below can take the store.
+        async {
+            super::network::stop().await;
+            super::settings::flush_before_sleep().await;
+        },
         async {
             FLUSHED.reset();
             FINAL.signal(());

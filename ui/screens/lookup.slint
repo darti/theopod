@@ -5,6 +5,7 @@
 // id 0, which is a real id).
 
 import { Pod, DownloadState } from "../pod.slint";
+import { Tr } from "../tr.slint";
 
 export global Lookup {
     // Whether episode `id` is in the Wake playlist.
@@ -30,7 +31,7 @@ export global Lookup {
         if (i < 0) {
             return "";
         }
-        let place = "n°" + (i + 1) + " de la playlist";
+        let place = Tr.pick("n°" + (i + 1) + " de la playlist", "#" + (i + 1) + " in the playlist");
         let show = Pod.wake-playlist[i].show-title;
         return show != "" ? show + " · " + place : place;
     }
@@ -110,10 +111,15 @@ export global Lookup {
     public pure function wake-summary(wide: bool) -> string {
         let count = Pod.wake-playlist.length;
         let next = self.wake-next-index();
-        let size = count + (count <= 1 ? " épisode" : " épisodes");
-        return next < 0 ? (wide ? "Sonnerie" : count == 0 ? "Vide : son intégré" : "Rien de prêt : son intégré")
-            : wide ? "prochain n°" + (next + 1)
-            : size + " · prochain : n°" + (next + 1);
+        let n = next + 1;
+        return next < 0
+            ? (wide ? Tr.pick("Sonnerie", "Ringtone")
+                : count == 0 ? Tr.pick("Vide : son intégré", "Empty: built-in sound")
+                : Tr.pick("Rien de prêt : son intégré", "Nothing ready: built-in sound"))
+            : wide ? Tr.pick("prochain n°" + n, "next #" + n)
+            : Tr.plural(count,
+                count + " épisode · prochain : n°" + n, count + " épisodes · prochain : n°" + n,
+                count + " episode · next: #" + n, count + " episodes · next: #" + n);
     }
 
     pure function is-next(i: int) -> bool {

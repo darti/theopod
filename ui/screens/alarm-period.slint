@@ -12,8 +12,21 @@ import { Theme } from "../theme.slint";
 import { TextLabel, TextSmall, TextMeta, TextCaption } from "../text.slint";
 import { Pod, AlarmDay, AlarmWeek, AlarmPeriodicity } from "../pod.slint";
 import { FocusRing, PressArea } from "../components.slint";
-import { Format, Header } from "common.slint";
-import { AlarmWeeks, DayName } from "alarm.slint";
+import { Header } from "common.slint";
+import { Calendar } from "../calendar.slint";
+import { AlarmWeeks } from "alarm.slint";
+import { Tr } from "../tr.slint";
+
+// Périodicité's texts, for the UI tests (pure functions, see `AlarmCopy`).
+export global PeriodCopy {
+    public pure function title() -> string { return Tr.pick("Périodicité", "Repeat"); }
+    public pure function next-weeks() -> string { return Tr.pick("4 prochaines semaines", "Next 4 weeks"); }
+    public pure function every-week(wide: bool) -> string {
+        return wide ? Tr.pick("Chaque semaine", "Every week") : Tr.pick("Chaque sem.", "Every week");
+    }
+    public pure function every-other-week() -> string { return Tr.pick("1 sem. sur 2", "Every 2 weeks"); }
+    public pure function this-week() -> string { return Tr.pick("Cette semaine :", "This week:"); }
+}
 
 // The preview's week names, dated from the wall clock (`clock-day`,
 // ADR-0050; t-354): "7–13 déc", "28 déc–3 jan"; in landscape Monday's day
@@ -22,26 +35,28 @@ import { AlarmWeeks, DayName } from "alarm.slint";
 export global WeekDates {
     public pure function label(offset: int, wide: bool) -> string {
         if (Pod.clock-day < 0) {
-            return offset == 0 ? (wide ? "S" : "Cette sem.")
-                : (wide ? "S+" : "+") + offset + (wide ? "" : " sem.");
+            return offset == 0 ? (wide ? Tr.pick("S", "W") : Tr.pick("Cette sem.", "This wk"))
+                : wide ? Tr.pick("S+" + offset, "+" + offset)
+                : Tr.plural(offset, "+" + offset + " sem.", "+" + offset + " sem.", "+" + offset + " wk", "+" + offset + " wks");
         }
-        let start = Pod.clock-day - Format.weekday(Pod.clock-day) + 7 * offset;
-        return wide ? "" + Format.civil(start).day : WeekDates.span(start);
+        let start = Pod.clock-day - Calendar.weekday(Pod.clock-day) + 7 * offset;
+        return wide ? "" + Calendar.civil(start).day : WeekDates.span(start);
     }
 
     // "Cette semaine (7–13 déc) est :" over the A / B choice in portrait.
     public pure function question() -> string {
-        return Pod.clock-day < 0 ? "Cette semaine est :"
-            : "Cette semaine (" + WeekDates.label(0, false) + ") est :";
+        return Pod.clock-day < 0 ? Tr.pick("Cette semaine est :", "This week is:")
+            : Tr.pick("Cette semaine (" + WeekDates.label(0, false) + ") est :",
+                "This week (" + WeekDates.label(0, false) + ") is:");
     }
 
     // "7–13 déc", "28 déc–3 jan" for the week from Monday `start`.
     public pure function span(start: int) -> string {
-        let first = Format.civil(start);
-        let last = Format.civil(start + 6);
+        let first = Calendar.civil(start);
+        let last = Calendar.civil(start + 6);
         return "" + first.day
-            + (first.month == last.month ? "" : " " + DayName.month-short(first.month))
-            + "–" + last.day + " " + DayName.month-short(last.month);
+            + (first.month == last.month ? "" : " " + Tr.month-short(first.month))
+            + "–" + last.day + " " + Tr.month-short(last.month);
     }
 }
 
@@ -129,7 +144,7 @@ component WeekRow inherits Rectangle {
                 border-width: root.week == AlarmWeek.a ? 0px : 2px;
                 border-color: Theme.corail;
                 TextLabel {
-                    text: root.week == AlarmWeek.a ? "A" : "B";
+                    text: root.week == AlarmWeek.a ? Tr.pick("A", "A") : Tr.pick("B", "B");
                     color: root.week == AlarmWeek.a ? Theme.nuit : Theme.corail;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -155,7 +170,7 @@ component WeekRow inherits Rectangle {
         }
         time := TextMeta {
             width: root.time-width;
-            text: Format.time(root.days[0].minute);
+            text: Tr.time(root.days[0].minute);
             color: root.days[0].enabled && Pod.alarm-enabled ? Theme.ecume : Theme.galet;
             horizontal-alignment: right;
             vertical-alignment: center;
@@ -171,7 +186,7 @@ component Preview inherits VerticalLayout {
     property <length> row-height: root.wide ? 42px : 34px;
 
     spacing: Theme.s1;
-    TextSmall { text: "4 prochaines semaines"; color: Theme.galet; }
+    TextSmall { text: PeriodCopy.next-weeks(); color: Theme.galet; }
     for offset in 4: WeekRow {
         height: root.row-height;
         wide: root.wide;
@@ -215,7 +230,7 @@ export component AlarmPeriod inherits Rectangle {
 
     VerticalLayout {
         Header {
-            title: "Périodicité";
+            title: PeriodCopy.title();
             back => { root.back(); }
         }
 
@@ -228,13 +243,13 @@ export component AlarmPeriod inherits Rectangle {
             spacing: Theme.s2;
             Choice {
                 every-week := Option {
-                    text: "Chaque sem.";
+                    text: PeriodCopy.every-week(false);
                     selected: !root.biweekly;
                     focused: root.cursor == 0;
                     clicked => { root.choose(0); }
                 }
                 every-other-week := Option {
-                    text: "1 sem. sur 2";
+                    text: PeriodCopy.every-other-week();
                     selected: root.biweekly;
                     focused: root.cursor == 1;
                     clicked => { root.choose(1); }
@@ -243,14 +258,14 @@ export component AlarmPeriod inherits Rectangle {
             if root.biweekly: TextSmall { text: WeekDates.question(); color: Theme.galet; }
             if root.biweekly: Choice {
                 week-a := Option {
-                    text: "A";
+                    text: Tr.pick("A", "A");
                     fill: Theme.corail;
                     selected: Pod.alarm-current-week == AlarmWeek.a;
                     focused: root.cursor == 2;
                     clicked => { root.choose(2); }
                 }
                 week-b := Option {
-                    text: "B";
+                    text: Tr.pick("B", "B");
                     fill: Theme.corail;
                     selected: Pod.alarm-current-week == AlarmWeek.b;
                     focused: root.cursor == 3;
@@ -273,7 +288,7 @@ export component AlarmPeriod inherits Rectangle {
                 Choice {
                     height: Theme.touch-large;
                     every-week-wide := Option {
-                        text: "Chaque semaine";
+                        text: PeriodCopy.every-week(true);
                         wrap: true;
                         selected: !root.biweekly;
                         focused: root.cursor == 0;
@@ -283,24 +298,24 @@ export component AlarmPeriod inherits Rectangle {
                 Choice {
                     height: Theme.touch-large;
                     every-other-week-wide := Option {
-                        text: "1 sem. sur 2";
+                        text: PeriodCopy.every-other-week();
                         wrap: true;
                         selected: root.biweekly;
                         focused: root.cursor == 1;
                         clicked => { root.choose(1); }
                     }
                 }
-                if root.biweekly: TextSmall { text: "Cette semaine :"; color: Theme.galet; }
+                if root.biweekly: TextSmall { text: PeriodCopy.this-week(); color: Theme.galet; }
                 if root.biweekly: Choice {
                     week-a-wide := Option {
-                        text: "A";
+                        text: Tr.pick("A", "A");
                         fill: Theme.corail;
                         selected: Pod.alarm-current-week == AlarmWeek.a;
                         focused: root.cursor == 2;
                         clicked => { root.choose(2); }
                     }
                     week-b-wide := Option {
-                        text: "B";
+                        text: Tr.pick("B", "B");
                         fill: Theme.corail;
                         selected: Pod.alarm-current-week == AlarmWeek.b;
                         focused: root.cursor == 3;

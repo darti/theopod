@@ -1,6 +1,6 @@
 # ADR-0034: Simulate the UI on the host
 
-- Status: Accepted
+- Status: Accepted; amended by ADR-0061 (language members)
 - Date: 2026-12-05
 - Related: t-209, ADR-0006 (rotation), ADR-0008 (BOOT long press),
   ADR-0007 (regression tests), t-223 (RUSTSEC-2026-0620)
@@ -50,6 +50,14 @@ to it.
   simulator's fake radio and the firmware both run `theo_wifi::Session`
   and map its view with `theo_wifi::Shown`, so they push the same states.
   The firmware binds them in `src/wifi_ui.rs`.
+- Amendment (t-415, 2026-12-19): **language members and `Tr`.** The
+  contract gains `enum Language { fr, en }`, `language` (in-out),
+  `language-chosen` (false shows the welcome screen) and
+  `choose-language(Language)` (ADR-0061). Strings go through the pure
+  `Tr` global (`ui/tr.slint`), and each screen exports a `<Screen>Copy`
+  global of pure functions that the UI tests read in place of
+  accessible labels. The simulator keeps the language in memory and can
+  start in either state.
 
 ## Consequences
 

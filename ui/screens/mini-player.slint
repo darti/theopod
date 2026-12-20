@@ -8,6 +8,13 @@ import { Icons } from "../icons.slint";
 import { Pod, PlaybackState } from "../pod.slint";
 import { Icon, RoundButton, ProgressBar, PressArea } from "../components.slint";
 import { Format } from "common.slint";
+import { Tr } from "../tr.slint";
+
+// The rail's caption, for the UI tests (a `Text` has no accessible label in
+// the testing backend).
+export global MiniPlayerCopy {
+    out property <string> caption: Tr.pick("En cours", "Playing");
+}
 
 export component MiniPlayer inherits Rectangle {
     in property <bool> wide;
@@ -68,7 +75,7 @@ export component MiniPlayer inherits Rectangle {
         padding: Theme.s3;
         spacing: Theme.s2;
         HorizontalLayout {
-            TextCaption { text: "En cours"; }
+            TextCaption { text: MiniPlayerCopy.caption; }
             Icon { source: Icons.chevron-up; color: Theme.galet; }
         }
         // One elided line: word-wrap breaks a word wider than the 156 px

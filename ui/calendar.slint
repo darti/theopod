@@ -1,0 +1,35 @@
+// Calendar arithmetic (t-415): weekday, civil date and padding of a day
+// since 1970-01-01. Language-free: names and formats live in `Tr`.
+
+// A day of the year, from `Calendar.civil`.
+export struct CivilDate {
+    month: int,
+    day: int,
+}
+
+export global Calendar {
+    // The weekday of a day since 1970-01-01 (`Pod.clock-day`), 0 = Monday:
+    // 1970-01-01 was a Thursday.
+    public pure function weekday(day: int) -> int {
+        return Math.mod(day + 3, 7);
+    }
+    // The month (1 = January) and day of the month of a day since
+    // 1970-01-01, proleptic Gregorian (Hinnant's `civil_from_days`).
+    // A named struct: live preview cannot return an anonymous one (t-376).
+    public pure function civil(day: int) -> CivilDate {
+        let z = day + 719468;
+        let doe = z - Math.floor(z / 146097) * 146097;
+        let yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524)
+            - Math.floor(doe / 146096)) / 365);
+        let doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+        let mp = Math.floor((5 * doy + 2) / 153);
+        return {
+            month: mp < 10 ? mp + 3 : mp - 9,
+            day: doy - Math.floor((153 * mp + 2) / 5) + 1,
+        };
+    }
+    // "05" (0..=99).
+    public pure function two-digits(n: int) -> string {
+        return (n < 10 ? "0" : "") + n;
+    }
+}

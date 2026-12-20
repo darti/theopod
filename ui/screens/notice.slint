@@ -10,8 +10,9 @@ import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 import { Banner } from "../components.slint";
 import { Pod, NetworkState, EraseState } from "../pod.slint";
+import { NextAlarm } from "alarm.slint";
 import { Format } from "common.slint";
-import { DayName, NextAlarm } from "alarm.slint";
+import { Tr } from "../tr.slint";
 
 export enum NoticeKind { none, alarm-risk, battery, erase-failed, charging, erasing, offline, connecting }
 
@@ -38,20 +39,30 @@ export global Notices {
         : Pod.network == NetworkState.connecting ? NoticeKind.connecting
         : NoticeKind.none;
     out property <string> text: root.kind == NoticeKind.alarm-risk
-        ? Pod.battery-percent + " % : branche-moi, sinon pas de réveil "
-            + DayName.lower(Pod.alarm-next-day) + " " + Format.time(Pod.alarm-next-minute)
-        : root.kind == NoticeKind.battery ? Pod.battery-percent + " % · branche-moi bientôt"
+        ? Tr.pick(
+            Format.percent(Pod.battery-percent) + " : branche-moi, sinon pas de réveil "
+                + Tr.weekday(Pod.alarm-next-day) + " " + Tr.time(Pod.alarm-next-minute),
+            Format.percent(Pod.battery-percent) + ": plug me in or no alarm on "
+                + Tr.weekday(Pod.alarm-next-day) + " " + Tr.time(Pod.alarm-next-minute))
+        : root.kind == NoticeKind.battery
+            ? Tr.pick(Format.percent(Pod.battery-percent) + " · branche-moi bientôt",
+                Format.percent(Pod.battery-percent) + " · plug me in soon")
         : root.kind == NoticeKind.charging
-            ? (Pod.battery-known ? "En charge · " + Pod.battery-percent + " %" : "En charge")
+            ? (Pod.battery-known
+                ? Tr.pick("En charge · " + Format.percent(Pod.battery-percent), "Charging · " + Format.percent(Pod.battery-percent))
+                : Tr.pick("En charge", "Charging"))
         : root.kind == NoticeKind.erase-failed
-            ? "Suppression des épisodes interrompue"
-        : root.kind == NoticeKind.erasing ? "Suppression des épisodes…"
-        : root.kind == NoticeKind.offline ? "Hors ligne · seuls les épisodes téléchargés se lisent"
-        : root.kind == NoticeKind.connecting ? "Connexion au Wi-Fi…"
+            ? Tr.pick("Suppression des épisodes interrompue", "Episode deletion interrupted")
+        : root.kind == NoticeKind.erasing ? Tr.pick("Suppression des épisodes…", "Deleting episodes…")
+        : root.kind == NoticeKind.offline
+            ? Tr.pick("Hors ligne · seuls les épisodes téléchargés se lisent", "Offline · downloads only")
+        : root.kind == NoticeKind.connecting ? Tr.pick("Connexion au Wi-Fi…", "Connecting to Wi-Fi…")
         : "";
     // Lecture's one-line slot: the ring first, so eliding keeps it.
     out property <string> inline-text: root.kind == NoticeKind.alarm-risk
-        ? "Réveil " + Format.alarm(Pod.alarm-next-day, Pod.alarm-next-minute) + " : branche-moi"
+        ? Tr.pick(
+            "Réveil " + Tr.next-alarm(Pod.alarm-next-day, Pod.alarm-next-minute) + " : branche-moi",
+            "Alarm " + Tr.next-alarm(Pod.alarm-next-day, Pod.alarm-next-minute) + " · plug me in")
         : root.text;
 }
 

@@ -175,6 +175,21 @@ fn erase_state_after_erase_all_is_erasing() {
     assert_that!(erase_state(b.erase_status())).is_equal_to(EraseState::Erasing);
 }
 
+// Regression (t-415): the language chosen in the UI is kept by the backend,
+// pushed back to `Pod.language`, and survives a scenario switch.
+#[test]
+fn language_maps_both_ways_and_survives_a_scenario_switch() {
+    let mut b = backend();
+    assert_that!(language(b.language())).is_equal_to(Language::Fr);
+
+    let (stored, name) = stored_language(Language::En);
+    b.set_language(stored);
+    b.set_scenario(fake::Scenario::NoWifi);
+
+    assert_that!(name).is_equal_to("en");
+    assert_that!(language(b.language())).is_equal_to(Language::En);
+}
+
 // Regression (t-428): the badge total never overflows the contract's `int`.
 #[test]
 fn unplayed_total_saturates_at_i32_max() {

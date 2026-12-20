@@ -1,14 +1,16 @@
-//! Flash store of the known networks, one `sequential-storage` map record.
+//! Flash store of the known networks and the language, two
+//! `sequential-storage` map records.
 
 use core::ops::Range;
 
-use embedded_storage_async::nor_flash::NorFlash;
+use embedded_storage_async::nor_flash::{MultiwriteNorFlash, NorFlash};
 use sequential_storage::cache::{Cache, Uncached};
 use sequential_storage::map::{MapConfig, MapStorage, SerializationError, Value};
 use snafu::Snafu;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::known::KnownNetworks;
+use crate::language::Language;
 use crate::store_codec::{MAX_ENCODED, decode, encode};
 
 /// Scratch size the map needs: one record plus item header, word-padded.
@@ -17,8 +19,12 @@ pub const STORE_BUFFER: usize = 640;
 // Record, item header and word padding fit the scratch buffer.
 const _: () = assert!(MAX_ENCODED + 64 <= STORE_BUFFER);
 
-/// The single map key under which the list is stored.
-const KEY: u8 = 0;
+/// The map key of the known networks.
+const NETWORKS_KEY: u8 = 0;
+/// The map key of the language.
+const LANGUAGE_KEY: u8 = 1;
+/// Layout version of the language record `[version, code]`.
+const LANGUAGE_VERSION: u8 = 1;
 
 /// Why the store failed. Carries no data, so nothing secret can leak.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
@@ -27,8 +33,8 @@ pub enum StoreError {
     /// The flash read, write or erase failed.
     #[snafu(display("flash access failed"))]
     Flash,
-    /// The stored record is not a valid list.
-    #[snafu(display("stored networks are corrupt"))]
+    /// A stored record is not valid.
+    #[snafu(display("stored record is corrupt"))]
     Corrupt,
 }
 
@@ -76,7 +82,7 @@ impl<F: NorFlash> Store<F> {
     pub async fn load(&mut self) -> Result<KnownNetworks, StoreError> {
         let fetched = self
             .map
-            .fetch_item::<&[u8]>(&mut self.buffer[..], &KEY)
+            .fetch_item::<&[u8]>(&mut self.buffer[..], &NETWORKS_KEY)
             .await
             .map_err(map_error);
         let result = match fetched {
@@ -94,7 +100,36 @@ impl<F: NorFlash> Store<F> {
     pub async fn save(&mut self, known: &KnownNetworks) -> Result<(), StoreError> {
         let result = self
             .map
-            .store_item(&mut self.buffer[..], &KEY, &Encoded(known))
+            .store_item(&mut self.buffer[..], &NETWORKS_KEY, &Encoded(known))
+            .await
+            .map_err(map_error);
+        self.buffer.zeroize();
+        result
+    }
+
+    /// Reads the language; `None` when absent or of an unknown code.
+    pub async fn load_language(&mut self) -> Result<Option<Language>, StoreError> {
+        let fetched = self
+            .map
+            .fetch_item::<&[u8]>(&mut self.buffer[..], &LANGUAGE_KEY)
+            .await
+            .map_err(map_error);
+        let result = match fetched {
+            Ok(Some([LANGUAGE_VERSION, code])) => Ok(Language::from_code(*code)),
+            Ok(Some(_)) => Err(StoreError::Corrupt),
+            Ok(None) => Ok(None),
+            Err(error) => Err(error),
+        };
+        self.buffer.zeroize();
+        result
+    }
+
+    /// Replaces the stored language.
+    pub async fn save_language(&mut self, language: Language) -> Result<(), StoreError> {
+        let record = [LANGUAGE_VERSION, language.code()];
+        let result = self
+            .map
+            .store_item(&mut self.buffer[..], &LANGUAGE_KEY, &record.as_slice())
             .await
             .map_err(map_error);
         self.buffer.zeroize();
@@ -104,6 +139,20 @@ impl<F: NorFlash> Store<F> {
     /// Erases the whole range.
     pub async fn erase(&mut self) -> Result<(), StoreError> {
         self.map.erase_all().await.map_err(map_error)
+    }
+}
+
+/// Removal clears bits in place, so it needs a multiwrite flash.
+impl<F: MultiwriteNorFlash> Store<F> {
+    /// Removes the networks and keeps the language.
+    pub async fn remove_networks(&mut self) -> Result<(), StoreError> {
+        let result = self
+            .map
+            .remove_item(&mut self.buffer[..], &NETWORKS_KEY)
+            .await
+            .map_err(map_error);
+        self.buffer.zeroize();
+        result
     }
 }
 

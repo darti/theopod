@@ -6,12 +6,7 @@ import { TextTitle } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Icon, PressArea } from "../components.slint";
 import { Pod, PlaybackState, Episode, DownloadState, WakeEpisode } from "../pod.slint";
-
-// A day of the year, from `Format.civil`.
-export struct CivilDate {
-    month: int,
-    day: int,
-}
+import { Tr } from "../tr.slint";
 
 export global Format {
     // "12:34" (minutes may pass 59: "75:00").
@@ -22,34 +17,44 @@ export global Format {
     }
     // "30 min", rounded, at least 1.
     public pure function minutes(seconds: int) -> string {
-        return max(1, Math.round(seconds / 60)) + " min";
+        // The unit is the same in both languages; it goes through `Tr` so the
+        // scan sees a deliberate choice.
+        return max(1, Math.round(seconds / 60)) + Tr.pick(" min", " min");
+    }
+    // "40 %" / "40%" for a download's progress.
+    public pure function percent(value: int) -> string {
+        return value + Tr.pick(" %", "%");
     }
     // An episode row's meta line: "30 min · reste 17 min", "64 % · 30 min",
-    // "En attente · 30 min"... Offline, a download waits for the network
+    // "En attente · 30 min" ("30 min left", "Queued · 30 min")... Offline, a download waits for the network
     // (t-244).
     public pure function episode-meta(ep: Episode, offline: bool) -> string {
-        return ep.download == DownloadState.failed ? "Échec du téléchargement"
-            : ep.played ? Format.joined("Écouté", Format.length(ep))
-            : offline && ep.download == DownloadState.queued ? Format.joined("Attend le réseau", Format.length(ep))
-            : offline && ep.download == DownloadState.downloading ? "Attend le réseau · " + ep.download-percent + " %"
-            : ep.download == DownloadState.queued ? Format.joined("En attente", Format.length(ep))
-            : ep.download == DownloadState.downloading ? Format.joined(ep.download-percent + " %", Format.length(ep))
+        return ep.download == DownloadState.failed ? Tr.pick("Échec du téléchargement", "Download failed")
+            : ep.played ? Format.joined(Tr.pick("Écouté", "Played"), Format.length(ep))
+            : offline && ep.download == DownloadState.queued ? Format.joined(Tr.pick("Attend le réseau", "Needs network"), Format.length(ep))
+            : offline && ep.download == DownloadState.downloading
+                ? Tr.pick("Attend le réseau · " + Format.percent(ep.download-percent), "Needs network · " + Format.percent(ep.download-percent))
+            : ep.download == DownloadState.queued ? Format.joined(Tr.pick("En attente", "Queued"), Format.length(ep))
+            : ep.download == DownloadState.downloading ? Format.joined(Format.percent(ep.download-percent), Format.length(ep))
             : ep.position-s > 0 && ep.duration-s > 0
-                ? Format.length(ep) + " · reste " + Format.minutes(ep.duration-s - ep.position-s)
+                ? Format.length(ep) + Tr.pick(
+                    " · reste " + Format.minutes(ep.duration-s - ep.position-s),
+                    " · " + Format.minutes(ep.duration-s - ep.position-s) + " left")
             : Format.length(ep);
     }
     // A Playlist Réveil row's state (t-345, mockup 10): "prochain",
     // "Écouté", "Échec", "40 %", "En attente" or "Prêt"; offline, a
     // download waits for the network, as on an episode row.
     public pure function wake-meta(ep: WakeEpisode, offline: bool) -> string {
-        return ep.next ? "prochain"
-            : ep.played ? "Écouté"
-            : ep.download == DownloadState.failed ? "Échec"
-            : offline && ep.download == DownloadState.queued ? "Attend le réseau"
-            : offline && ep.download == DownloadState.downloading ? "Attend le réseau · " + ep.download-percent + " %"
-            : ep.download == DownloadState.queued ? "En attente"
-            : ep.download == DownloadState.downloading ? ep.download-percent + " %"
-            : "Prêt";
+        return ep.next ? Tr.pick("prochain", "next")
+            : ep.played ? Tr.pick("Écouté", "Played")
+            : ep.download == DownloadState.failed ? Tr.pick("Échec", "Failed")
+            : offline && ep.download == DownloadState.queued ? Tr.pick("Attend le réseau", "Needs network")
+            : offline && ep.download == DownloadState.downloading
+                ? Tr.pick("Attend le réseau · " + Format.percent(ep.download-percent), "Needs network · " + Format.percent(ep.download-percent))
+            : ep.download == DownloadState.queued ? Tr.pick("En attente", "Queued")
+            : ep.download == DownloadState.downloading ? Format.percent(ep.download-percent)
+            : Tr.pick("Prêt", "Ready");
     }
     // "30 min", or "" without a duration.
     pure function length(ep: Episode) -> string {
@@ -58,45 +63,6 @@ export global Format {
     // "head · tail", or "head" alone without a tail.
     pure function joined(head: string, tail: string) -> string {
         return tail != "" ? head + " · " + tail : head;
-    }
-    // "mar 7h05" for the next alarm (day 0 = Monday).
-    public pure function alarm(day: int, minute: int) -> string {
-        return ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"][day] + " " + Format.time(minute);
-    }
-    // The status bar's clock (t-351): "7h05", "--h--" until synced, empty
-    // when synced without a time (a backend without a clock) or out of
-    // 0..=1439.
-    public pure function status-clock(synced: bool, minute: int) -> string {
-        return !synced ? "--h--" : minute >= 0 && minute < 1440 ? Format.time(minute) : "";
-    }
-    // The weekday of a day since 1970-01-01 (`Pod.clock-day`), 0 = Monday:
-    // 1970-01-01 was a Thursday.
-    public pure function weekday(day: int) -> int {
-        return Math.mod(day + 3, 7);
-    }
-    // The month (1 = January) and day of the month of a day since
-    // 1970-01-01, proleptic Gregorian (Hinnant's `civil_from_days`).
-    // A named struct: live preview cannot return an anonymous one (t-376).
-    public pure function civil(day: int) -> CivilDate {
-        let z = day + 719468;
-        let doe = z - Math.floor(z / 146097) * 146097;
-        let yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524)
-            - Math.floor(doe / 146096)) / 365);
-        let doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
-        let mp = Math.floor((5 * doy + 2) / 153);
-        return {
-            month: mp < 10 ? mp + 3 : mp - 9,
-            day: doy - Math.floor((153 * mp + 2) / 5) + 1,
-        };
-    }
-    // "7h05" for a minute of the day.
-    public pure function time(minute: int) -> string {
-        let m = Math.mod(minute, 60);
-        return Math.floor(minute / 60) + "h" + Format.two-digits(m);
-    }
-    // "05" (0..=99).
-    public pure function two-digits(n: int) -> string {
-        return (n < 10 ? "0" : "") + n;
     }
 }
 
@@ -122,9 +88,11 @@ export component BackButton inherits Rectangle {
 
 // 56 px screen header: a back target, then a title (none if empty: Lecture
 // puts its banner there, t-319). The whole header goes back: the 56 px disc
-// alone was too small a target (t-312).
+// alone was too small a target (t-312). `has-back: false` drops the back
+// target: the first-boot language choice has nothing to go back to (t-415).
 export component Header inherits Rectangle {
     in property <string> title;
+    in property <bool> has-back: true;
     in property <image> back-icon: Icons.back;
     callback back();
 
@@ -135,14 +103,15 @@ export component Header inherits Rectangle {
         y: 0;
         width: root.width;
         height: root.height;
+        enabled: root.has-back;
         activated => { root.back(); }
     }
 
     HorizontalLayout {
-        padding-left: Theme.s1;
+        padding-left: root.has-back ? Theme.s1 : Theme.screen-margin;
         padding-right: Theme.screen-margin;
         spacing: Theme.s1;
-        VerticalLayout {
+        if root.has-back: VerticalLayout {
             alignment: center;
             BackButton {
                 icon: root.back-icon;

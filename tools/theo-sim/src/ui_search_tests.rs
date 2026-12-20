@@ -17,8 +17,8 @@ use crate::bind_search::{Search, TIMEOUT_PUSHES};
 use crate::{SearchCopy, SearchScreen, SearchState, TextEdit, bind_keyboard};
 
 /// The UI over a fake backend online since boot.
-struct Host {
-    ui: Ui,
+pub(super) struct Host {
+    pub(super) ui: Ui,
     backend: Rc<RefCell<Backend>>,
     search: Rc<Search>,
 }
@@ -29,7 +29,12 @@ impl Host {
     }
 
     fn with(scenario: Scenario) -> Self {
-        let ui = Ui::with(vec![], &[], &[SHOW], PORTRAIT);
+        Self::sized(scenario, PORTRAIT)
+    }
+
+    /// Like `with`, in a window of `size`.
+    pub(super) fn sized(scenario: Scenario, size: PhysicalSize) -> Self {
+        let ui = Ui::with(vec![], &[], &[SHOW], size);
         let mut backend = Backend::new(scenario);
         backend.tick(Duration::from_secs(10));
         let backend = Rc::new(RefCell::new(backend));
@@ -46,7 +51,7 @@ impl Host {
     }
 
     /// `seconds` of fake time, then a push, as the simulator's tick does.
-    fn run(&self, seconds: u64) {
+    pub(super) fn run(&self, seconds: u64) {
         self.backend.borrow_mut().tick(Duration::from_secs(seconds));
         self.push();
     }
@@ -58,7 +63,7 @@ impl Host {
     }
 
     /// Paramètres › Ajouter une émission, from the Accueil.
-    fn open(&self) {
+    pub(super) fn open(&self) {
         self.ui.open_settings();
         self.ui.tap_id("Settings::add-show", 0);
         self.push();
@@ -93,7 +98,7 @@ impl Host {
     }
 
     /// Opens the screen, types `query` and taps ✓, then lets the answer come.
-    fn search(&self, query: &str) {
+    pub(super) fn search(&self, query: &str) {
         self.open();
         self.type_text(query);
         self.ui.tap_id("Keyboard::ok", 0);
@@ -102,7 +107,7 @@ impl Host {
     }
 
     /// How many elements have the id `Search::<name>`.
-    fn count(&self, name: &str) -> usize {
+    pub(super) fn count(&self, name: &str) -> usize {
         ElementHandle::find_by_element_id(&self.ui.window, &format!("Search::{name}")).count()
     }
 
@@ -224,19 +229,22 @@ fn search_copy_is_the_agreed_wording() {
     let host = Host::new();
     let copy = host.ui.window.global::<SearchCopy>();
     let words = [
-        (copy.get_title(), "Ajouter une émission"),
-        (copy.get_submit(), "Rechercher"),
-        (copy.get_searching(), "Recherche…"),
-        (copy.get_add(), "Ajouter"),
-        (copy.get_followed(), "Suivie"),
-        (copy.get_none(), "Aucune émission trouvée"),
+        (copy.invoke_title(), "Ajouter une émission"),
+        (copy.invoke_submit(), "Rechercher"),
+        (copy.invoke_searching(), "Recherche…"),
+        (copy.invoke_add(), "Ajouter"),
+        (copy.invoke_followed(), "Suivie"),
+        (copy.invoke_none(), "Aucune émission trouvée"),
         (
-            copy.get_offline(),
+            copy.invoke_offline(),
             "Pas de Wi-Fi : connecte le pod dans Paramètres › Wi-Fi",
         ),
-        (copy.get_failed(), "La recherche n'a pas abouti"),
-        (copy.get_retry(), "Réessayer"),
-        (copy.get_follow_failed(), "Impossible d'ajouter l'émission"),
+        (copy.invoke_failed(), "La recherche n'a pas abouti"),
+        (copy.invoke_retry(), "Réessayer"),
+        (
+            copy.invoke_follow_failed(),
+            "Impossible d'ajouter l'émission",
+        ),
     ];
     for (shown, wanted) in words {
         assert_that!(shown.to_string()).is_equal_to(wanted.to_owned());

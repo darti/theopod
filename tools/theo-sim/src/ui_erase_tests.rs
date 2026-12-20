@@ -26,7 +26,7 @@ impl Ui {
     /// Opens the confirmation from Paramètres.
     fn ask_erase(&self) {
         self.open_settings();
-        self.tap_id(ROW, 0);
+        self.tap_last_settings_row(ROW);
     }
 
     /// PWR then BOOT twice, the screen probe: from Paramètres they log

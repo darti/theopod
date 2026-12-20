@@ -41,7 +41,10 @@ fn english_settings_rows_in_both_orientations(size: PhysicalSize) {
     ui.open_settings();
     let copy = ui.window.global::<SettingsCopy>();
 
-    assert_that!(ui.count("SettingsRow")).is_equal_to(5);
+    // The first row shows, the last one once the list scrolls (t-452).
+    assert_that!(ui.has_id("Settings::language")).is_true();
+    ui.scroll(10_000.0);
+    assert_that!(ui.has_id("Settings::reset")).is_true();
     assert_that!(both(&ui, |_| copy.invoke_title().to_string()))
         .is_equal_to(pair("Paramètres", "Settings"));
     assert_that!(both(&ui, |_| copy.invoke_language().to_string()))

@@ -23,7 +23,7 @@ impl Ui {
     /// Opens the confirmation from Paramètres.
     fn ask_reset(&self) {
         self.open_settings();
-        self.tap_id(ROW, 0);
+        self.tap_last_settings_row(ROW);
     }
 
     fn pwr_then_boot_twice(&self) {

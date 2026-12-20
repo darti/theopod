@@ -2,7 +2,7 @@
 //! gear before); Wi-Fi opens its screen (t-342, `ui_wifi_tests.rs`),
 //! erasing its confirmation (t-384, `ui_erase_tests.rs`), adding a show its
 //! search (t-343, `ui_search_tests.rs`). PWR and the header go back to the
-//! Accueil; BOOT does nothing.
+//! Accueil; BOOT does nothing. The list scrolls (t-452).
 //!
 //! From the Accueil, BOOT opens Podcasts and a second BOOT the show
 //! (`select-show 1`); on Paramètres both do nothing.
@@ -14,6 +14,13 @@ impl Ui {
     pub(super) fn open_settings(&self) {
         self.go_home();
         self.tap_id("Home::settings", 0);
+    }
+
+    /// Scrolls Paramètres to its end, then taps the row `id` (t-452: the
+    /// last rows sit below the window, clipped until the list scrolls).
+    pub(super) fn tap_last_settings_row(&self, id: &str) {
+        self.scroll(10_000.0);
+        self.tap_id(id, 0);
     }
 }
 
@@ -115,4 +122,26 @@ fn ui_settings_header_tap_goes_back() {
     ui.boot(); // The show.
 
     assert_that!(ui.calls()).is_equal_to(vec!["select-show 1".to_owned()]);
+}
+
+// Regression (t-452): five 80 px rows overflow the 448 px window and the
+// list did not scroll, so Réinitialiser stayed off screen on the board.
+fn last_row_bottom_after_scroll(size: PhysicalSize) -> f32 {
+    let ui = settings_ui(size);
+    ui.open_settings();
+    ui.scroll(10_000.0);
+    let reset = ui.element("Settings::reset", 0);
+    reset.absolute_position().y + reset.size().height
+}
+
+#[test]
+fn ui_settings_scroll_brings_the_last_row_on_screen_in_portrait() {
+    assert_that!(last_row_bottom_after_scroll(PORTRAIT))
+        .is_less_than_or_equal_to(PORTRAIT.height as f32);
+}
+
+#[test]
+fn ui_settings_scroll_brings_the_last_row_on_screen_in_landscape() {
+    assert_that!(last_row_bottom_after_scroll(LANDSCAPE))
+        .is_less_than_or_equal_to(LANDSCAPE.height as f32);
 }

@@ -81,37 +81,40 @@ export component Settings inherits Rectangle {
 
         if root.visible && Notices.kind != NoticeKind.none: Notice { }
 
-        VerticalLayout {
+        // Five rows overflow both orientations: the list scrolls (t-452).
+        Flickable {
             vertical-stretch: 1;
-            alignment: start;
-            padding-left: Theme.list-margin;
-            padding-right: Theme.list-margin;
-            padding-top: Theme.s2;
-            spacing: Theme.s2;
-            language := SettingsRow {
-                icon: Icons.globe;
-                label: SettingsCopy.language();
-                clicked => { root.language(); }
-            }
-            wifi := SettingsRow {
-                icon: Icons.wifi;
-                label: SettingsCopy.wifi();
-                clicked => { root.wifi(); }
-            }
-            add-show := SettingsRow {
-                icon: Icons.plus;
-                label: SettingsCopy.add-show();
-                clicked => { root.add-show(); }
-            }
-            erase := SettingsRow {
-                icon: Icons.close;
-                label: SettingsCopy.erase();
-                clicked => { root.erase(); }
-            }
-            reset := SettingsRow {
-                icon: Icons.alert;
-                label: SettingsCopy.reset();
-                clicked => { root.reset(); }
+            VerticalLayout {
+                alignment: start;
+                padding-left: Theme.list-margin;
+                padding-right: Theme.list-margin;
+                padding-top: Theme.s2;
+                spacing: Theme.s2;
+                language := SettingsRow {
+                    icon: Icons.globe;
+                    label: SettingsCopy.language();
+                    clicked => { root.language(); }
+                }
+                wifi := SettingsRow {
+                    icon: Icons.wifi;
+                    label: SettingsCopy.wifi();
+                    clicked => { root.wifi(); }
+                }
+                add-show := SettingsRow {
+                    icon: Icons.plus;
+                    label: SettingsCopy.add-show();
+                    clicked => { root.add-show(); }
+                }
+                erase := SettingsRow {
+                    icon: Icons.close;
+                    label: SettingsCopy.erase();
+                    clicked => { root.erase(); }
+                }
+                reset := SettingsRow {
+                    icon: Icons.alert;
+                    label: SettingsCopy.reset();
+                    clicked => { root.reset(); }
+                }
             }
         }
     }

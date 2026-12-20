@@ -462,7 +462,7 @@ fn english_erase_opens_in_both_orientations(size: PhysicalSize) {
     let ui = settings_ui(size);
     ui.set_language(Language::En);
     ui.open_settings();
-    ui.tap_id("Settings::erase", 0);
+    ui.tap_last_settings_row("Settings::erase");
 
     assert_that!(ui.has_id("Confirm::confirm-button")).is_true();
     let copy = ui.window.global::<EraseCopy>();
@@ -736,7 +736,7 @@ fn scene_erase(size: PhysicalSize) {
     let ui = settings_ui(size);
     ui.set_language(Language::En);
     ui.open_settings();
-    ui.tap_id("Settings::erase", 0);
+    ui.tap_last_settings_row("Settings::erase");
     snap(&ui, "erase");
 }
 sizes!(scene_erase);

@@ -10,6 +10,8 @@
 //! - [`clear_watchdog_resets_if_healthy`]: forgets watchdog reboots in a
 //!   row once the UI loop has run a while; `Board::init` counts them and
 //!   stops at the cap (t-66).
+//! - [`request_factory_reset`], [`take_factory_reset`]: a reset whose next
+//!   boot wipes the settings and the catalogue (t-445).
 //!
 //! Every reset here is a digital-core reset (`CoreSw`, `CoreMwdt0`), which
 //! keeps RTC fast RAM and so the reboot count; deep sleep powers that RAM
@@ -22,7 +24,9 @@ use esp_hal::{
     time::Duration,
     timer::timg::{MwdtStage, Wdt},
 };
-use theo_drivers::{RebootCap, StartAction, decode_resets, encode_resets};
+use theo_drivers::{
+    RebootCap, StartAction, decode_resets, encode_reset_request, encode_resets, is_reset_request,
+};
 
 /// How long the UI loop may go without feeding the [`Watchdog`], in ms.
 ///
@@ -163,19 +167,30 @@ struct RtcCount(*mut [u32; 2]);
 impl RtcCount {
     /// The stored count, or zero if the pair fails its check.
     fn get(self) -> u32 {
-        // SAFETY: the pointer is to a `static` in RTC fast RAM, valid for
-        // the whole program, read volatile through the raw pointer (no
-        // reference to the `static mut`). Each count has one user at a time
-        // (`Board::init`, then the UI task), and every bit pattern is a
-        // valid `[u32; 2]`.
-        decode_resets(unsafe { self.0.read_volatile() })
+        decode_resets(self.load())
     }
 
     /// Stores `count`; a reset during the write leaves a pair that reads as
     /// zero.
     fn set(self, count: u32) {
-        // SAFETY: as in `get`.
-        unsafe { self.0.write_volatile(encode_resets(count)) };
+        self.store(encode_resets(count));
+    }
+
+    /// The raw pair, whatever it holds.
+    fn load(self) -> [u32; 2] {
+        // SAFETY: the pointer is to a `static` in RTC fast RAM, valid for
+        // the whole program, read volatile through the raw pointer (no
+        // reference to the `static mut`). Each pair has one user at a time
+        // (`Board::init` takes the reset request before the UI task can
+        // store one; `Board::init` then the UI task for the counts), and
+        // every bit pattern is a valid `[u32; 2]`.
+        unsafe { self.0.read_volatile() }
+    }
+
+    /// Stores the raw pair.
+    fn store(self, raw: [u32; 2]) {
+        // SAFETY: as in `load`.
+        unsafe { self.0.write_volatile(raw) };
     }
 }
 
@@ -262,4 +277,32 @@ pub(super) fn count_watchdog_start() -> StartAction {
         }
     }
     start.action
+}
+
+/// A pending factory reset, kept across the software reset that starts it.
+#[esp_hal::ram(unstable(rtc_fast, persistent))]
+static mut FACTORY_RESET: [u32; 2] = [0; 2];
+
+/// Restarts the chip into a factory reset (t-445).
+///
+/// Only the UI task calls it. The next boot's [`take_factory_reset`] sees
+/// the request; nothing is drained first, as LittleFS and redb survive a
+/// cut write.
+pub fn request_factory_reset() -> ! {
+    RtcCount(&raw mut FACTORY_RESET).store(encode_reset_request());
+    esp_hal::system::software_reset()
+}
+
+/// Whether this boot must wipe the settings and the catalogue, once.
+///
+/// `Board::init` calls it right after `esp_hal::init`, before it counts
+/// watchdog starts (and may stop) or mounts the card. Only a software
+/// reset carrying the exact request counts; the request is cleared either
+/// way, before anything is erased, so a reset never repeats.
+#[must_use]
+pub fn take_factory_reset() -> bool {
+    let request = RtcCount(&raw mut FACTORY_RESET);
+    let requested = is_reset_request(request.load());
+    request.store([0; 2]);
+    requested && reset_reason() == Some(SocResetReason::CoreSw)
 }

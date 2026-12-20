@@ -40,13 +40,14 @@ import { Wifi, WifiScreen } from "screens/wifi.slint";
 import { Search, SearchScreen } from "screens/search.slint";
 import { Unfollow } from "screens/unfollow.slint";
 import { EraseAll } from "screens/erase.slint";
+import { Reset } from "screens/reset.slint";
 
 // `welcome` is the language choice of a pod that never had one (first boot);
 // `language` the same list, reached from Paramètres (t-415).
 // `episodes` is an opened show, at the level `Pod` selected (`level`);
 // `unfollow` confirms unfollowing it; `erase` confirms erasing every
-// episode.
-enum Screen { welcome, language, home, library, episodes, unfollow, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi, search, erase }
+// episode; `reset` confirms the factory reset.
+enum Screen { welcome, language, home, library, episodes, unfollow, player, alarm, alarm-day, alarm-period, alarm-playlist, settings, wifi, search, erase, reset }
 enum Level { years, months, episodes }
 
 export component MainWindow inherits Window {
@@ -198,7 +199,7 @@ export component MainWindow inherits Window {
         } else if (root.screen == Screen.unfollow) {
             // Annuler holds the focus: BOOT never deletes.
             root.screen = Screen.episodes;
-        } else if (root.screen == Screen.erase) {
+        } else if (root.screen == Screen.erase || root.screen == Screen.reset) {
             // Annuler holds the focus here too.
             root.screen = Screen.settings;
         } else if (root.screen == Screen.home) {
@@ -245,7 +246,7 @@ export component MainWindow inherits Window {
             root.screen = Screen.settings;
         } else if (root.screen == Screen.unfollow) {
             root.screen = Screen.episodes;
-        } else if (root.screen == Screen.erase) {
+        } else if (root.screen == Screen.erase || root.screen == Screen.reset) {
             root.screen = Screen.settings;
         } else if (root.screen == Screen.episodes) {
             if (root.level == Level.years) {
@@ -530,6 +531,7 @@ export component MainWindow inherits Window {
                     root.screen = Screen.search;
                 }
                 erase => { root.screen = Screen.erase; }
+                reset => { root.screen = Screen.reset; }
             }
             language-list := LanguageList {
                 // Explicit bounds: a screen's layout constraints must not reach
@@ -573,6 +575,26 @@ export component MainWindow inherits Window {
                     Notices.erase-closed = false;
                     Pod.erase-all();
                     root.screen = Screen.home;
+                }
+            }
+            // Built only while shown (ADR-0060). The firmware restarts at
+            // once; the welcome is what the restarted pod shows (the
+            // simulator stays running).
+            if root.screen == Screen.reset: reset := Reset {
+                // Explicit bounds: a screen's layout constraints must not reach
+                // the window, whose width picks the layout (`wide`): a binding loop.
+                min-width: 0px;
+                max-width: 100000px;
+                preferred-width: 0px;
+                horizontal-stretch: 1;
+                min-height: 0px;
+                max-height: 100000px;
+                preferred-height: 0px;
+                vertical-stretch: 1;
+                cancel => { root.screen = Screen.settings; }
+                confirm => {
+                    Pod.factory-reset();
+                    root.screen = Screen.welcome;
                 }
             }
             wifi := Wifi {

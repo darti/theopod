@@ -131,6 +131,7 @@ async fn main(spawner: Spawner) {
         wifi,
         flash,
         usb,
+        factory_reset,
     } = Board::init().await;
     device::battery::start(spawner, pmic).await;
     device::rtc::start(spawner, rtc).await;
@@ -138,7 +139,7 @@ async fn main(spawner: Spawner) {
     #[cfg(not(feature = "audio-bench"))]
     device::spawn_audio(spawner);
     // One flash read before the first frame: the language the UI starts in.
-    let language = device::settings::open(flash).await;
+    let language = device::settings::open(flash, factory_reset).await;
     match device::settings::run() {
         Ok(task) => spawner.spawn(task),
         Err(error) => log::error!("settings: task not spawned: {error:?}"),

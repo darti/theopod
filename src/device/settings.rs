@@ -79,10 +79,11 @@ struct Region {
 /// Opens the store on the `data/nvs` partition and reads the language.
 ///
 /// `None` when no language is stored, or when the store is unusable or
-/// unreadable (logged; nothing is erased). Call once, before [`run`]: the
-/// flash peripheral is consumed. Writes park the second core for their
-/// duration (`multicore_auto_park`).
-pub async fn open(flash: esp_hal::peripherals::FLASH<'static>) -> Option<Language> {
+/// unreadable (logged; nothing is erased). `erase` (a factory reset,
+/// t-445) first erases the whole store: networks and language. Call once,
+/// before [`run`]: the flash peripheral is consumed. Writes park the second
+/// core for their duration (`multicore_auto_park`).
+pub async fn open(flash: esp_hal::peripherals::FLASH<'static>, erase: bool) -> Option<Language> {
     let region = bind(flash)?;
     // Free at start. Placed before the read: a region kept by value across
     // the await would sit in `main`'s static future for good.
@@ -91,6 +92,12 @@ pub async fn open(flash: esp_hal::peripherals::FLASH<'static>) -> Option<Languag
         return None;
     };
     let region = store.insert(region);
+    if erase {
+        match region.store.erase().await {
+            Ok(()) => log::warn!("factory reset: settings erased"),
+            Err(error) => log::error!("factory reset: settings erase failed: {error:?}"),
+        }
+    }
     let language = match region.store.load_language().await {
         Ok(language) => language,
         Err(StoreError::Corrupt) => {

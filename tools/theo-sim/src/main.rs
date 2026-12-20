@@ -470,6 +470,19 @@ fn main() -> Result<(), slint::PlatformError> {
     if std::env::var_os("THEO_SIM_WELCOME").is_some_and(|value| value == "1") {
         device.global::<Pod>().set_language_chosen(false);
     }
+    // Réinitialiser l'appareil (t-445): the firmware restarts into a blank
+    // pod; the simulator resets its backend and shows the welcome again.
+    device.global::<Pod>().on_factory_reset({
+        let backend = backend.clone();
+        let device = device.as_weak();
+        move || {
+            eprintln!("factory-reset");
+            backend.borrow_mut().factory_reset();
+            if let Some(device) = device.upgrade() {
+                device.global::<Pod>().set_language_chosen(false);
+            }
+        }
+    });
     let search = bind_search::Search::install(&device.global::<Pod>());
     bind_search::Search::connect(&search, &backend, &device);
     bind_keyboard::connect_edit(&device.global::<TextEdit>());

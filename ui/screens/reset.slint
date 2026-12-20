@@ -1,0 +1,42 @@
+// Réinitialiser l'appareil (t-445, ADR-0063): a development tool that
+// restarts the pod into a blank state. Réinitialiser calls
+// `Pod.factory-reset`; the firmware restarts at once, and the next boot
+// erases the Wi-Fi networks, the language and the catalogue.
+//
+// Focus and cancelling as in Supprimer tous les épisodes (confirm.slint).
+// It does not wait for the card: without one, only the settings go.
+
+import { Icons } from "../icons.slint";
+import { Confirm } from "confirm.slint";
+import { Tr } from "../tr.slint";
+
+// The question's texts, for the UI tests.
+export global ResetCopy {
+    public pure function title() -> string {
+        return Tr.pick("Réinitialiser", "Reset");
+    }
+    // A no-break space before "?" in French.
+    public pure function question() -> string {
+        return Tr.pick("Réinitialiser l'appareil\u{a0}?", "Reset the device?");
+    }
+    public pure function body() -> string {
+        return Tr.pick(
+            "Réseaux Wi-Fi, langue, émissions et épisodes seront effacés. L'appareil redémarre.",
+            "Wi-Fi networks, language, shows and episodes will be erased. The device restarts.");
+    }
+    public pure function cancel() -> string {
+        return Tr.pick("Annuler", "Cancel");
+    }
+    public pure function confirm() -> string {
+        return Tr.pick("Réinitialiser", "Reset");
+    }
+}
+
+export component Reset inherits Confirm {
+    title: ResetCopy.title();
+    question: ResetCopy.question();
+    body: ResetCopy.body();
+    cancel-label: ResetCopy.cancel();
+    confirm-label: ResetCopy.confirm();
+    confirm-icon: Icons.close;
+}

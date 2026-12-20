@@ -197,3 +197,44 @@ fn redb_refusal_text_matches_not_redb() {
         "{error}"
     );
 }
+
+#[test]
+fn reformatted_region_opens_without_shows_or_episodes() {
+    // Regression (t-445): the factory reset formats a used region at boot;
+    // the next open must start from an empty catalogue with fresh ids.
+    let image = Image::new();
+    let mut cat = image.create();
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    let show = cat
+        .follow("https://rss-rf.aerion.me/rss/aaaaaaaa-f1f7-4725-8380-e428893eb93b")
+        .unwrap();
+    let episode = cat
+        .upsert(
+            show,
+            EpisodeMetadata {
+                guid: Some("g"),
+                title: "t",
+                enclosure: "https://x/a.mp3",
+                description: None,
+                published: None,
+                enclosure_bytes: None,
+                duration_seconds: None,
+            },
+            &mut scratch,
+        )
+        .unwrap();
+    drop(cat);
+
+    RegionBackend::format(&mut image.disk.clone()).unwrap();
+
+    let mut cat = image.reopen();
+    assert!(cat.next_subscription(None).unwrap().is_none());
+    assert!(cat.get(episode.id, &mut scratch).unwrap().is_none());
+    let page = cat.scan(None, &mut scratch, |_| ()).unwrap();
+    assert_eq!(page.records, 0);
+    assert_eq!(
+        cat.follow("https://rss-rf.aerion.me/rss/bbbbbbbb-f1f7-4725-8380-e428893eb93b")
+            .unwrap(),
+        show
+    );
+}

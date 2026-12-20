@@ -75,6 +75,7 @@ pub(super) async fn mount_owner(
     legacy: Geometry,
     podcasts: &mut Option<Psram<PodcastOwner>>,
     allocated: bool,
+    wipe: bool,
 ) -> Result<Option<Rc<MediaFs>>, Error> {
     let mut first = [0; 512];
     let mut second = [0; 512];
@@ -92,6 +93,9 @@ pub(super) async fn mount_owner(
                     log::warn!("microSD layout version is unknown to this firmware")
                 }
                 _ => log::warn!("microSD layout refused: {error:?}"),
+            }
+            if wipe {
+                log::error!("factory reset: catalogue not erased, layout refused");
             }
             return Err(Error::Corrupt);
         }
@@ -117,9 +121,23 @@ pub(super) async fn mount_owner(
     };
     *podcasts = None;
     match database {
-        Some((db, media, layout)) if allocated => open_podcasts(db, media, layout, podcasts).await,
-        Some(_) => log::warn!("podcasts offline: PSRAM scratch allocation failed"),
-        None => log::info!("podcasts offline: existing whole-card LittleFS preserved"),
+        Some((mut db, media, layout)) if allocated => {
+            if wipe_catalogue(wipe, &mut db) {
+                open_podcasts(db, media, layout, podcasts).await;
+            }
+        }
+        Some(_) => {
+            log::warn!("podcasts offline: PSRAM scratch allocation failed");
+            if wipe {
+                log::error!("factory reset: catalogue not erased, no PSRAM scratch");
+            }
+        }
+        None => {
+            log::info!("podcasts offline: existing whole-card LittleFS preserved");
+            if wipe {
+                log::error!("factory reset: catalogue not erased, card not v3");
+            }
+        }
     }
     if is_disabled() {
         return Err(Error::Io);
@@ -149,6 +167,26 @@ fn mount_logs(
         return Ok(fs);
     }
     littlefs::mount_for_writes(storage, geometry)
+}
+
+/// Formats the catalogue region when `wipe` asks; false if that failed.
+///
+/// A failed format leaves podcasts offline for this boot rather than
+/// reopening the catalogue the factory reset meant to erase (t-445).
+fn wipe_catalogue(wipe: bool, db: &mut RegionIo<CardIo>) -> bool {
+    if !wipe {
+        return true;
+    }
+    match RegionBackend::<RegionIo<CardIo>>::format(db) {
+        Ok(()) => {
+            log::warn!("factory reset: catalogue erased");
+            true
+        }
+        Err(error) => {
+            log::error!("factory reset: catalogue format failed ({error:?}); podcasts offline");
+            false
+        }
+    }
 }
 
 /// Open the catalogue and media units; a failure leaves podcasts offline.

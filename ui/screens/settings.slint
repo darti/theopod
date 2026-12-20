@@ -1,6 +1,7 @@
 // Paramètres (t-341), opened from the Accueil's tile: Langue (t-415), Wi-Fi
-// (t-342), adding a show (t-343, search.slint) and erasing every episode
-// (t-384, its confirmation in erase.slint).
+// (t-342), adding a show (t-343, search.slint), erasing every episode
+// (t-384, its confirmation in erase.slint) and the factory reset (t-445,
+// reset.slint).
 //
 // Focus: none. BOOT does nothing; PWR and the header go back to the
 // Accueil.
@@ -58,6 +59,9 @@ export global SettingsCopy {
     public pure function erase() -> string {
         return Tr.pick("Supprimer tous les épisodes", "Delete all episodes");
     }
+    public pure function reset() -> string {
+        return Tr.pick("Réinitialiser l'appareil", "Reset the device");
+    }
 }
 
 export component Settings inherits Rectangle {
@@ -67,6 +71,7 @@ export component Settings inherits Rectangle {
     callback wifi();
     callback add-show();
     callback erase();
+    callback reset();
 
     VerticalLayout {
         header := Header {
@@ -102,6 +107,11 @@ export component Settings inherits Rectangle {
                 icon: Icons.close;
                 label: SettingsCopy.erase();
                 clicked => { root.erase(); }
+            }
+            reset := SettingsRow {
+                icon: Icons.alert;
+                label: SettingsCopy.reset();
+                clicked => { root.reset(); }
             }
         }
     }

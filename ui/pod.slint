@@ -243,6 +243,9 @@ export global Pod {
     // episodes published later download. A call while one runs restarts it,
     // covering the episodes imported since. Without a card it fails.
     callback erase-all();
+    // Réinitialiser l'appareil (t-445, ADR-0063): the firmware restarts at
+    // once and the next boot erases the settings and the catalogue.
+    callback factory-reset();
     // Where `erase-all` stands (t-394). `failed`: the request was lost or
     // refused (no card, storage error), the card is out while erasing, or
     // erase steps fail (the backend retries them, back to `erasing` once

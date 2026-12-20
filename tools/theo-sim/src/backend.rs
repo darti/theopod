@@ -230,6 +230,12 @@ impl Backend {
         self.language = language;
     }
 
+    /// Restarts as a blank pod (t-445): no show, no episode, the default
+    /// language and Wi-Fi, as after the firmware's factory reset.
+    pub fn factory_reset(&mut self) {
+        *self = Self::new(Scenario::EmptyLibrary);
+    }
+
     /// Advances simulated time, applying whole seconds one at a time.
     ///
     /// While asleep only the wall clock and the alarm run: the device is

@@ -99,7 +99,7 @@ pub use self::expander::{TouchError, TouchResetError};
 pub use self::i2c_bus::{I2cBus, I2cDevice};
 pub use self::restart::{
     WATCHDOG_TIMEOUT_MS, Watchdog, clear_display_resets, clear_watchdog_resets_if_healthy,
-    display_resets, log_start_cause, reset_for_display,
+    display_resets, log_start_cause, request_factory_reset, reset_for_display,
 };
 pub use self::sd::{
     SdStatus, SdStorage, init_error_message as sd_init_error_message,
@@ -239,6 +239,9 @@ pub struct Board {
     /// Internal flash: the network task keeps the known networks on it.
     pub flash: esp_hal::peripherals::FLASH<'static>,
     pub usb: esp_hal::peripherals::USB_DEVICE<'static>,
+    /// This boot wipes the settings; the boot mount in `init` has already
+    /// formatted the catalogue, when it could.
+    pub factory_reset: bool,
 }
 
 impl fmt::Debug for Board {
@@ -250,6 +253,7 @@ impl fmt::Debug for Board {
             .field("touch", &self.touch)
             .field("imu", &self.imu.is_some())
             .field("watchdog", &self.watchdog)
+            .field("factory_reset", &self.factory_reset)
             .finish()
     }
 }
@@ -285,6 +289,12 @@ impl Board {
         logging::init();
         log::info!("firmware init");
         let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CPU_CLOCK));
+        // Before the watchdog cap may stop this boot, and before the mount
+        // formats the catalogue for it (t-445).
+        let factory_reset = restart::take_factory_reset();
+        if factory_reset {
+            log::warn!("factory reset: wiping the settings and the catalogue");
+        }
         // PSRAM is registered first, so general allocations (redb's page
         // cache above all, ADR-0022) land in PSRAM; esp-radio and esp-rtos
         // request `Internal` memory explicitly and keep the internal heap.
@@ -412,7 +422,7 @@ impl Board {
                 watchdog.feed();
                 match embassy_time::with_timeout(
                     embassy_time::Duration::from_secs(2),
-                    sd::mount(device),
+                    sd::mount(device, factory_reset),
                 )
                 .await
                 {
@@ -437,6 +447,10 @@ impl Board {
                 (None, SdStatus::InitFailed(cause))
             }
         };
+        if factory_reset && sd.is_none() {
+            // The request is already cleared: confirming again finishes it.
+            log::error!("factory reset: no storage this boot, catalogue maybe not erased");
+        }
         watchdog.feed();
         if let Some(volume) = sd.as_mut()
             && !matches!(
@@ -562,6 +576,7 @@ impl Board {
             wifi: peripherals.WIFI,
             flash: peripherals.FLASH,
             usb: peripherals.USB_DEVICE,
+            factory_reset,
         }
     }
 }

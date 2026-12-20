@@ -199,8 +199,11 @@ pub async fn init(
     Ok(SdStorage { _private: () })
 }
 
-pub async fn mount(mut storage: SdStorage) -> Result<SdStorage, Error> {
-    storage.request_done(Command::Mount, MOUNT_BUDGET).await?;
+/// Mounts the card; `wipe` formats its catalogue first (factory reset).
+pub async fn mount(mut storage: SdStorage, wipe: bool) -> Result<SdStorage, Error> {
+    storage
+        .request_done(Command::Mount { wipe }, MOUNT_BUDGET)
+        .await?;
     Ok(storage)
 }
 
@@ -373,7 +376,7 @@ async fn owner(
         let kind = request.command.kind();
         #[cfg(feature = "sd-check")]
         let label = match &request.command {
-            Command::Mount => "mount",
+            Command::Mount { .. } => "mount",
             Command::Domain(_) => "podcast",
             Command::Append(..) => "append",
             Command::Tail => "tail",
@@ -403,12 +406,14 @@ async fn owner(
             Err(Error::Io)
         } else {
             match request.command {
-                Command::Mount => match card.take() {
+                Command::Mount { wipe } => match card.take() {
                     Some(card) => {
                         let allocated = !scratch.is_empty();
-                        match in_psram(|| mount_owner(card, geometry, &mut podcasts, allocated))
-                            .await
-                            .unwrap_or(Err(Error::Io))
+                        match in_psram(|| {
+                            mount_owner(card, geometry, &mut podcasts, allocated, wipe)
+                        })
+                        .await
+                        .unwrap_or(Err(Error::Io))
                         {
                             Ok(logs) => {
                                 volume = logs;

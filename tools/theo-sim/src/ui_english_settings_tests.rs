@@ -41,7 +41,7 @@ fn english_settings_rows_in_both_orientations(size: PhysicalSize) {
     ui.open_settings();
     let copy = ui.window.global::<SettingsCopy>();
 
-    assert_that!(ui.count("SettingsRow")).is_equal_to(4);
+    assert_that!(ui.count("SettingsRow")).is_equal_to(5);
     assert_that!(both(&ui, |_| copy.invoke_title().to_string()))
         .is_equal_to(pair("Paramètres", "Settings"));
     assert_that!(both(&ui, |_| copy.invoke_language().to_string()))
@@ -51,6 +51,8 @@ fn english_settings_rows_in_both_orientations(size: PhysicalSize) {
         .is_equal_to(pair("Ajouter une émission", "Add a show"));
     assert_that!(both(&ui, |_| copy.invoke_erase().to_string()))
         .is_equal_to(pair("Supprimer tous les épisodes", "Delete all episodes"));
+    assert_that!(both(&ui, |_| copy.invoke_reset().to_string()))
+        .is_equal_to(pair("Réinitialiser l'appareil", "Reset the device"));
 }
 sizes!(english_settings_rows_in_both_orientations);
 

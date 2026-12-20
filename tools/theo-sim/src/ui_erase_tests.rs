@@ -18,9 +18,9 @@ use super::*;
 use crate::EraseState;
 
 const ROW: &str = "Settings::erase";
-const CONFIRM: &str = "EraseAll::confirm-button";
-const CANCEL: &str = "EraseAll::cancel-button";
-const HEADER: &str = "EraseAll::header";
+const CONFIRM: &str = "Confirm::confirm-button";
+const CANCEL: &str = "Confirm::cancel-button";
+const HEADER: &str = "Confirm::header";
 
 impl Ui {
     /// Opens the confirmation from Paramètres.

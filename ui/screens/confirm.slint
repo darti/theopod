@@ -1,0 +1,74 @@
+// A destructive question from Paramètres (t-384, t-445): a title, the
+// question, what it erases, Annuler and the confirming button.
+//
+// Focus: Annuler, so BOOT cannot confirm by mistake; the confirming button
+// is touch only. The header and 30 s after opening cancel: a timeout never
+// erases. BOOT and PWR are the main window's (they cancel too).
+
+import { Theme } from "../theme.slint";
+import { TextTitle, TextBody } from "../text.slint";
+import { Button } from "../components.slint";
+import { Header } from "common.slint";
+
+export component Confirm inherits Rectangle {
+    in property <string> title;
+    in property <string> question;
+    in property <string> body;
+    in property <string> cancel-label;
+    in property <string> confirm-label;
+    in property <image> confirm-icon;
+    // False greys the confirming button out (Supprimer waits for the card).
+    in property <bool> ready: true;
+    callback cancel();
+    callback confirm();
+
+    // Left open, the question gives up: a timeout never erases.
+    Timer {
+        interval: 30s;
+        running: root.visible;
+        triggered => { root.cancel(); }
+    }
+
+    VerticalLayout {
+        header := Header {
+            title: root.title;
+            back => { root.cancel(); }
+        }
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding-left: Theme.screen-margin;
+            padding-right: Theme.screen-margin;
+            padding-top: Theme.s4;
+            padding-bottom: Theme.s4;
+            spacing: Theme.s3;
+            TextTitle {
+                text: root.question;
+                wrap: word-wrap;
+            }
+            TextBody {
+                text: root.body;
+                color: Theme.galet;
+                wrap: word-wrap;
+            }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: Theme.s3;
+                cancel-button := Button {
+                    horizontal-stretch: 1;
+                    text: root.cancel-label;
+                    focused: true;
+                    clicked => { root.cancel(); }
+                }
+                confirm-button := Button {
+                    horizontal-stretch: 1;
+                    text: root.confirm-label;
+                    has-icon: true;
+                    icon: root.confirm-icon;
+                    outline: Theme.corail;
+                    enabled: root.ready;
+                    clicked => { root.confirm(); }
+                }
+            }
+        }
+    }
+}

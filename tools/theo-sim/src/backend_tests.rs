@@ -672,6 +672,18 @@ fn backend_scenario_switch_resets_everything() {
     assert_that!(snapshot(&same)).is_equal_to(snapshot(&Backend::new(Scenario::Normal)));
 }
 
+#[test]
+fn backend_factory_reset_restores_initial_state() {
+    let mut b = online(Scenario::Normal);
+    b.play(FRESH);
+    b.set_language(theo_wifi::Language::En);
+    b.tick(Duration::from_millis(1_500));
+    b.factory_reset();
+    assert_that!(snapshot(&b)).is_equal_to(snapshot(&Backend::new(Scenario::EmptyLibrary)));
+    assert_that!(b.shows().is_empty()).is_true();
+    assert_that!(b.language()).is_equal_to(theo_wifi::Language::Fr);
+}
+
 // Regression (t-209): a long press stops the pod; playback is paused and the
 // backend is frozen while asleep, so waking has no position jump.
 #[test]

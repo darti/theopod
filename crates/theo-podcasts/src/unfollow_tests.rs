@@ -542,3 +542,50 @@ fn purge_forgets_the_rest_of_the_show_before_waiting_on_a_lease() {
     }
     assert_eq!(cat.subscription_rows(a), 0);
 }
+
+#[test]
+fn reformatted_region_frees_every_media_unit() {
+    // Regression (t-445): the factory reset formats only the catalogue
+    // region; the media units must come back free from the empty catalogue.
+    use crate::{unit_media::UnitMedia, units::UNIT_SECTORS};
+    use allocator_api2::alloc::Global;
+    const UNITS: u32 = 64;
+    let image = Image::new();
+    let mut cat = image.create();
+    let mut media = UnitMedia::open_in(
+        &mut cat,
+        Disk::counting(UNITS * UNIT_SECTORS),
+        UNITS,
+        Global,
+    )
+    .unwrap();
+    let free = block_on(media.space(&mut cat)).unwrap().free;
+    let a = follow(&mut cat, 1);
+    let id = episode(&mut cat, a, 1, false);
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    cat.transition_audio(id, AudioState::Queued, &mut scratch)
+        .unwrap();
+    cat.transition_audio(id, AudioState::Downloading, &mut scratch)
+        .unwrap();
+    block_on(async {
+        media.reset_temp(&mut cat, id, None).await.unwrap();
+        media.append_temp(&mut cat, id, &[7; 512]).await.unwrap();
+        media.publish_temp(&mut cat, id).await.unwrap();
+    });
+    cat.finish_download(id, 512, &mut scratch).unwrap();
+    assert!(block_on(media.space(&mut cat)).unwrap().free < free);
+    drop((media, cat));
+
+    theo_storage::redb_backend::RegionBackend::format(&mut image.disk.clone()).unwrap();
+
+    let mut cat = image.reopen();
+    let mut media = UnitMedia::open_in(
+        &mut cat,
+        Disk::counting(UNITS * UNIT_SECTORS),
+        UNITS,
+        Global,
+    )
+    .unwrap();
+    assert_eq!(block_on(media.space(&mut cat)).unwrap().free, free);
+    assert_eq!(cat.episode_rows(id), 0);
+}

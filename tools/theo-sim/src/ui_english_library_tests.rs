@@ -464,7 +464,7 @@ fn english_erase_opens_in_both_orientations(size: PhysicalSize) {
     ui.open_settings();
     ui.tap_id("Settings::erase", 0);
 
-    assert_that!(ui.has_id("EraseAll::confirm-button")).is_true();
+    assert_that!(ui.has_id("Confirm::confirm-button")).is_true();
     let copy = ui.window.global::<EraseCopy>();
     assert_that!(copy.get_title().as_str()).is_equal_to("Delete all");
     assert_that!(copy.get_question().as_str()).is_equal_to("Delete all episodes?");

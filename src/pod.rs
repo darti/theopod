@@ -322,6 +322,10 @@ fn connect(
             selector.select(|_| Selected::NONE);
         }
     });
+    // Restarts at once: the next boot wipes the settings and the catalogue.
+    // The closure turns the `-> !` function into the `()` callback Slint
+    // expects.
+    pod.on_factory_reset(|| crate::device::request_factory_reset());
     let s = state.clone();
     pod.on_erase_all(move || {
         // Queued first: a dropped erase leaves playback be. The walk starts

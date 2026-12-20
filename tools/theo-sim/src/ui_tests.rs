@@ -73,6 +73,9 @@ mod unfollow;
 #[path = "ui_erase_tests.rs"]
 mod erase;
 
+#[path = "ui_reset_tests.rs"]
+mod reset;
+
 #[path = "ui_volume_tests.rs"]
 mod volume;
 
@@ -434,6 +437,8 @@ impl Ui {
         pod.on_unfollow(move |id| log.borrow_mut().push(format!("unfollow {id}")));
         let log = calls.clone();
         pod.on_erase_all(move || log.borrow_mut().push("erase-all".to_owned()));
+        let log = calls.clone();
+        pod.on_factory_reset(move || log.borrow_mut().push("factory-reset".to_owned()));
 
         window.show().expect("show the main window");
         Self {

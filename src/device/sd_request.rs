@@ -9,7 +9,10 @@ use theo_storage::{littlefs::LogTail, scope::RequestKind};
 pub type PodcastRequest = super::Psram<runtime::Command>;
 pub(super) enum Command {
     Domain(PodcastRequest),
-    Mount,
+    /// The boot mount; `wipe` formats the catalogue first (t-445).
+    Mount {
+        wipe: bool,
+    },
     Append(Vec<u8>, LogTarget),
     Tail,
     #[cfg(feature = "sd-check")]
@@ -34,7 +37,7 @@ impl LogTarget {
 impl Command {
     pub(super) fn kind(&self) -> RequestKind {
         match self {
-            Self::Mount => RequestKind::Mount,
+            Self::Mount { .. } => RequestKind::Mount,
             Self::Domain(_) => RequestKind::Podcast,
             Self::Append(..) | Self::Tail => RequestKind::Log,
             #[cfg(feature = "sd-check")]

@@ -171,7 +171,7 @@ fn ui_home_erase_goes_home() {
     let ui = home(PORTRAIT);
     ui.tap_id(SETTINGS, 0);
     ui.tap_id("Settings::erase", 0);
-    ui.tap_id("EraseAll::confirm-button", 0);
+    ui.tap_id("Confirm::confirm-button", 0);
     assert_that!(ui.home_shown()).is_true();
     ui.boot(); // Podcasts.
     ui.boot(); // The show.

@@ -101,7 +101,8 @@ impl<D: SectorIo> RegionBackend<D> {
     ///
     /// Copy 0 gets generation 1 and length 0; copy 1 is zeroed (invalid),
     /// so a copy left by an earlier use cannot outrank the new record.
-    /// Destructive; explicit provisioning only (ADR-0021).
+    /// Destructive: explicit provisioning (ADR-0021) or a factory reset
+    /// (t-445) only.
     pub fn format(device: &mut D) -> Result<(), DeviceError> {
         device.write_sector(0, &record(1, 0, true))?;
         device.write_sector(1, &[0; SECTOR_SIZE])?;

@@ -1,6 +1,6 @@
 # ADR-0062: Keep the TLS time in the RTC
 
-- Status: Accepted; board check pending
+- Status: Accepted; board check passed 2026-12-20
 - Date: 2026-12-20
 - Related: t-444, t-343 (seen on the board), t-239 (NTP); amends
   ADR-0018 (time trust) and ADR-0035 (RTC kept out of TLS); keeps
@@ -61,3 +61,9 @@ In the main firmware, nothing wrote the RTC yet.
 - Board check: send `TIME`, reboot without USB data (power off, then on
   battery or a charger), check `rtc: trusted time … from the clock`, a sync
   and a search.
+
+## Board check (2026-12-20)
+
+After one USB `TIME` (`rtc: clock set to 1797764483`), a hardware power-off
+(PWR held past OFFLEVEL) and a power-on with no `TIME`, the pod logged
+`rtc: trusted time 1797766317 from the clock`, then synced and searched.

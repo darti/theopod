@@ -19,7 +19,7 @@
 | [0015](0015-correct-ekv-publication-and-describe-sd-regions.md) | Correct EKV publication and describe checked SD regions | Local correction and descriptor API accepted; ekv parts amended by ADR-0022 |
 | [0016](0016-prove-shared-storage-and-linked-network-feasibility.md) | Prove shared storage and linked network feasibility | Software feasibility verified; firmware activation pending; audio authorities amended by ADR-0033 |
 | [0017](0017-store-bounded-podcast-identity-and-state.md) | Store bounded podcast identity and local state in EKV | Host catalogue implemented; ekv storage amended by ADR-0022, restart-only downloads by ADR-0029 |
-| [0018](0018-integrate-podcast-background-services.md) | Integrate bounded podcast background services | Implemented in software; hardware validation pending; SD HAL ownership amended by ADR-0023, audio authorities by ADR-0033, Wi-Fi credentials by ADR-0051 |
+| [0018](0018-integrate-podcast-background-services.md) | Integrate bounded podcast background services | Implemented in software; hardware validation pending; SD HAL ownership amended by ADR-0023, audio authorities by ADR-0033, Wi-Fi credentials by ADR-0051, time trust by ADR-0062 |
 | [0019](0019-prepare-littlefs-at-mount-and-cache-sector-reads.md) | Prepare LittleFS at mount and cache sector reads | Implemented; board-verified on a log-only volume |
 | [0020](0020-store-media-in-raw-allocation-units.md) | Store media in raw allocation units and isolate failures per scope | Implemented in software; hardware validation pending |
 | [0021](0021-provision-layout-v2-on-the-device.md) | Provision layout v2 on the device | Amended by ADR-0022 (layout v3) |
@@ -36,7 +36,7 @@
 | [0032](0032-prune-from-the-largest-subscription.md) | Prune from the largest subscription | Accepted; amends ADR-0030 |
 | [0033](0033-trust-the-proxycast-audio-origin.md) | Trust the proxycast audio origin | Accepted; amends ADR-0016 and ADR-0018 |
 | [0034](0034-simulate-the-ui-on-the-host.md) | Simulate the UI on the host | Accepted; amended by ADR-0061 |
-| [0035](0035-poll-the-pmic-and-wake-on-the-rtc-timer.md) | Poll the PMIC and wake on the RTC timer | Accepted; board checks pending; amends ADR-0008 |
+| [0035](0035-poll-the-pmic-and-wake-on-the-rtc-timer.md) | Poll the PMIC and wake on the RTC timer | Accepted; board checks pending; amends ADR-0008; RTC for TLS amended by ADR-0062 |
 | [0036](0036-compute-the-alarm-in-a-pure-crate.md) | Compute the alarm in a pure crate | Accepted |
 | [0037](0037-ui-design-system-for-the-software-renderer.md) | UI design system for the software renderer | Accepted; amended by ADR-0043, ADR-0044 |
 | [0038](0038-name-the-fault-that-takes-podcasts-offline.md) | Name the fault that takes podcasts offline | Accepted; board check pending |
@@ -62,3 +62,4 @@
 | [0059](0059-search-shows-on-aerion-me.md) | Search shows on aerion.me | Accepted; board check pending |
 | [0060](0060-rare-screens-built-on-demand.md) | Rare screens built on demand | Accepted; board check pending |
 | [0061](0061-translate-the-interface-in-slint.md) | Translate the interface in Slint | Accepted; board check pending; amends ADR-0034, ADR-0051 |
+| [0062](0062-keep-the-tls-time-in-the-rtc.md) | Keep the TLS time in the RTC | Accepted; board check pending; amends ADR-0018, ADR-0035 |

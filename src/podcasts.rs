@@ -1,5 +1,5 @@
 //! Local command/status hooks over USB serial, and the podcast tasks.
-use crate::device::{network, storage};
+use crate::device::{network, rtc, storage};
 use embassy_executor::Spawner;
 use embassy_time::Timer;
 use esp_hal::{
@@ -126,7 +126,7 @@ async fn setup(usb: USB_DEVICE<'static>) {
             if let Some(command) = input.push(byte) {
                 let result = match command {
                     Ok(SetupCommand::Time(unix)) => {
-                        network::trusted_time(unix);
+                        rtc::set(unix);
                         Ok(())
                     }
                     Ok(SetupCommand::Follow(feed)) => follow(feed).await,

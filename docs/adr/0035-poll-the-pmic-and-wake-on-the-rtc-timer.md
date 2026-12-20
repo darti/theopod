@@ -49,7 +49,8 @@ the ESP32-S3-Touch-AMOLED-1.8 V2 allows. The evidence, with sources, is in
   alarm until the next USB time. Once set, the RTC time has no expiry for
   the UI and the alarm; anyone with USB access can move it, as ADR-0018
   already accepts for its own time.
-- The RTC time never reaches TLS: it is not passed to the certificate
+- Amended by ADR-0062: the RTC time now seeds TLS after a reboot.
+  Originally: the RTC time never reaches TLS: it is not passed to the certificate
   check and does not extend ADR-0018's 24 h expiry; only a fresh USB UTC
   does. Trusting the RTC for TLS is a non-goal. ADR-0018 is unchanged,
   only clarified: its USB time keeps feeding TLS, the RTC feeds the rest.

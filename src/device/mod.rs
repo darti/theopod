@@ -56,6 +56,7 @@ pub(crate) mod player;
 mod pmic_probe;
 mod psram_tx_buf;
 mod restart;
+pub mod rtc;
 mod sd;
 pub(crate) mod settings;
 mod sleep;
@@ -231,6 +232,8 @@ pub struct Board {
     pub watchdog: Watchdog,
     /// Battery and USB power, for [`battery::start`] (t-272).
     pub pmic: battery::Pmic,
+    /// Wall clock, for [`rtc::start`] (ADR-0062).
+    pub rtc: rtc::Rtc,
     pub wifi: esp_hal::peripherals::WIFI<'static>,
     /// Internal flash: the network task keeps the known networks on it.
     pub flash: esp_hal::peripherals::FLASH<'static>,
@@ -554,6 +557,7 @@ impl Board {
             sd_status,
             watchdog,
             pmic: battery::Pmic::new(I2cDevice::new(i2c)),
+            rtc: rtc::Rtc::new(I2cDevice::new(i2c)),
             wifi: peripherals.WIFI,
             flash: peripherals.FLASH,
             usb: peripherals.USB_DEVICE,

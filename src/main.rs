@@ -127,11 +127,13 @@ async fn main(spawner: Spawner) {
         sd_status,
         mut watchdog,
         pmic,
+        rtc,
         wifi,
         flash,
         usb,
     } = Board::init().await;
     device::battery::start(spawner, pmic).await;
+    device::rtc::start(spawner, rtc).await;
     device::spawn_storage(spawner, sd);
     #[cfg(not(feature = "audio-bench"))]
     device::spawn_audio(spawner);

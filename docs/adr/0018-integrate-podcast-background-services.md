@@ -100,7 +100,8 @@ chosen on the device and stored in the internal flash.) The
 USB receive-only command channel supplies trusted current UTC after every boot/
 sleep, follows, mark-read, sync, retry and phase status. UTC advances by monotonic
 uptime and expires after24h. It is never read from a card, build date, HTTP header
-or unauthenticated time server. The crypto RNG is registered only while the RF
+or unauthenticated time server. (Amended by ADR-0062: the PCF85063A, written only from this USB
+time, seeds it again after a reboot.) The crypto RNG is registered only while the RF
 entropy source is active after a successful station connection.
 
 Every connection verifies hostname, pinned publisher root, certificate dates,

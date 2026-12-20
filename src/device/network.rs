@@ -56,6 +56,7 @@ pub fn retry() {
     SPACE.store(true, Ordering::Release);
     sync();
 }
+/// Trusts `unix` for TLS for 24 h: from USB `TIME` or the RTC (ADR-0062).
 pub fn trusted_time(unix: u32) {
     TRUST_CHANGED.store(true, Ordering::Release);
     UTC_AT.store(Instant::now().as_secs() as u32, Ordering::Release);
@@ -144,7 +145,8 @@ impl TlsClock for Clock {
         let unix = UTC.load(Ordering::Acquire);
         let elapsed =
             (Instant::now().as_secs() as u32).wrapping_sub(UTC_AT.load(Ordering::Acquire));
-        // Trusted setup is per powered session, with a bounded24h lifetime.
+        // A seed (USB `TIME`, or the RTC it set) lasts 24 h; the RTC
+        // keeper seeds again before that (ADR-0018, ADR-0062).
         if unix == 0 || elapsed > 86400 {
             None
         } else {

@@ -13,7 +13,8 @@ every type holding one zeroes it on drop (`zeroize`).
 - `session` (+ `session_rules`): `Session`, the connection state machine
   shared by the simulator and the firmware. `Request`s, `Event`s and
   `tick_minute` go in, `Actions` (`StartScan`, `Connect`, `Disconnect`,
-  `Save`) and a `View` come out. One attempt at a time, manual or auto; only
+  `Save`, `RestartRadio`) and a `View` come out. Offline, `DEAF_SCANS`
+  scans in a row that hear nothing restart the radio (ADR-0064). One attempt at a time, manual or auto; only
   a manual attempt that gets DHCP is stored; a refused known network is
   skipped by auto attempts for the session. Not tied to the store.
 - `language`: `Language` (`Fr`, `En`) and its stable flash code.

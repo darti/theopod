@@ -42,6 +42,7 @@ use crate::device::{
     settings::{self, SaveError},
 };
 
+mod diag;
 mod esp;
 use esp::{failure_event, station};
 
@@ -164,7 +165,7 @@ struct Radio<'a, 'c> {
     stack: Stack<'a>,
     session: Session,
     link: Link,
-    /// Actions not run yet, in order; `StartScan` and `Save` coalesce.
+    /// Actions not run yet, in order; `StartScan`, `Save` and `RestartRadio` coalesce.
     pending: heapless::Vec<Action, 8>,
     /// Last `Busy` fed to the session.
     busy: bool,
@@ -174,12 +175,19 @@ struct Radio<'a, 'c> {
     handled: u32,
 }
 
-/// Appends `actions` to `pending`, coalescing `StartScan` and `Save`.
+/// Appends `actions` to `pending`, coalescing `StartScan`, `Save` and
+/// `RestartRadio`.
 fn enqueue(pending: &mut heapless::Vec<Action, 8>, actions: Actions) {
     for action in actions {
         let duplicate = match action {
             Action::StartScan => pending.iter().any(|a| matches!(a, Action::StartScan)),
             Action::Save => pending.iter().any(|a| matches!(a, Action::Save)),
+            Action::RestartRadio => {
+                // A scan queued before the restart would run on the deaf
+                // radio and swallow the rescan the session sends after it.
+                pending.retain(|a| !matches!(a, Action::StartScan));
+                pending.iter().any(|a| matches!(a, Action::RestartRadio))
+            }
             _ => false,
         };
         if duplicate {
@@ -198,6 +206,7 @@ pub(super) async fn serve(
     controller: &mut WifiController<'_>,
     stack: Stack<'_>,
 ) -> Result<(), Error> {
+    diag::install();
     let (session, first_scan) = start(settings::load_networks().await);
     let mut radio = Radio {
         controller,
@@ -253,6 +262,12 @@ impl Radio<'_, '_> {
                 Either3::Second(event) => self.link_changed(event).await,
                 Either3::Third(()) => {
                     ticks += 1;
+                    #[cfg(feature = "wifi-scan-stress")]
+                    if ticks.is_multiple_of(diag::STRESS_TICKS) && matches!(self.link, Link::Up) {
+                        // Dropped by the link watch, as a router's drop.
+                        log::warn!("wifi: stress drop");
+                        let _ = with_timeout(LEAVE, self.controller.disconnect_async()).await;
+                    }
                     if ticks >= TICKS_PER_MINUTE {
                         ticks = 0;
                         let actions = self.session.tick_minute();
@@ -397,6 +412,14 @@ impl Radio<'_, '_> {
                 let _cut = job::abort_job().await;
                 self.leave().await;
             }
+            Action::RestartRadio => {
+                let _cut = job::abort_job().await;
+                self.leave().await;
+                match self.controller.restart() {
+                    Ok(()) => log::warn!("wifi: radio restarted, it heard nothing"),
+                    Err(error) => log::warn!("wifi: radio restart failed: {error:?}"),
+                }
+            }
             Action::Connect {
                 ssid,
                 passphrase,
@@ -413,6 +436,7 @@ impl Radio<'_, '_> {
         let config = ScanConfig::default()
             .with_max(SCAN_MAX)
             .with_scan_type(SCAN_DWELL);
+        log::debug!("wifi: scan start");
         match with_timeout(SCAN, self.controller.scan_async(&config)).await {
             Ok(Ok(found)) => {
                 log::info!("wifi: scan found {} access point(s)", found.len());

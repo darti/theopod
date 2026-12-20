@@ -227,6 +227,8 @@ default-target = "riscv32imac-unknown-none-elf"
 ignored = ["esp-rom-sys"]
 
 [features]
+# Theo diagnostic (t-453): slices and reports the blob's forever waits.
+wait-watch = []
 __docs_build = []
 __has_unstable_feature_enabled = []
 ble = [

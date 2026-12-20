@@ -9,6 +9,14 @@ use crate::nearby::{Away, MAX_NEARBY, Nearby};
 /// Most access points one scan reports.
 pub const MAX_SEEN: usize = 32;
 
+/// Scans in a row that hear nothing or fail before the radio restarts.
+///
+/// After a drop the radio once stayed deaf for over 30 minutes, its own
+/// network included (t-453); offline, scans run once a minute, so a deaf
+/// radio restarts within three. Where nothing is in range, it restarts
+/// every three minutes, which costs a scan's time.
+pub const DEAF_SCANS: u8 = 3;
+
 /// Connection state shown by the Settings screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -112,6 +120,8 @@ pub enum Action {
     Disconnect,
     /// Write the known networks to flash.
     Save,
+    /// Stop and start the radio: it heard nothing for [`DEAF_SCANS`] scans.
+    RestartRadio,
 }
 
 impl fmt::Debug for Action {
@@ -126,6 +136,7 @@ impl fmt::Debug for Action {
                 .finish(),
             Self::Disconnect => f.write_str("Disconnect"),
             Self::Save => f.write_str("Save"),
+            Self::RestartRadio => f.write_str("RestartRadio"),
         }
     }
 }
@@ -212,6 +223,8 @@ pub struct Session {
     save_deferred: bool,
     /// A save failed and is retried on the next minute tick.
     save_retry: bool,
+    /// Scans in a row that heard nothing or failed.
+    deaf_scans: u8,
 }
 
 /// Appends `action`; three slots cover the longest list (Disconnect, Save,
@@ -239,6 +252,7 @@ impl Session {
             busy: false,
             save_deferred: false,
             save_retry: false,
+            deaf_scans: 0,
         }
     }
 
@@ -271,12 +285,22 @@ impl Session {
     pub fn event(&mut self, event: Event) -> Actions {
         let mut actions = Actions::new();
         match event {
-            Event::ScanDone(seen) => self.scan_done(seen, &mut actions),
+            Event::ScanDone(seen) => {
+                let restart = self.deaf(seen.is_empty(), &mut actions);
+                self.scan_done(seen, &mut actions);
+                if restart {
+                    self.rescan(&mut actions);
+                }
+            }
             Event::ScanFailed => {
+                let restart = self.deaf(true, &mut actions);
                 self.scanning = false;
                 // Without a scan the target cannot be found.
                 if self.in_phase(&[Phase::Scanning]) {
                     self.fail(Failure::Unreachable);
+                }
+                if restart {
+                    self.rescan(&mut actions);
                 }
             }
             Event::Associated => {
@@ -395,6 +419,25 @@ impl Session {
         if !self.scanning {
             self.scan(actions);
         }
+    }
+
+    /// Counts a scan that heard nothing; emits `RestartRadio` at
+    /// [`DEAF_SCANS`] in a row, and says so (the caller rescans after).
+    ///
+    /// Only offline: while joined the radio hears its network, and a
+    /// restart would cut a working link for a busy or timed-out scan.
+    fn deaf(&mut self, heard_nothing: bool, actions: &mut Actions) -> bool {
+        if !heard_nothing || self.current.is_some() {
+            self.deaf_scans = 0;
+            return false;
+        }
+        self.deaf_scans += 1;
+        if self.deaf_scans < DEAF_SCANS {
+            return false;
+        }
+        self.deaf_scans = 0;
+        push(actions, Action::RestartRadio);
+        true
     }
 
     /// Emits `Save` now, after `Busy(false)`, or never without flash.

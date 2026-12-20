@@ -34,6 +34,8 @@ pub use language::Language;
 pub use nearby::{Away, MAX_NEARBY, Nearby, away, bars, nearby};
 pub use pending::Pending;
 pub use screen::{Held, Link, MAX_ROWS, Row, Shade, Shown, connect_request, link, row_key};
-pub use session::{Action, Actions, Event, Failure, MAX_SEEN, Request, Session, State, View};
+pub use session::{
+    Action, Actions, DEAF_SCANS, Event, Failure, MAX_SEEN, Request, Session, State, View,
+};
 #[cfg(feature = "store")]
 pub use store::{STORE_BUFFER, Store, StoreError};

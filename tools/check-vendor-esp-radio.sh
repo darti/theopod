@@ -48,7 +48,7 @@ else
 fi
 {
     sed -n '/^## Change/,/^## /p' "$work/note" |
-        sed -n 's/^- `\(src\/[A-Za-z0-9_/-]*\.rs\)`.*/\1/p'
+        sed -n -e 's/^- `\(src\/[A-Za-z0-9_/-]*\.rs\)`.*/\1/p' -e 's/^- `\(Cargo\.toml\)`.*/\1/p'
     echo THEO-PATCH.md
     echo .cargo_vcs_info.json
 } | sort -u > "$work/allowed"

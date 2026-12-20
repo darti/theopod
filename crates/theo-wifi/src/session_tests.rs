@@ -32,6 +32,7 @@ fn show(actions: &Actions) -> Vec<String> {
             ),
             Action::Disconnect => "Disconnect".to_owned(),
             Action::Save => "Save".to_owned(),
+            Action::RestartRadio => "RestartRadio".to_owned(),
         })
         .collect()
 }
@@ -496,3 +497,6 @@ mod failure;
 
 #[path = "session_away_tests.rs"]
 mod away_tests;
+
+#[path = "session_deaf_tests.rs"]
+mod deaf_tests;

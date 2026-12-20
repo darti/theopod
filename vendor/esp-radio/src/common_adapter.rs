@@ -71,8 +71,14 @@ pub unsafe extern "C" fn semphr_delete(semphr: *mut c_void) {
 /// *************************************************************************
 #[ram]
 pub unsafe extern "C" fn semphr_take(semphr: *mut c_void, tick: u32) -> i32 {
+    // Read first: any call before it overwrites the return address.
+    #[cfg(feature = "wait-watch")]
+    let caller = crate::wait_caller!();
     trace!(">>>> semphr_take {:?} block_time_tick {}", semphr, tick);
-    sem_take(semphr, blob_ticks_to_micros(tick))
+    #[cfg(feature = "wait-watch")]
+    return crate::compat::semaphore::sem_take_from(semphr, blob_ticks_to_micros(tick), caller);
+    #[cfg(not(feature = "wait-watch"))]
+    return sem_take(semphr, blob_ticks_to_micros(tick));
 }
 
 #[ram]
@@ -545,10 +551,15 @@ pub unsafe extern "C" fn queue_send_to_back(
     item: *mut c_void,
     block_time_tick: u32,
 ) -> i32 {
-    crate::compat::queue::queue_send_to_back(
+    #[cfg(feature = "wait-watch")]
+    let caller = crate::wait_caller!();
+    #[cfg(not(feature = "wait-watch"))]
+    let caller = 0;
+    crate::compat::queue::queue_send_to_back_from(
         queue.cast(),
         item,
         blob_ticks_to_micros(block_time_tick),
+        caller,
     )
 }
 
@@ -599,7 +610,16 @@ pub unsafe extern "C" fn queue_recv(
     item: *mut c_void,
     block_time_ms: u32,
 ) -> i32 {
-    crate::compat::queue::queue_receive(queue.cast(), item, blob_ticks_to_micros(block_time_ms))
+    #[cfg(feature = "wait-watch")]
+    let caller = crate::wait_caller!();
+    #[cfg(not(feature = "wait-watch"))]
+    let caller = 0;
+    crate::compat::queue::queue_receive_from(
+        queue.cast(),
+        item,
+        blob_ticks_to_micros(block_time_ms),
+        caller,
+    )
 }
 
 pub unsafe extern "C" fn queue_recv_from_isr(

@@ -164,6 +164,10 @@ if let Ok(controller) = BleConnector::new(peripherals.BT, Default::default()) {}
         ble or wifi."
     )
 )]
+#![cfg_attr(
+    all(target_arch = "xtensa", feature = "wait-watch"),
+    feature(asm_experimental_arch)
+)]
 #![cfg_attr(docsrs, feature(doc_cfg, custom_inner_attributes, proc_macro_hygiene))]
 
 #[macro_use]
@@ -242,6 +246,8 @@ mod interrupt_dispatch;
 mod radio_clocks;
 mod refcount;
 mod time;
+#[cfg(feature = "wait-watch")]
+pub mod wait_watch;
 
 #[cfg(feature = "wifi")]
 pub mod wifi;

@@ -45,8 +45,8 @@ network task (see `calibration-sd-logging.md`).
 without); `ui/pod.slint` is the UI <-> firmware contract (see ADR-0034).
 Never flash or monitor (`flash`, `monitor`, `run`, `flash-monitor`,
 `flash-dump`, `monitor-log`, `monitor-passive`, `sleep-check`, `pmic-probe`,
-`imu-calibrate`, `stack-watch`, `sd-provision-v3` (erases the card),
-`watchdog-*`) without an explicit request.
+`imu-calibrate`, `stack-watch`, `wifi-wait-watch`, `sd-provision-v3` (erases
+the card), `watchdog-*`) without an explicit request.
 
 ## Read when (docs/agents/)
 

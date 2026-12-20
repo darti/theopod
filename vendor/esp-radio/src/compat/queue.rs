@@ -26,6 +26,16 @@ pub(crate) fn queue_delete(queue: *mut c_void) {
 }
 
 pub(crate) fn queue_send_to_back(queue: *mut c_void, item: *const c_void, tick: u32) -> i32 {
+    queue_send_to_back_from(queue, item, tick, 0)
+}
+
+/// [`queue_send_to_back`] for the blob's `caller` (t-453, `wait-watch`).
+pub(crate) fn queue_send_to_back_from(
+    queue: *mut c_void,
+    item: *const c_void,
+    tick: u32,
+    _caller: usize,
+) -> i32 {
     trace!(
         "queue_send queue {:?} item {:x} tick {}",
         queue, item as usize, tick
@@ -41,7 +51,12 @@ pub(crate) fn queue_send_to_back(queue: *mut c_void, item: *const c_void, tick: 
         Some(tick)
     };
 
-    unsafe { handle.send_to_back(item.cast(), timeout) as i32 }
+    #[cfg(feature = "wait-watch")]
+    return crate::wait_watch::wait("queue-send", queue as usize, _caller, timeout, |t| unsafe {
+        handle.send_to_back(item.cast(), t)
+    }) as i32;
+    #[cfg(not(feature = "wait-watch"))]
+    return unsafe { handle.send_to_back(item.cast(), timeout) as i32 };
 }
 
 pub(crate) fn queue_try_send_to_back_from_isr(
@@ -82,6 +97,16 @@ pub(crate) fn queue_send_to_front(queue: *mut c_void, item: *const c_void, tick:
 }
 
 pub(crate) fn queue_receive(queue: *mut c_void, item: *mut c_void, tick: u32) -> i32 {
+    queue_receive_from(queue, item, tick, 0)
+}
+
+/// [`queue_receive`] for the blob's `caller` (t-453, `wait-watch`).
+pub(crate) fn queue_receive_from(
+    queue: *mut c_void,
+    item: *mut c_void,
+    tick: u32,
+    _caller: usize,
+) -> i32 {
     trace!("queue_recv {:?} item {:?} tick {}", queue, item, tick);
 
     let ptr = unwrap!(QueuePtr::new(queue.cast()), "queue is null");
@@ -94,7 +119,12 @@ pub(crate) fn queue_receive(queue: *mut c_void, item: *mut c_void, tick: u32) ->
         Some(tick)
     };
 
-    unsafe { handle.receive(item.cast(), timeout) as i32 }
+    #[cfg(feature = "wait-watch")]
+    return crate::wait_watch::wait("queue-recv", queue as usize, _caller, timeout, |t| unsafe {
+        handle.receive(item.cast(), t)
+    }) as i32;
+    #[cfg(not(feature = "wait-watch"))]
+    return unsafe { handle.receive(item.cast(), timeout) as i32 };
 }
 
 pub(crate) fn queue_try_receive_from_isr(

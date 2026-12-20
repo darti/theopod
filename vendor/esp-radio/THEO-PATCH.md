@@ -52,14 +52,38 @@ has the same code.
   The warning only exists with the `log-04` feature, which the firmware
   leaves off (t-182), so `HealLog` also keeps a running total, exposed as
   `esp_radio::wifi::tx_heals()`; the firmware logs it after each job.
+- `src/wifi/mod.rs` also adds `WifiController::restart()` (t-453): stop
+  then start, keeping mode and configuration, then set the TX power
+  again, to recover a deaf radio (ADR-0064). It starts even when the stop
+  fails.
+- `src/wait_watch.rs` (new, t-453 diagnostic, feature `wait-watch`, off
+  in normal builds): runs the blob's forever waits as 1 s slices and
+  reports each empty slice to a firmware hook with the blob's caller
+  (read from `a0`, so a call inlined into the adapter reports its own
+  caller). `src/wifi/mod.rs` also marks `esp_wifi_scan_start` entry and
+  exit for the same hook.
+- `src/compat/semaphore.rs`: `sem_take_from` carries that caller (t-453).
+  Without the feature every `_from` variant behaves as upstream.
+- `src/compat/queue.rs`: `queue_receive_from`, `queue_send_to_back_from`
+  (t-453).
+- `src/compat/mutex.rs`: `mutex_lock_from` (t-453).
+- `src/common_adapter.rs`: `semphr_take`, `queue_send_to_back` and
+  `queue_recv` pass their caller (t-453).
+- `src/wifi/os_adapter/mod.rs`: `mutex_lock` passes its caller (t-453).
+- `src/lib.rs`: `pub mod wait_watch` and `asm_experimental_arch`, both
+  under the feature (t-453).
+- `Cargo.toml`: the `wait-watch` feature (t-453).
+- Remove the `wait-watch` bullets and their code once t-453's watchdog
+  reset is explained or has not recurred for a month of use.
 
 ## Drift check
 
 `just vendor-check` (`tools/check-vendor-esp-radio.sh`, CI job "Vendor
 check", t-178) downloads the upstream version above, checks its sha256,
-and fails if any file differs other than the paths that start a bullet of
-the "Change" section, this note and the dropped `.cargo_vcs_info.json`. It
-also fails if the root `Cargo.toml` no longer patches esp-radio to this
+and fails if any file differs other than the paths (`src/…rs` or
+`Cargo.toml`) that start a bullet of the "Change" section, this note and
+the dropped `.cargo_vcs_info.json`. It also fails if the root
+`Cargo.toml` no longer patches esp-radio to this
 directory. Start a "Change" bullet with each new patched file, or the
 check fails. On pull requests the allowed paths come from this note on
 the base branch, so a new patched file needs its bullet merged first. It
@@ -72,4 +96,5 @@ Remove the `[patch.crates-io]` entry and this directory once upstream
 esp-radio no longer lets a missing tx-done callback block TX for good. Then
 re-run the board download test from t-172. Do not update this copy in
 place to a newer upstream version: vendor that version afresh and port the
-change.
+change. `WifiController::restart()` (t-453) must be ported too, or
+replaced by an upstream way to stop and start the driver.

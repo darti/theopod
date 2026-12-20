@@ -326,7 +326,11 @@ pub unsafe extern "C" fn mutex_delete(mutex: *mut c_void) {
 ///
 /// *************************************************************************
 pub unsafe extern "C" fn mutex_lock(mutex: *mut c_void) -> i32 {
-    crate::compat::mutex::mutex_lock(mutex)
+    #[cfg(feature = "wait-watch")]
+    let caller = crate::wait_caller!();
+    #[cfg(not(feature = "wait-watch"))]
+    let caller = 0;
+    crate::compat::mutex::mutex_lock_from(mutex, caller)
 }
 
 /// **************************************************************************

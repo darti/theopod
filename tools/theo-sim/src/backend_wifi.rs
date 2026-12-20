@@ -250,8 +250,9 @@ impl FakeWifi {
                     ssid, passphrase, ..
                 } => self.join(&ssid, &passphrase),
                 // R6: events carry no attempt id, so the radio drops the
-                // outcome of the attempt it leaves.
-                Action::Disconnect => self
+                // outcome of the attempt it leaves. The simulated radio
+                // never goes deaf; a restart leaves as a disconnect does.
+                Action::Disconnect | Action::RestartRadio => self
                     .pending
                     .retain(|p| !matches!(p.report, Report::Attempt(_))),
                 Action::Save => {

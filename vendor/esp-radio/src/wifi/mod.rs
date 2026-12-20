@@ -1375,7 +1375,12 @@ pub(crate) fn wifi_start_scan(
         coex_background_scan: false,
     };
 
-    unsafe { esp_wifi_scan_start(&scan_config, block) }
+    #[cfg(feature = "wait-watch")]
+    crate::wait_watch::mark("esp_wifi_scan_start in", 0);
+    let result = unsafe { esp_wifi_scan_start(&scan_config, block) };
+    #[cfg(feature = "wait-watch")]
+    crate::wait_watch::mark("esp_wifi_scan_start out", result);
+    result
 }
 
 mod private {
@@ -3231,6 +3236,29 @@ ignored."
     #[instability::unstable]
     pub fn set_max_tx_power(&mut self, power: i8) -> Result<(), WifiError> {
         esp_wifi_result!(unsafe { esp_wifi_set_max_tx_power(power) })
+    }
+
+    /// Stops and starts the driver, keeping its mode and configuration.
+    ///
+    /// Theo addition (t-453): after a drop the radio once heard no network
+    /// at all until restarted; stopping turns the PHY off, starting
+    /// powers and calibrates it again. Leave any network first.
+    ///
+    /// Starts even when stopping fails, so a failed stop never leaves the
+    /// driver down; returns the first error. The TX power, which `new` sets
+    /// after the first start, is set again.
+    pub fn restart(&mut self) -> Result<(), WifiError> {
+        let stopped = Self::stop_impl();
+        set_access_point_state(WifiAccessPointState::Starting);
+        set_station_state(WifiStationState::Starting);
+        let started = esp_wifi_result!(unsafe { esp_wifi_start() });
+        if started.is_err() {
+            set_access_point_state(WifiAccessPointState::Stopped);
+            set_station_state(WifiStationState::Stopped);
+        }
+        stopped?;
+        started?;
+        esp_wifi_result!(unsafe { esp_wifi_set_max_tx_power(20) })
     }
 
     fn stop_impl() -> Result<(), WifiError> {

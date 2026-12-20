@@ -1,6 +1,6 @@
 # ADR-0063: Factory reset at the next boot
 
-- Status: Accepted; board check pending
+- Status: Accepted; checked on the board 2026-12-20 (main 4e69fa0)
 - Date: 2026-12-20
 - Related: t-445; ADR-0009 (watchdog), ADR-0015 (catalogue never reset at
   boot), ADR-0021 (provisioning), ADR-0051 (settings in flash), ADR-0060

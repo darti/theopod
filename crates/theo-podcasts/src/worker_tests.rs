@@ -133,15 +133,19 @@ fn io(image: &Image, responses: &[Transfer]) -> Io {
 fn io_with(image: &Image, enclosures: [&str; 2], responses: &[Transfer]) -> Io {
     let mut cat = image.create();
     let mut scratch = [0; MAX_RECORD_BYTES];
-    for (guid, enclosure) in ["one", "two"].into_iter().zip(enclosures) {
+    let show = cat
+        .follow("https://rss-rf.aerion.me/rss/00000000-0000-0000-0000-000000000001")
+        .unwrap();
+    // Episode 1 is the newest: the window offers it first.
+    for ((guid, enclosure), published) in ["one", "two"].into_iter().zip(enclosures).zip([2, 1]) {
         cat.upsert(
-            SubscriptionId(1),
+            show,
             EpisodeMetadata {
                 guid: Some(guid),
                 title: guid,
                 enclosure,
                 description: None,
-                published: None,
+                published: Some(published),
                 enclosure_bytes: Some(4),
                 duration_seconds: None,
             },
@@ -404,4 +408,60 @@ fn download_start_that_never_progresses_stops_at_the_step_bound() {
     let result = block_on(download_one(&mut io, &mut None));
     assert_eq!(result, Err(Error::Protocol));
     assert_eq!(io.starts, MAX_PENDING_STEPS + 1);
+}
+
+// Regression (t-463): a long run of read episodes ends a reply without a
+// job; the worker resumes from its cursor instead of ending the pass.
+#[test]
+fn download_one_loops_on_a_bounded_reply() {
+    use crate::runtime::JobCursor;
+    struct Bounded {
+        replies: VecDeque<Reply>,
+        asked: std::vec::Vec<Option<JobCursor>>,
+    }
+    impl DownloadIo for Bounded {
+        async fn command(&mut self, command: Command) -> Result<Reply, Error> {
+            if let Command::NextJob(after) = command {
+                self.asked.push(after);
+            }
+            self.replies.pop_front().ok_or(Error::Protocol)
+        }
+        async fn transfer(&mut self, _: &str) -> Result<(), Error> {
+            Ok(())
+        }
+        fn refused(&mut self, _: EpisodeId, _: &str, _: crate::network_policy::Error) {
+            unreachable!("the enclosure is allowed")
+        }
+    }
+    let cursor = |taken| JobCursor {
+        show: SubscriptionId(1),
+        below: None,
+        taken,
+    };
+    let job = crate::download::DownloadJob {
+        id: EpisodeId(7),
+        enclosure: MEDIA.try_into().unwrap(),
+        expected_bytes: None,
+    };
+    let mut io = Bounded {
+        replies: VecDeque::from([
+            Reply::Job {
+                job: None,
+                after: Some(cursor(0)),
+                done: false,
+            },
+            Reply::Job {
+                job: Some(job),
+                after: Some(cursor(1)),
+                done: false,
+            },
+            Reply::Ready,
+            Reply::Downloaded(crate::download::DownloadOutcome::Complete),
+        ]),
+        asked: std::vec::Vec::new(),
+    };
+    let mut after = None;
+    assert_eq!(block_on(download_one(&mut io, &mut after)), Ok(true));
+    assert_eq!(io.asked, [None, Some(cursor(0))]);
+    assert_eq!(after, Some(cursor(1)));
 }

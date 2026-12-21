@@ -190,3 +190,14 @@ fn setup_parses_search_query() {
     let long = std::format!("SEARCH {}", "a".repeat(65));
     assert!(parse(&long).is_err());
 }
+
+#[test]
+fn setup_parse_download_takes_an_episode_id() {
+    assert!(matches!(
+        parse("DOWNLOAD 42"),
+        Ok(SetupCommand::Download(crate::catalogue::EpisodeId(42)))
+    ));
+    assert!(parse("DOWNLOAD").is_err());
+    assert!(parse("DOWNLOAD x").is_err());
+    assert!(parse("DOWNLOAD 0").is_err());
+}

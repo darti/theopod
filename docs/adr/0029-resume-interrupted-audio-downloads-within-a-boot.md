@@ -73,3 +73,9 @@ strong `ETag`.
   enclosure's redirect chain: it is a public file's tag, not a credential.
 - The request headers come from `network_policy::request_headers`, a pure
   host-tested function; a range is never sent without a validator.
+
+## 2026-12-21: a tapped episode never discards the kept partial (t-463, ADR-0066)
+
+`NextJob` offers the kept partial before a tapped (`Want`) episode, and a
+tap never cuts the running download. Tapping the kept partial's own
+episode simply resumes it.

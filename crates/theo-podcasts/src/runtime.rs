@@ -19,6 +19,8 @@ use heapless::{String, Vec};
 use theo_storage::future::apart;
 /// Most feed bytes one `SyncChunk` carries; the owner may consume fewer.
 pub const FEED_CHUNK: usize = 4096;
+/// Taps remembered for `NextJob` (t-463); a ninth forgets the oldest.
+pub const MAX_WANTED: usize = 8;
 /// Feed bytes, inline: the owner consumes them in parts (`Reply::Consumed`).
 pub type FeedChunk = Vec<u8, FEED_CHUNK>;
 /// Allocator owning an [`AudioChunk`]; PSRAM on the board.
@@ -57,7 +59,12 @@ pub enum Command {
     },
     SyncChunk(FeedChunk),
     SyncEnd,
-    NextJob(Option<EpisodeId>),
+    NextJob(Option<JobCursor>),
+    /// Download this unread episode next, after the one in flight (t-463):
+    /// `Done` (queued and wanted, or already downloading) or `Rejected`
+    /// (unknown, read, downloaded, or of an unfollowed or erasing show),
+    /// which changes nothing.
+    Want(EpisodeId),
     DownloadStart(DownloadJob),
     /// The `Range` start and `If-Range` validator of the started download.
     DownloadRange,
@@ -172,7 +179,7 @@ pub enum Reply {
     },
     Job {
         job: Option<DownloadJob>,
-        after: Option<EpisodeId>,
+        after: Option<JobCursor>,
         done: bool,
     },
     Ready,
@@ -276,6 +283,9 @@ pub struct Runtime<M: MediaStore> {
     download: Option<DownloadSession>,
     /// The partial kept for a same-boot resume (t-156), in place.
     resume: Resume,
+    /// The episodes the listener asked for, oldest tap first: each offered
+    /// once, by `NextJob` after the kept partial (t-463).
+    wanted: heapless::Deque<EpisodeId, MAX_WANTED>,
     /// The leased episode and its published length (`PlayStart`).
     playing: Option<(EpisodeId, u64)>,
     /// Allocator of `Reply::Audio` chunks; `ReadAudio` is refused without it.
@@ -283,6 +293,52 @@ pub struct Runtime<M: MediaStore> {
     enabled: bool,
 }
 impl<M: MediaStore> Runtime<M> {
+    /// `Command::Want`: queue `id` if needed and offer it next.
+    async fn want(&mut self, id: EpisodeId, scratch: &mut [u8]) -> Result<Reply, Error> {
+        let Some(episode) = self.catalogue.get(id, scratch).map_err(cat_error)? else {
+            return Ok(Reply::Rejected);
+        };
+        let (state, show) = (episode.state, episode.subscription);
+        if state.read
+            || self.catalogue.show_removed(show).map_err(cat_error)?
+            || self.catalogue.erasing(id).map_err(cat_error)?
+        {
+            return Ok(Reply::Rejected);
+        }
+        match state.audio {
+            AudioState::Missing => {
+                self.catalogue
+                    .transition_audio(id, AudioState::Queued, scratch)
+                    .map_err(cat_error)?;
+            }
+            AudioState::Queued => {}
+            AudioState::Downloading => return Ok(Reply::Done),
+            AudioState::Available | AudioState::Deleting | AudioState::Reclaimed => {
+                return Ok(Reply::Rejected);
+            }
+        }
+        // A kept partial is offered first anyway, with its range; a repeated
+        // tap keeps its place; a full queue forgets its oldest tap.
+        if self.resume.kept() != Some(id) && !self.wanted.iter().any(|&w| w == id) {
+            if self.wanted.is_full() {
+                self.wanted.pop_front();
+            }
+            let _ = self.wanted.push_back(id);
+        }
+        Ok(Reply::Done)
+    }
+    /// Drops `id` from the wanted episodes.
+    fn forget_wanted(&mut self, id: EpisodeId) {
+        let kept = self.wanted.len();
+        for _ in 0..kept {
+            if let Some(w) = self.wanted.pop_front()
+                && w != id
+            {
+                let _ = self.wanted.push_back(w);
+            }
+        }
+    }
+
     pub fn new(catalogue: Catalogue, media: M) -> Self {
         Self {
             catalogue,
@@ -295,6 +351,7 @@ impl<M: MediaStore> Runtime<M> {
             },
             download: None,
             resume: Resume::new(),
+            wanted: heapless::Deque::new(),
             playing: None,
             chunks: None,
             enabled: true,
@@ -325,6 +382,7 @@ impl<M: MediaStore> Runtime<M> {
             addr_of_mut!((*sync).active).write(false);
             addr_of_mut!((*this).download).write(None);
             addr_of_mut!((*this).resume).write(Resume::new());
+            addr_of_mut!((*this).wanted).write(heapless::Deque::new());
             addr_of_mut!((*this).playing).write(None);
             addr_of_mut!((*this).chunks).write(None);
             addr_of_mut!((*this).enabled).write(true);
@@ -375,6 +433,7 @@ impl<M: MediaStore> Runtime<M> {
             Command::MarkRead(id) => {
                 apart(async move {
                     self.catalogue.mark_read(*id, scratch).map_err(cat_error)?;
+                    self.forget_wanted(*id);
                     Ok(Reply::Done)
                 })
                 .await
@@ -502,16 +561,32 @@ impl<M: MediaStore> Runtime<M> {
                         .await
                         .map_err(media_error::<M>)?
                     {
+                        self.forget_wanted(job.id);
                         return Ok(Reply::Job {
                             job: Some(job),
                             after: *after,
                             done: false,
                         });
                     }
+                    // Then the wanted ones, each once, the cursor kept as is.
+                    while let Some(id) = self.wanted.pop_front() {
+                        if let Some(episode) = self.catalogue.get(id, scratch).map_err(cat_error)?
+                            && !episode.state.read
+                            && episode.state.audio == AudioState::Queued
+                            && let Ok(job) = DownloadJob::from_episode(episode)
+                        {
+                            return Ok(Reply::Job {
+                                job: Some(job),
+                                after: *after,
+                                done: false,
+                            });
+                        }
+                    }
                     next_job(&mut self.catalogue, *after, scratch)
                 })
                 .await
             }
+            Command::Want(id) => apart(self.want(*id, scratch)).await,
             Command::DownloadStart(job) => {
                 apart(async move {
                     if self.download.is_some() || self.sync.is_some() {
@@ -894,28 +969,119 @@ impl<M: MediaStore> Runtime<M> {
         Ok(Reply::Audio(chunk))
     }
 }
-/// The first queued, unread episode after `after`, as a `Reply::Job`.
+/// Where a download pass resumes: a show and the last of its unread index
+/// keys counted, `taken` of at most [`AUTO_DOWNLOADS`] (t-463).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JobCursor {
+    pub show: SubscriptionId,
+    pub below: Option<ShowKey>,
+    pub taken: u8,
+}
+
+/// The next queued episode among each show's [`AUTO_DOWNLOADS`] newest
+/// unread ones, after `after`, as a `Reply::Job` (t-463). One show per
+/// reply: at most [`MAX_VISITED`](crate::catalogue) index keys and
+/// [`AUTO_DOWNLOADS`] records read. A reply without a job and not `done`
+/// carries the cursor to resume from. Before the show index is complete
+/// nothing is offered.
 /// Not inlined: its 2 KiB job stays out of the `NextJob` frame, which is
 /// live under `recover_one`'s commit chain on the SD worker's stack (t-265).
 #[inline(never)]
 fn next_job(
     catalogue: &mut Catalogue,
-    after: Option<EpisodeId>,
+    after: Option<JobCursor>,
     scratch: &mut [u8],
 ) -> Result<Reply, Error> {
-    let mut job = None;
-    let page = catalogue
-        .scan(after, scratch, |episode| {
-            if job.is_none() && !episode.state.read && episode.state.audio == AudioState::Queued {
-                job = DownloadJob::from_episode(episode).ok();
-            }
-        })
+    let done = Reply::Job {
+        job: None,
+        after: None,
+        done: true,
+    };
+    if !catalogue.shows_indexed() {
+        return Ok(done);
+    }
+    let cursor = match after {
+        Some(cursor) if following(catalogue, cursor.show)? => cursor,
+        Some(cursor) => match next_show(catalogue, Some(cursor.show))? {
+            Some(cursor) => cursor,
+            None => return Ok(done),
+        },
+        None => match next_show(catalogue, None)? {
+            Some(cursor) => cursor,
+            None => return Ok(done),
+        },
+    };
+    let mut keys: Vec<ShowKey, { AUTO_DOWNLOADS as usize }> = Vec::new();
+    let end = catalogue
+        .unread_below(
+            cursor.show,
+            cursor.below,
+            AUTO_DOWNLOADS.saturating_sub(cursor.taken),
+            |key| {
+                let _ = keys.push(key);
+            },
+        )
         .map_err(cat_error)?;
-    // A scan may contain several queued episodes. Resume after the
-    // emitted job, not after records the caller has not received.
-    let after = job.as_ref().map(|job| job.id).or(page.resume_after);
-    let done = job.is_none() && !page.has_more;
-    Ok(Reply::Job { job, after, done })
+    let mut taken = cursor.taken;
+    for key in keys {
+        taken = taken.saturating_add(1);
+        let Some(episode) = catalogue.get(key.id, scratch).map_err(cat_error)? else {
+            continue;
+        };
+        if !episode.state.read
+            && episode.state.audio == AudioState::Queued
+            && let Ok(job) = DownloadJob::from_episode(episode)
+        {
+            return Ok(Reply::Job {
+                job: Some(job),
+                after: Some(JobCursor {
+                    show: cursor.show,
+                    below: Some(key),
+                    taken,
+                }),
+                done: false,
+            });
+        }
+    }
+    let after = match end {
+        WindowEnd::Bounded(last) => Some(JobCursor {
+            show: cursor.show,
+            below: Some(last),
+            taken,
+        }),
+        WindowEnd::Full | WindowEnd::Exhausted => next_show(catalogue, Some(cursor.show))?,
+    };
+    Ok(Reply::Job {
+        job: None,
+        done: after.is_none(),
+        after,
+    })
+}
+
+/// Whether `show` is still followed.
+fn following(catalogue: &mut Catalogue, show: SubscriptionId) -> Result<bool, Error> {
+    let Some(before) = show.0.checked_sub(1) else {
+        return Ok(false);
+    };
+    let next = catalogue
+        .next_subscription(Some(SubscriptionId(before)))
+        .map_err(cat_error)?;
+    Ok(next.is_some_and(|s| s.id == show))
+}
+
+/// The start of the first show followed after `show`.
+fn next_show(
+    catalogue: &mut Catalogue,
+    show: Option<SubscriptionId>,
+) -> Result<Option<JobCursor>, Error> {
+    Ok(catalogue
+        .next_subscription(show)
+        .map_err(cat_error)?
+        .map(|s| JobCursor {
+            show: s.id,
+            below: None,
+            taken: 0,
+        }))
 }
 
 fn cat_error(error: catalogue::Error) -> Error {
@@ -952,6 +1118,9 @@ mod erase_tests;
 #[path = "runtime_fault_tests.rs"]
 mod fault_tests;
 #[cfg(test)]
+#[path = "runtime_jobs_tests.rs"]
+mod jobs_tests;
+#[cfg(test)]
 #[path = "runtime_played_tests.rs"]
 mod played_tests;
 #[cfg(test)]
@@ -963,3 +1132,6 @@ mod tests;
 #[cfg(test)]
 #[path = "runtime_unfollow_tests.rs"]
 mod unfollow_tests;
+#[cfg(test)]
+#[path = "runtime_want_tests.rs"]
+mod want_tests;

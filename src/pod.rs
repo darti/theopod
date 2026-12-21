@@ -328,6 +328,13 @@ fn connect(
             log::warn!("pod: mark-played {id} dropped");
         }
     });
+    pod.on_download(|id| {
+        if let Ok(id) = u64::try_from(id)
+            && !library::send(Action::Download(EpisodeId(id)))
+        {
+            log::warn!("pod: download {id} dropped");
+        }
+    });
     let s = state.clone();
     pod.on_unfollow(move |show| {
         let Ok(raw) = u64::try_from(show) else {

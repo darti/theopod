@@ -967,6 +967,8 @@ mod shows;
 mod sweep;
 #[path = "catalogue_unfollow.rs"]
 mod unfollow;
+#[path = "catalogue_window.rs"]
+mod window;
 pub use covers::CoverScan;
 pub(crate) use erase::Erase;
 #[cfg(test)]
@@ -979,6 +981,7 @@ pub use shows::ShowCursor;
 #[cfg(test)]
 pub(crate) use unfollow::PURGE_EPISODES;
 pub(crate) use unfollow::Purge;
+pub use window::{AUTO_DOWNLOADS, ShowKey, WindowEnd};
 #[cfg(test)]
 #[path = "catalogue_create_tests.rs"]
 mod create_tests;

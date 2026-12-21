@@ -68,7 +68,7 @@ async fn jobs(stack: Stack<'_>, buffers: &mut Buffers) -> Result<(), Error> {
     let mut waiting = false;
     let mut failure = 0usize;
     let mut next_sync = Instant::now();
-    let mut download_after = None;
+    let mut download_after: Option<theo_podcasts::runtime::JobCursor> = None;
     // End of a backoff a show search interrupted (ADR-0059).
     let mut retry_at: Option<Instant> = None;
     let mut reported_heals = esp_radio::wifi::tx_heals();

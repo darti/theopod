@@ -367,6 +367,19 @@ impl Ui {
         let log = calls.clone();
         pod.on_volume_set(move |percent| log.borrow_mut().push(format!("volume-set {percent}")));
         let log = calls.clone();
+        let rows = episodes.clone();
+        // As the backend does: the tapped episode starts downloading.
+        pod.on_download(move |id| {
+            log.borrow_mut().push(format!("download {id}"));
+            if let Some(row) =
+                (0..rows.row_count()).find(|&r| rows.row_data(r).is_some_and(|e| e.id == id))
+                && let Some(mut e) = rows.row_data(row)
+            {
+                e.download = DownloadState::Downloading;
+                rows.set_row_data(row, e);
+            }
+        });
+        let log = calls.clone();
         pod.on_mark_played(move |id| {
             log.borrow_mut().push(format!("mark-played {id}"));
             if let Some(row) = (0..episodes.row_count())
@@ -533,10 +546,10 @@ impl Ui {
 // BOOT silently removed the episode from the Wake playlist.
 #[test]
 fn ui_boot_after_mark_played_keeps_the_wake_playlist() {
-    let ui = Ui::new(vec![episode(101, DownloadState::Queued)], &[101]);
+    let ui = Ui::new(vec![episode(101, DownloadState::Downloading)], &[101]);
     ui.boot(); // Library: open the show.
     ui.boot(); // Episodes: expand the focused row.
-    ui.boot(); // Écouté (Lire is disabled: not downloaded).
+    ui.boot(); // Écouté (Lire is disabled: downloading).
     ui.boot(); // The row collapsed: this BOOT re-expands it.
 
     assert_that!(ui.calls()).is_equal_to(vec![
@@ -552,8 +565,8 @@ fn ui_boot_after_mark_played_keeps_the_wake_playlist() {
 fn ui_boot_without_ready_episode_expands_the_first_row() {
     let ui = Ui::new(
         vec![
-            episode(101, DownloadState::Queued),
-            episode(102, DownloadState::Queued),
+            episode(101, DownloadState::Downloading),
+            episode(102, DownloadState::Downloading),
         ],
         &[],
     );
@@ -565,6 +578,48 @@ fn ui_boot_without_ready_episode_expands_the_first_row() {
         "select-show 1".to_owned(),
         "mark-played 101".to_owned(),
     ]);
+}
+
+// Regression (t-463): an episode outside the download window could not
+// be downloaded: its first button was a disabled Lire.
+#[test]
+fn ui_boot_on_queued_episode_downloads_it() {
+    boot_downloads(DownloadState::Queued);
+}
+
+#[test]
+fn ui_boot_on_failed_episode_downloads_it() {
+    boot_downloads(DownloadState::Failed);
+}
+
+// Regression (t-463): a second BOOT after Télécharger fell through to
+// Écouté and marked the episode the listener had just asked for played.
+fn boot_downloads(state: DownloadState) {
+    let ui = Ui::new(vec![episode(101, state)], &[]);
+    ui.boot(); // Library: open the show.
+    ui.boot(); // Expand the row: Télécharger is its first button.
+    ui.boot(); // Télécharger: the row stays open, now downloading.
+    ui.boot(); // Focus stays on the disabled first button: nothing.
+
+    assert_that!(ui.calls())
+        .is_equal_to(vec!["select-show 1".to_owned(), "download 101".to_owned()]);
+}
+
+#[test]
+fn ui_played_episode_not_downloaded_offers_no_download() {
+    let ui = Ui::new(
+        vec![Episode {
+            played: true,
+            ..episode(101, DownloadState::Queued)
+        }],
+        &[],
+    );
+    ui.boot(); // Library: open the show.
+    ui.boot(); // Expand: Lire and Déjà écouté are disabled, Réveil is first.
+    ui.boot();
+
+    assert_that!(ui.calls())
+        .is_equal_to(vec!["select-show 1".to_owned(), "wake-add 101".to_owned()]);
 }
 
 #[test]

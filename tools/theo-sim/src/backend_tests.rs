@@ -219,6 +219,106 @@ fn backend_failed_stays_failed_and_queue_moves_on() {
     assert_that!(download(&b, BUSY)).is_equal_to(Some(Download::Failed));
 }
 
+/// A backend online with one show of 8 queued episodes, ids 1..=8
+/// published one month apart (8 newest).
+fn eight_queued() -> Backend {
+    let mut b = online(Scenario::EmptyLibrary);
+    b.shows.push(Show {
+        id: 9,
+        title: "Show".into(),
+        cover_rgb: [0; 3],
+    });
+    for id in 1..=8 {
+        b.episodes.push(Episode {
+            id,
+            show_id: 9,
+            title: format!("e{id}"),
+            duration_s: 60,
+            position_s: 0,
+            played: false,
+            download: Download::Queued,
+            published: (2026, u8::try_from(id).unwrap_or(1)),
+        });
+    }
+    b
+}
+
+/// Ticks until no download runs two seconds in a row (one ends, the next
+/// starts a second later); the ids started, in order.
+fn drain(b: &mut Backend) -> Vec<u32> {
+    let mut started = Vec::new();
+    let mut idle = false;
+    for _ in 0..1_000 {
+        secs(b, 1);
+        let running = b
+            .episodes
+            .iter()
+            .find(|e| matches!(e.download, Download::Downloading(_)));
+        match running {
+            Some(e) if !started.contains(&e.id) => started.push(e.id),
+            Some(_) => {}
+            None if idle => return started,
+            None => {}
+        }
+        idle = running.is_none();
+    }
+    panic!("downloads end")
+}
+
+// Regression (t-463): the sim downloaded a show's whole feed.
+#[test]
+fn backend_downloads_only_five_newest_per_show() {
+    let mut b = eight_queued();
+    assert_that!(drain(&mut b)).is_equal_to(vec![8, 7, 6, 5, 4]);
+    assert_that!(download(&b, 3)).is_equal_to(Some(Download::Queued));
+}
+
+#[test]
+fn backend_refills_after_mark_played() {
+    let mut b = eight_queued();
+    drain(&mut b);
+    b.mark_played(8);
+    assert_that!(drain(&mut b)).is_equal_to(vec![3]);
+    assert_that!(download(&b, 2)).is_equal_to(Some(Download::Queued));
+}
+
+// Regression (t-463): an episode outside the window could not be
+// downloaded; a tap starts it right after the running one.
+#[test]
+fn backend_download_starts_the_tapped_episode_next() {
+    let mut b = eight_queued();
+    secs(&mut b, 1);
+    assert_that!(download(&b, 8)).is_equal_to(Some(Download::Downloading(0)));
+    b.want(1);
+    assert_that!(drain(&mut b)).is_equal_to(vec![8, 1, 7, 6, 5, 4]);
+    assert_that!(download(&b, 8)).is_equal_to(Some(Download::Downloaded));
+    assert_that!(download(&b, 1)).is_equal_to(Some(Download::Downloaded));
+}
+
+// Regression (t-463): a second tap during a download dropped the first.
+#[test]
+fn backend_taps_download_in_order() {
+    let mut b = eight_queued();
+    secs(&mut b, 1);
+    b.want(1);
+    b.want(2);
+    b.want(1);
+    assert_that!(drain(&mut b)).is_equal_to(vec![8, 1, 2, 7, 6, 5, 4]);
+}
+
+#[test]
+fn backend_want_retries_a_failed_episode_and_ignores_the_rest() {
+    let mut b = eight_queued();
+    b.episodes[0].download = Download::Failed;
+    b.want(1);
+    assert_that!(download(&b, 1)).is_equal_to(Some(Download::Queued));
+    b.mark_played(2);
+    b.want(2); // Played: nothing.
+    b.want(99); // Unknown: nothing.
+    assert_that!(drain(&mut b)).is_equal_to(vec![1, 8, 7, 6, 5, 4]);
+    assert_that!(download(&b, 2)).is_equal_to(Some(Download::Queued));
+}
+
 // Battery
 
 #[test]

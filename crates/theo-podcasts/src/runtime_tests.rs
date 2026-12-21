@@ -194,15 +194,16 @@ fn malformed_feed_does_not_disable_owner_but_storage_failure_does() {
     });
 }
 #[test]
-fn job_continuations_visit_every_queued_episode_in_one_page() {
+fn job_continuations_visit_each_window() {
     // Regression (t-110): returning the scan page's last ID must not skip queued jobs.
     block_on(async {
         let image = Image::new();
         let mut cat = image.create();
         let mut scratch = [0; MAX_RECORD_BYTES];
+        let show = cat.follow(FEED).unwrap();
         for guid in ["one", "two", "three"] {
             cat.upsert(
-                SubscriptionId(1),
+                show,
                 EpisodeMetadata {
                     guid: Some(guid),
                     title: guid,
@@ -240,7 +241,8 @@ fn job_continuations_visit_every_queued_episode_in_one_page() {
             assert_ne!(next, after);
             after = next;
         }
-        assert_eq!(visited, [1, 2, 3]);
+        // Undated, newest import first.
+        assert_eq!(visited, [3, 2, 1]);
     });
 }
 #[test]
@@ -694,12 +696,21 @@ fn next_job_and_start_offer_the_kept_partial_with_its_range() {
         .await;
         owner.handle(Command::Abort, &mut scratch).await.unwrap();
         // The worker's cursor is past the failed job; the kept one still comes first.
+        let past = JobCursor {
+            show: SubscriptionId(1),
+            below: Some(ShowKey {
+                dated: 1,
+                date: 1,
+                id: job.id,
+            }),
+            taken: 2,
+        };
         let Reply::Job {
             job: Some(offered),
             done: false,
             ..
         } = owner
-            .handle(Command::NextJob(Some(later.id)), &mut scratch)
+            .handle(Command::NextJob(Some(past)), &mut scratch)
             .await
             .unwrap()
         else {
@@ -750,11 +761,11 @@ fn next_job_and_start_offer_the_kept_partial_with_its_range() {
             std::fs::read(owner.media.path(job.id, false)).unwrap(),
             b"12345678"
         );
-        // Nothing kept any more: the scan resumes normally.
+        // Nothing kept any more: a new pass offers the queued one.
         let Reply::Job {
             job: Some(next), ..
         } = owner
-            .handle(Command::NextJob(Some(job.id)), &mut scratch)
+            .handle(Command::NextJob(None), &mut scratch)
             .await
             .unwrap()
         else {
@@ -968,6 +979,7 @@ fn command_name_each_variant_returns_its_variant_name() {
             "ShowEpisodes",
         ),
         (Command::NextJob(None), "NextJob"),
+        (Command::Want(EpisodeId(1)), "Want"),
         (
             Command::DownloadStart(DownloadJob {
                 id: EpisodeId(1),

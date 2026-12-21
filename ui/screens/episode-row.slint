@@ -1,5 +1,5 @@
 // One episode of the Épisodes list (t-243): 112 px, or 224 px expanded with
-// the Lire / Écouté / Réveil buttons.
+// the Lire (or Télécharger) / Écouté / Réveil buttons.
 
 import { Theme } from "../theme.slint";
 import { TextBody, TextMeta } from "../text.slint";
@@ -13,6 +13,7 @@ import { Tr } from "../tr.slint";
 // the testing backend).
 export global EpisodeCopy {
     out property <string> play: Tr.pick("Lire", "Play");
+    out property <string> download: Tr.pick("Télécharger", "Download");
     out property <string> wake: Tr.pick("Réveil", "Alarm");
     public pure function played(already: bool) -> string {
         return already ? Tr.pick("Déjà écouté", "Already played") : Tr.pick("Écouté", "Played");
@@ -97,6 +98,10 @@ export component EpisodeRow inherits Row {
     callback act(EpisodeAction);
 
     property <bool> ready: root.ep.download == DownloadState.downloaded;
+    // Unread and neither downloaded nor downloading: the first button
+    // downloads it (t-463).
+    property <bool> fetch: !root.ep.played && (root.ep.download == DownloadState.queued
+        || root.ep.download == DownloadState.failed);
     // Never started: not played, not started, download not failed.
     property <bool> fresh: !root.ep.played && root.ep.position-s == 0
         && root.ep.download != DownloadState.failed;
@@ -180,11 +185,11 @@ export component EpisodeRow inherits Row {
                 horizontal-stretch: 1;
                 height: Theme.touch-large;
                 kind: ButtonKind.primary;
-                text: EpisodeCopy.play;
+                text: root.fetch ? EpisodeCopy.download : EpisodeCopy.play;
                 has-icon: root.wide;
-                icon: Icons.play;
+                icon: root.fetch ? Icons.download : Icons.play;
                 compact: !root.wide;
-                enabled: root.ready;
+                enabled: root.ready || root.fetch;
                 focused: root.focus-buttons && root.action == EpisodeAction.play;
                 clicked => { root.act(EpisodeAction.play); }
             }

@@ -133,6 +133,7 @@ async fn setup(usb: USB_DEVICE<'static>) {
                     Ok(SetupCommand::Unfollow(show)) => unfollow(show).await,
                     Ok(SetupCommand::Erase) => erase_all().await,
                     Ok(SetupCommand::Read(id)) => network::mark_read(id).await,
+                    Ok(SetupCommand::Download(id)) => network::want(id).await,
                     Ok(SetupCommand::Sync) => {
                         network::sync();
                         Ok(())

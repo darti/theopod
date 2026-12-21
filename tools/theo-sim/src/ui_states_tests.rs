@@ -464,12 +464,12 @@ fn ui_fresh_dot_marks_only_never_started_episodes() {
 
 #[test]
 fn ui_fresh_dot_goes_once_the_episode_is_played() {
-    let ui = Ui::new(vec![episode(101, DownloadState::Queued)], &[]);
+    let ui = Ui::new(vec![episode(101, DownloadState::Downloading)], &[]);
     ui.boot(); // Library: open the show.
     assert_that!(fresh_dots(&ui)).is_equal_to(1);
 
     ui.boot(); // Expand the row.
-    ui.boot(); // Écouté (Lire is disabled: not downloaded).
+    ui.boot(); // Écouté (Lire is disabled: downloading).
 
     assert_that!(ui.calls()).contains("mark-played 101".to_owned());
     assert_that!(fresh_dots(&ui)).is_equal_to(0);

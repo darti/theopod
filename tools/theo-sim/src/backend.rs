@@ -3,9 +3,11 @@
 //! A deliberate, UX-only stand-in for the firmware's `theo-podcasts` rules.
 //! Time is injected through [`Backend::tick`]; nothing here touches Slint.
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use theo_alarm::LocalTime;
+use theo_podcasts::catalogue::AUTO_DOWNLOADS;
 
 use crate::alarm::{self, Alarm};
 use crate::backend_wifi::FakeWifi;
@@ -145,6 +147,9 @@ pub struct Backend {
     scenario: Scenario,
     shows: Vec<Show>,
     episodes: Vec<Episode>,
+    /// The episodes taps asked for, oldest first: downloaded next, each once,
+    /// at most `theo_podcasts::runtime::MAX_WANTED` (t-463).
+    wanted: VecDeque<u32>,
     selected: Option<u32>,
     /// The year and month asked for the selected show (t-286).
     year: Option<u16>,
@@ -179,6 +184,7 @@ impl Backend {
             scenario,
             shows,
             episodes,
+            wanted: VecDeque::new(),
             selected: None,
             year: None,
             month: None,
@@ -288,15 +294,31 @@ impl Backend {
             } else {
                 Download::Downloading(p)
             };
-        } else if let Some(e) = self
-            .episodes
-            .iter_mut()
-            // Mirrors `next_job` (theo-podcasts runtime.rs): one download at
-            // a time, the first unread queued in catalogue order (t-388).
-            .find(|e| !e.played && e.download == Download::Queued)
+        } else if let Some(id) = self.next_wanted().or_else(|| self.next_job())
+            && let Some(e) = self.episodes.iter_mut().find(|e| e.id == id)
         {
             e.download = Download::Downloading(0);
         }
+    }
+
+    /// Mirrors `next_job` (theo-podcasts runtime.rs): one download at a
+    /// time; show by show, the first queued among its `AUTO_DOWNLOADS`
+    /// newest unread episodes (t-388, t-463).
+    fn next_job(&self) -> Option<u32> {
+        self.shows.iter().find_map(|show| {
+            let mut unread: Vec<&Episode> = self
+                .episodes
+                .iter()
+                .filter(|e| e.show_id == show.id && !e.played)
+                .collect();
+            // Newest first: dated before undated, then date, then id.
+            unread.sort_by_key(|e| std::cmp::Reverse((e.published != UNDATED, e.published, e.id)));
+            unread
+                .into_iter()
+                .take(usize::from(AUTO_DOWNLOADS))
+                .find(|e| e.download == Download::Queued)
+                .map(|e| e.id)
+        })
     }
 
     fn step_battery(&mut self) {
@@ -440,6 +462,38 @@ impl Backend {
     pub fn mark_played(&mut self, episode: u32) {
         if let Some(e) = self.episodes.iter_mut().find(|e| e.id == episode) {
             e.played = true;
+        }
+        self.wanted.retain(|&w| w != episode);
+    }
+
+    /// The oldest tap still unread and queued, as `NextJob` re-checks it.
+    fn next_wanted(&mut self) -> Option<u32> {
+        while let Some(id) = self.wanted.pop_front() {
+            if self
+                .episodes
+                .iter()
+                .any(|e| e.id == id && !e.played && e.download == Download::Queued)
+            {
+                return Some(id);
+            }
+        }
+        None
+    }
+
+    /// Downloads the unread `episode` right after the running download,
+    /// retrying a failed one; ignores any other (t-463).
+    pub fn want(&mut self, episode: u32) {
+        if let Some(e) = self.episodes.iter_mut().find(|e| e.id == episode)
+            && !e.played
+            && matches!(e.download, Download::Queued | Download::Failed)
+        {
+            e.download = Download::Queued;
+            if !self.wanted.contains(&episode) {
+                if self.wanted.len() == theo_podcasts::runtime::MAX_WANTED {
+                    self.wanted.pop_front();
+                }
+                self.wanted.push_back(episode);
+            }
         }
     }
 

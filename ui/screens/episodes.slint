@@ -45,9 +45,13 @@ export component Episodes inherits Rectangle {
         : root.cursor >= 0 && root.cursor < Pod.episodes.length ? root.cursor
         : Lookup.first-ready() >= 0 ? Lookup.first-ready() : 0;
     // The focused button, moved off a button the episode no longer enables
-    // (marked played, download state changed).
+    // (marked played, download state changed). Télécharger turning into a
+    // download keeps the focus, BOOT doing nothing there: pressed again it
+    // must not reach Écouté (t-463).
     property <EpisodeAction> shown-action: root.current < 0 ? EpisodeAction.play
         : root.enables(Pod.episodes[root.current], root.action) ? root.action
+        : root.action == EpisodeAction.play && root.downloading(Pod.episodes[root.current])
+            ? EpisodeAction.play
         : root.first-action(Pod.episodes[root.current]);
     property <length> pad: Theme.s2;
     property <length> pitch: Theme.episode-row-height + Theme.s2;
@@ -111,7 +115,18 @@ export component Episodes inherits Rectangle {
 
     pure function enables(ep: Episode, action: EpisodeAction) -> bool {
         action == EpisodeAction.play ? ep.download == DownloadState.downloaded
+                || root.fetches(ep)
             : action == EpisodeAction.played ? !ep.played : true
+    }
+
+    // Unread and downloading.
+    pure function downloading(ep: Episode) -> bool {
+        !ep.played && ep.download == DownloadState.downloading
+    }
+
+    // Unread, neither downloaded nor downloading: Lire is Télécharger.
+    pure function fetches(ep: Episode) -> bool {
+        !ep.played && (ep.download == DownloadState.queued || ep.download == DownloadState.failed)
     }
 
     // The first button the episode enables (Réveil always is).
@@ -129,6 +144,9 @@ export component Episodes inherits Rectangle {
             if (ep.download == DownloadState.downloaded) {
                 Pod.play(ep.id);
                 root.playing(ep.id);
+            } else if (root.fetches(ep)) {
+                // The row stays open: its state shows the download.
+                Pod.download(ep.id);
             }
         } else if (action == EpisodeAction.played) {
             if (!ep.played) {

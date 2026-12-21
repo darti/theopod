@@ -593,3 +593,64 @@ fn recovery_walk_does_not_visit_terminal_episodes() {
     assert_eq!(episode.state.audio, AudioState::Queued);
     assert_eq!(media.table.used(), 0);
 }
+
+// Regression (t-463): a download pass offers at most AUTO_DOWNLOADS
+// episodes of each show, each `NextJob` reply within a request's budget.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "sector bounds are release-only")]
+fn next_job_pass_at_scale() {
+    use crate::{
+        media_test_support::{HostMedia, root_for},
+        runtime::{Command, Reply, Runtime},
+    };
+    const SHOWS: u64 = 20;
+    const PER_SHOW: u64 = 60;
+    let image = Image::new();
+    let mut cat = image.create();
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    for s in 1..=SHOWS {
+        let feed = std::format!("https://rss-rf.aerion.me/rss/00000000-0000-0000-0000-{s:012}");
+        assert_eq!(cat.follow(&feed).unwrap(), SubscriptionId(s));
+    }
+    for i in 0..SHOWS * PER_SHOW {
+        add_dated(&mut cat, i, SHOWS, 1_700_000_000 - 86_400 * i as i64);
+        // Every other episode of a show read.
+        if (i / SHOWS) % 2 == 1 {
+            cat.mark_read(EpisodeId(i + 1), &mut scratch).unwrap();
+        }
+    }
+    while !cat.index_shows(&mut scratch).unwrap() {}
+    drop(cat);
+    let cat = chill(&image);
+    let mut owner = Runtime::new(cat, HostMedia::new(root_for(&image)));
+    let (mut after, mut replies) = (None, 0u64);
+    let mut per_show = std::collections::BTreeMap::<u64, u64>::new();
+    loop {
+        image.disk.reset_counters();
+        let Reply::Job {
+            job,
+            after: next,
+            done,
+        } = futures::executor::block_on(owner.handle(Command::NextJob(after), &mut scratch))
+            .unwrap()
+        else {
+            panic!("expected a job reply")
+        };
+        let s = image.disk.state();
+        assert!(s.writes == 0, "NextJob writes nothing");
+        assert!(s.reads <= REQUEST_COMMANDS, "NextJob: {} reads", s.reads);
+        replies += 1;
+        if let Some(job) = job {
+            *per_show.entry(1 + (job.id.0 - 1) % SHOWS).or_default() += 1;
+        }
+        if done {
+            break;
+        }
+        after = next;
+    }
+    assert_eq!(per_show.len() as u64, SHOWS);
+    assert!(per_show.values().all(|&n| n == u64::from(AUTO_DOWNLOADS)));
+    let bound = SHOWS * (1 + PER_SHOW / 32 + u64::from(AUTO_DOWNLOADS));
+    eprintln!("pass: {replies} replies (bound {bound})");
+    assert!(replies <= bound, "{replies} replies");
+}

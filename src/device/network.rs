@@ -128,6 +128,26 @@ pub async fn mark_read(id: EpisodeId) -> Result<(), ()> {
     Ok(())
 }
 
+/// The download windows changed: walk them again from the start.
+pub fn jobs_changed() {
+    SPACE.store(true, Ordering::Release);
+    WAKE.signal(());
+}
+
+/// Downloads `id` next, after the one in flight (t-463).
+pub async fn want(id: EpisodeId) -> Result<(), ()> {
+    if !matches!(
+        super::storage::command(Command::Want(id)).await?,
+        Reply::Done
+    ) {
+        return Err(());
+    }
+    // Wake the download loop without a sync, keeping its cursor: the
+    // wanted episode is offered by the next `NextJob`.
+    WAKE.signal(());
+    Ok(())
+}
+
 pub async fn stop() {
     STOP.store(true, Ordering::Release);
     STOP_WAKE.signal(());

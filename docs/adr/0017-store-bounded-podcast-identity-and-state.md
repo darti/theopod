@@ -253,3 +253,10 @@ six pre-existing long-sweep ignores), `just lint` and `just build` pass.
 Dependencies are unchanged since the passing t-108 audit. Separate review's
 four Important findings have RED→GREEN regression coverage; service scheduling
 remains an explicit t-110 integration obligation. No hardware was accessed.
+
+## 2026-12-21: admission is not a promise to download (t-463, ADR-0066)
+
+`Queued` no longer means "downloaded soon": `NextJob` offers only each
+show's five newest unread episodes, plus one tapped episode (`Want`).
+Admission itself is unchanged; a queued episode outside its show's window
+waits until reads bring it in, or until it is tapped.

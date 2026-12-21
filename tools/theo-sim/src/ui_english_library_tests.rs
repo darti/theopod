@@ -332,8 +332,9 @@ fn english_episode_buttons() {
     let texts = |ui: &Ui| {
         let copy = ui.window.global::<EpisodeCopy>();
         format!(
-            "{} / {} / {} / {}",
+            "{} / {} / {} / {} / {}",
             copy.get_play(),
+            copy.get_download(),
             copy.invoke_played(false),
             copy.invoke_played(true),
             copy.get_wake()
@@ -341,8 +342,8 @@ fn english_episode_buttons() {
     };
 
     assert_that!(both(&ui, texts)).is_equal_to(pair(
-        "Lire / Écouté / Déjà écouté / Réveil",
-        "Play / Played / Already played / Alarm",
+        "Lire / Télécharger / Écouté / Déjà écouté / Réveil",
+        "Play / Download / Played / Already played / Alarm",
     ));
     assert_that!(copy.get_play().as_str()).is_equal_to("Play");
 }

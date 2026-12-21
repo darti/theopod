@@ -19,6 +19,8 @@ pub enum SetupCommand {
     /// read; later ones download as usual (ADR-0053).
     Erase,
     Read(EpisodeId),
+    /// `DOWNLOAD <id>`: download the episode next (t-463).
+    Download(EpisodeId),
     /// `PLAY` (the first downloaded episode) or `PLAY <id>`.
     Play(Option<EpisodeId>),
     Stop,
@@ -67,6 +69,12 @@ pub fn parse(line: &str) -> Result<SetupCommand, InvalidSetup> {
             return Err(InvalidSetup);
         }
         SetupCommand::Read(EpisodeId(id))
+    } else if let Some(id) = line.strip_prefix("DOWNLOAD ") {
+        let id = id.parse().map_err(|_| InvalidSetup)?;
+        if id == 0 {
+            return Err(InvalidSetup);
+        }
+        SetupCommand::Download(EpisodeId(id))
     } else if let Some(id) = line.strip_prefix("PLAY ") {
         let id = id.parse().map_err(|_| InvalidSetup)?;
         if id == 0 {

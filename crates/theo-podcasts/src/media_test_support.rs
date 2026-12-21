@@ -455,16 +455,21 @@ pub(crate) async fn start_with<M: MediaStore>(
     }
 }
 
-/// Upsert an unread queued episode `guid` and return its download job.
+/// Upsert an unread queued episode `guid` of the followed show 1, index it,
+/// and return its download job.
 pub(crate) fn queued(
     cat: &mut crate::catalogue::Catalogue,
     guid: &str,
     expected: Option<u64>,
     scratch: &mut [u8],
 ) -> crate::download::DownloadJob {
+    let show = cat
+        .follow("https://rss-rf.aerion.me/rss/00000000-0000-0000-0000-000000000001")
+        .unwrap();
+    assert_eq!(show, crate::catalogue::SubscriptionId(1));
     let id = cat
         .upsert(
-            crate::catalogue::SubscriptionId(1),
+            show,
             crate::catalogue::EpisodeMetadata {
                 guid: Some(guid),
                 title: guid,
@@ -478,5 +483,6 @@ pub(crate) fn queued(
         )
         .unwrap()
         .id;
+    while !cat.index_shows(scratch).unwrap() {}
     crate::download::DownloadJob::from_episode(cat.get(id, scratch).unwrap().unwrap()).unwrap()
 }

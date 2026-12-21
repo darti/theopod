@@ -40,6 +40,8 @@ pub enum Action {
     },
     /// Mark this episode played.
     MarkRead(EpisodeId),
+    /// Download this episode next (t-463).
+    Download(EpisodeId),
     /// Stop following this show, then purge it in background steps
     /// (ADR-0052).
     Unfollow(SubscriptionId),
@@ -404,6 +406,11 @@ async fn act(action: Action) {
                 log::warn!("library: episode {} not marked read", id.0);
             }
         }
+        Action::Download(id) => {
+            if network::want(id).await.is_err() {
+                log::warn!("library: episode {} not wanted", id.0);
+            }
+        }
         Action::Unfollow(show) => {
             // `unfollow` wakes the purge, which lists again.
             if crate::podcasts::unfollow(show).await.is_err() {
@@ -429,7 +436,11 @@ async fn list(selected: Selection) -> Result<Option<Box<Library>>, ()> {
     if !INDEXED.load(Ordering::Acquire) {
         match storage::command(Command::IndexShows).await? {
             Reply::Pending => return Ok(None),
-            Reply::Done => INDEXED.store(true, Ordering::Release),
+            Reply::Done => {
+                INDEXED.store(true, Ordering::Release);
+                // Before the backfill no window could be walked.
+                network::jobs_changed();
+            }
             _ => return Err(()),
         }
     }

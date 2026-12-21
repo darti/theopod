@@ -41,7 +41,10 @@ host-tested; the firmware (`src/device/`) supplies storage, network, executor.
 2. Sync: `service` admits a job; the worker fetches the feed under
    `network_policy`, feeds `radio_france` through `SyncChunk` commands;
    `sync` reconciles episodes into the `catalogue` and checkpoints.
-3. Download: `NextJob` picks an episode; `download` opens a temp unit in
+3. Download: `NextJob` picks an episode among each show's
+   `AUTO_DOWNLOADS` (5) newest unread ones, walking `SHOW_INDEX` with a
+   `JobCursor` (show, last key, count) that `download_one` carries between
+   replies; a read episode frees a slot. `download` opens a temp unit in
    `unit_media`, `body::pump` streams chunks as `DownloadChunk` commands,
    and `finish` publishes the episode; `resume` keeps a partial on network
    failure; `recovery`/`reclaim` clean up after crashes and low space.

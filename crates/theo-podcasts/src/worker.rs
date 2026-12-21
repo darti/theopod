@@ -2,7 +2,7 @@
 use crate::{
     catalogue::EpisodeId,
     network_policy::Purpose,
-    runtime::{Command, Reply},
+    runtime::{Command, JobCursor, Reply},
 };
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
@@ -64,7 +64,7 @@ pub const MAX_PENDING_STEPS: u32 = {
 
 pub async fn download_one<I: DownloadIo>(
     io: &mut I,
-    after: &mut Option<EpisodeId>,
+    after: &mut Option<JobCursor>,
 ) -> Result<bool, Error> {
     loop {
         let Reply::Job {
@@ -79,7 +79,7 @@ pub async fn download_one<I: DownloadIo>(
             // Advance before external I/O: a failing enclosure must not block
             // healthy later episodes. At end-of-pass the cursor resets, so a
             // retained failed job remains eligible on the next retry pass.
-            *after = Some(job.id);
+            *after = next;
             let url = job.enclosure.clone();
             // A URL the policy refuses never succeeds: skip it before any
             // storage or network work, without the error backoff (t-222).

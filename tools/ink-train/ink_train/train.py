@@ -48,8 +48,7 @@ MAX_MODEL = 60 * 1024
 PROBE_TRIES = 10
 """Candidate probes per class; the first that passes the margin rule is kept."""
 OUT = ROOT / "crates/theo-ink/model"
-GATE_WRITERS = ("finger_w3",)
-"""Finger writers kept for the gate (t-410): never trained on."""
+GATE_WRITERS = finger.GATE_WRITERS
 FINGER_COPIES = 200
 """Augmented copies of every finger training sample."""
 FINGER_SHARE = 0.3

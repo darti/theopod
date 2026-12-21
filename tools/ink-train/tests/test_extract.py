@@ -102,3 +102,58 @@ def test_extract_main_without_argument_takes_the_latest_session(tmp_path, monkey
     monkeypatch.setattr(extract, "DATA", data)
     assert extract.main([]) == 0
     assert {s.writer for s in finger.load(data)} == {"finger_w1", "finger_w6"}
+
+
+def test_extract_confusions_session_adds_to_known_writer(tmp_path):
+    # `just ink-confusions` (t-457) asks a known writer again for the
+    # characters the model mixes up; `ink seen` lines are not samples.
+    session = _write(
+        tmp_path / "session.log",
+        "INFO - ink confusions w=2",
+        "INFO - ink w=2 c=6c p=1/1 s=100,100,0;200,200,10",
+        "INFO - ink seen w=2 c=6c r=69",
+    )
+    data = _write(tmp_path / "finger.log", "INFO - ink w=2 c=30 p=1/1 s=1,1,0")
+    assert extract.append(session, data) == {2: 1}
+    assert [(s.writer, s.char) for s in finger.load(data)] == [
+        ("finger_w2", "0"),
+        ("finger_w2", "l"),
+    ]
+
+
+def test_extract_confusions_session_refuses_gate_writer(tmp_path):
+    session = _write(
+        tmp_path / "session.log",
+        "INFO - ink confusions w=3",
+        "INFO - ink w=3 c=6c p=1/1 s=100,100,0",
+    )
+    data = _write(tmp_path / "finger.log", "INFO - ink w=3 c=30 p=1/1 s=1,1,0")
+    with pytest.raises(extract.ExtractError, match="gate"):
+        extract.append(session, data)
+    assert len(finger.load(data)) == 1
+
+
+def test_extract_confusions_marker_only_opens_its_writer(tmp_path):
+    session = _write(
+        tmp_path / "session.log",
+        "INFO - ink confusions w=2",
+        "INFO - ink w=4 c=6c p=1/1 s=100,100,0",
+    )
+    data = _write(tmp_path / "finger.log", "INFO - ink w=4 c=30 p=1/1 s=1,1,0")
+    with pytest.raises(extract.ExtractError, match="already in"):
+        extract.append(session, data)
+
+
+def test_extract_confusions_session_refuses_a_session_already_in_data(tmp_path):
+    # Regression (t-457): the confusions marker lifts the writer clash, so
+    # extracting the same session twice would append its samples twice.
+    session = _write(
+        tmp_path / "session.log",
+        "INFO - ink confusions w=2",
+        "INFO - ink w=2 c=6c p=1/1 s=100,100,0;200,200,10",
+    )
+    data = _write(tmp_path / "finger.log", "INFO - ink w=2 c=30 p=1/1 s=1,1,0")
+    extract.append(session, data)
+    with pytest.raises(extract.ExtractError, match="already extracted"):
+        extract.append(session, data)
+    assert len(finger.load(data)) == 2

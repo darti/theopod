@@ -1,31 +1,40 @@
 //! The order in which the finger test set asks for characters.
 
 use crate::Class;
+use alloc::vec::Vec;
 
 /// Repetitions of every character per writer.
 const REPEATS: usize = 3;
-/// Characters the recogniser can type.
-const CHARACTERS: usize = 68;
-/// Prompts per writer.
-const TOTAL: usize = CHARACTERS * REPEATS;
+/// The characters the model mixes up most on finger writers (t-457).
+const CONFUSED: [&str; 36] = [
+    "t", "i", "j", "l", "f", "n", "m", "u", "h", "k", "z", "v", "4", "9", "3", "7", "e", "a", "x",
+    "c", "g", "y", "o", "(", "<", "{", "|", "\\", ",", ")", "\"", "'", "-", "_", ";", "!",
+];
 
 /// A writer's shuffled sequence of characters to write.
 #[derive(Debug, Clone)]
 pub struct Schedule {
-    order: [&'static str; TOTAL],
+    order: Vec<&'static str>,
     next: usize,
 }
 
 impl Schedule {
-    /// Creates the sequence for `writer`, shuffled with a seed from it.
+    /// Creates the sequence of every character for `writer`.
     pub fn new(writer: u8) -> Self {
-        let mut order = [""; TOTAL];
         let characters = Class::ALL.iter().flat_map(|c| c.members().iter().copied());
-        for (slot, c) in order.iter_mut().zip(characters.cycle()) {
-            *slot = c;
-        }
+        Self::shuffled(writer, characters)
+    }
+
+    /// Creates the sequence of the often confused characters for `writer`.
+    pub fn confusions(writer: u8) -> Self {
+        Self::shuffled(writer, CONFUSED.iter().copied())
+    }
+
+    /// Repeats `characters`, shuffled with a seed from `writer`.
+    fn shuffled(writer: u8, characters: impl Iterator<Item = &'static str> + Clone) -> Self {
+        let mut order: Vec<&'static str> = (0..REPEATS).flat_map(|_| characters.clone()).collect();
         let mut state = (u32::from(writer) + 1).wrapping_mul(0x9E37_79B9) | 1;
-        for i in (1..TOTAL).rev() {
+        for i in (1..order.len()).rev() {
             state ^= state << 13;
             state ^= state >> 17;
             state ^= state << 5;
@@ -36,7 +45,7 @@ impl Schedule {
 
     /// Returns how many characters were asked for, out of how many.
     pub fn progress(&self) -> (usize, usize) {
-        (self.next.min(TOTAL), TOTAL)
+        (self.next.min(self.order.len()), self.order.len())
     }
 
     /// Asks again for the character before the current one, if any.
@@ -58,7 +67,7 @@ impl Iterator for Schedule {
     fn next(&mut self) -> Option<&'static str> {
         let c = self.order.get(self.next).copied();
         // One past the end once done, so `back` redoes the last character.
-        self.next = (self.next + 1).min(TOTAL + 1);
+        self.next = (self.next + 1).min(self.order.len() + 1);
         c
     }
 }

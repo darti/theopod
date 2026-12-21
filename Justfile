@@ -40,6 +40,7 @@ lint: opencore-aacdec
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features wifi-wait-watch,wifi-scan-stress -- -D warnings
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features ink-bench -- -D warnings
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features ink-collect -- -D warnings
+    LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features ink-confusions -- -D warnings
     LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features handwriting -- -D warnings
     THEO_PMIC_PROBE=set-rtc THEO_PMIC_PROBE_TIME=0 LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features pmic-probe -- -D warnings
     THEO_SD_PROVISION=format LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo clippy --features sd-provision -- -D warnings
@@ -132,6 +133,13 @@ ink-bench port="": opencore-aacdec
 ink-collect port="": opencore-aacdec
     mkdir -p tools/ink-train/sessions
     log="tools/ink-train/sessions/$(date +%Y%m%d-%H%M%S).log"; echo "session log: $log"; ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features ink-collect --monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee "$log"
+
+# Flash `ink-collect` asking only the characters the model mixes up, three
+# times each, and saying what it read for each one (t-457). `just ink-extract`
+# then adds the session to its writer, even a known one (never writer 3).
+ink-confusions port="": opencore-aacdec
+    mkdir -p tools/ink-train/sessions
+    log="tools/ink-train/sessions/$(date +%Y%m%d-%H%M%S).log"; echo "session log: $log"; ESP_LOG=info LIBCLANG_PATH="{{libclang_path}}" PATH="{{gcc_path}}:${PATH}" RUSTUP_TOOLCHAIN=esp cargo espflash flash --release --features ink-confusions --monitor --non-interactive --chip {{chip}} {{ if port != "" { "--port " + port } else { "" } }} | tee "$log"
 
 # Fetch Helix AAC and MP3 (pinned, RPSL/RCSL, kept under target/) and 30 s AAC/MP3
 # clips (copyrighted, kept under target/), as `audio-bench` needs (t-164);

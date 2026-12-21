@@ -2,12 +2,13 @@
 
 usage: python -m ink_train.extract [SESSION_LOG [DATA_LOG]]
 
-Without SESSION_LOG, takes the newest session `just ink-collect` wrote in
+Without SESSION_LOG, takes the newest session `just ink-collect` (or `ink-confusions`) wrote in
 `sessions/` (git-ignored: a serial log holds more than ink).
 
 Keeps only the `ink` records of the serial log, drops each character the
 writer redid (`ink undo w=N` follows it), and refuses a writer number the
-data already holds: one number is one person.
+data already holds: one number is one person. A `just ink-confusions`
+session (t-457) adds to its own known writer, but never to a gate writer.
 """
 
 import re
@@ -22,6 +23,7 @@ DATA = Path(__file__).resolve().parents[1] / "data" / "finger.log"
 SESSIONS = Path(__file__).resolve().parents[1] / "sessions"
 """Where `just ink-collect` writes one log per session, named by start time."""
 _UNDO = re.compile(r"(?:\[ink\]| -) ink undo w=(\d{1,3})$")
+_CONFUSIONS = re.compile(r"(?:\[ink\]| -) ink confusions w=(\d{1,3})$")
 
 
 class ExtractError(Exception):
@@ -58,7 +60,8 @@ def append(session: Path, data: Path = DATA) -> dict[int, int]:
     session, data = Path(session), Path(data)
     if session.stat().st_size > finger.MAX_LOG:
         raise ExtractError(f"log over {finger.MAX_LOG // (1024 * 1024)} MB: {session}")
-    found = records(session.read_text(encoding="utf-8", errors="replace"))
+    text = session.read_text(encoding="utf-8", errors="replace")
+    found = records(text)
     lines = [line for _, record in found for line in record]
     if not lines:
         raise ExtractError(f"no ink record in {session}")
@@ -67,12 +70,22 @@ def append(session: Path, data: Path = DATA) -> dict[int, int]:
         check.write_text("".join(line + "\n" for line in lines))
         finger.load(check)
     counts = Counter(writer for writer, _ in found)
+    # Writers a confusions session asks again: known, so not a clash.
+    again = {int(m.group(1)) for line in text.splitlines() if (m := _CONFUSIONS.search(line))}
+    gate = {int(w.removeprefix("finger_w")) for w in finger.GATE_WRITERS}
+    if clash := sorted(again & gate & counts.keys()):
+        raise ExtractError(f"writer {', '.join(map(str, clash))} is a gate writer: never trained on")
     if data.exists():
-        known = {int(s.writer.removeprefix("finger_w")) for s in finger.load(data)}
+        known = {int(s.writer.removeprefix("finger_w")) for s in finger.load(data)} - again
         if clash := sorted(known & counts.keys()):
             raise ExtractError(
                 f"writer {', '.join(map(str, clash))} already in {data}: pick a new number"
             )
+        # A confusions session lifts the clash above, not this one: the same
+        # samples twice would weigh them double in training.
+        present = set(data.read_text(encoding="utf-8").splitlines())
+        if any(line in present for line in lines):
+            raise ExtractError(f"{session} already extracted into {data}")
     with data.open("a", encoding="utf-8") as out:
         out.writelines(line + "\n" for line in lines)
     return dict(counts)

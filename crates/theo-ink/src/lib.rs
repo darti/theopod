@@ -34,7 +34,7 @@ pub use collect::Schedule;
 pub use raster::rasterise;
 pub use recogniser::END_OF_CHAR_MS;
 pub use record::{EncodeError, MIN_RECORD_LEN, encode};
-pub use select::{Candidates, select};
+pub use select::{Candidates, recognised, select};
 pub use session::{Control, Edit, InkSession, ShiftState};
 pub use strokes::{Point, Strokes};
 

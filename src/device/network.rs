@@ -266,6 +266,12 @@ fn future_bytes<F: Future>(_: &impl FnOnce() -> F) -> usize {
 }
 /// Spawns the network task, radio first.
 pub fn start(spawner: Spawner, wifi: WIFI<'static>) {
+    // A collection session keeps the radio off: downloads in the background
+    // halved the touch samples and starved the shared I2C bus (t-457).
+    if cfg!(feature = "ink-collect") {
+        log::info!("network: off during ink collection");
+        return;
+    }
     match run(wifi) {
         Ok(task) => spawner.spawn(task),
         Err(error) => log::error!("network: task not spawned: {error:?}"),

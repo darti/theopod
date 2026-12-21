@@ -1,13 +1,16 @@
 # Finger samples (t-403)
 
 `finger.log` holds the characters collected with `just ink-collect` from
-three writers, `w=1` to `w=3`, each character five times: 1020 records. Later writers add 204 each.
+three writers, `w=1` to `w=3`, each character five times: 1020 records. Later writers add 204 each
+(`w=4` to `w=6`). `just ink-confusions` sessions (t-457) added 216 characters
+to `w=2` (cursive, then print) and the 108 of `w=7`: only the 36 characters
+the model confuses, three times each, so `w=7` is not a full writer.
 Only the `ink` lines of the serial log are kept (`INFO - ink w=… c=… p=…
 s=…`, read by `ink_train.finger`); coordinates are box-relative, 0–1000,
 times in ms. The collection box is wider than tall and both axes were
 normalised separately, so `x` is narrower than written.
 
-Writer 3 is the gate writer: it is never trained on (`train.GATE_WRITERS`).
+Writer 3 is the gate writer: it is never trained on (`finger.GATE_WRITERS`).
 Train on the others with `--finger "$PWD/tools/ink-train/data/finger.log"
 --finger-writers 1,2`; score the gate with `just ink-eval --finger
 tools/ink-train/data/finger.log --writers 3`.
@@ -15,16 +18,22 @@ tools/ink-train/data/finger.log --writers 3`.
 ## Adding a writer (t-436)
 
 1. `just ink-collect`, then set a writer number not yet in `finger.log`
-   with − / + (the next free one: 4, 5, …). Each character is asked three
+   with − / + (the next free one: 8 after `w=7`). Each character is asked three
    times, 204 in all; the rewind button asks the last one again.
    The serial log goes to `tools/ink-train/sessions/<start time>.log`, one
    file per session, git-ignored (it holds the whole boot log).
 2. `just ink-extract` (or `just ink-extract path/to/log`) appends the newest
    session: only its `ink` lines, each redone character dropped. It refuses
-   a writer number already here, since one number must be one person.
+   a writer number already here, since one number must be one person, and a
+   session already extracted.
 3. Commit `finger.log`. Records cut short (a `;` split by the 600 ms pause,
    a stray tap) go in `finger.excluded`, which training and `ink-eval` skip.
-   Writers 1 and 2 wrote each character five times.
+   Writers 1 and 2 wrote each character five times; `w=2` then wrote each
+   confused character six more times.
+
+`just ink-confusions` asks only the 36 characters the model confuses, three
+times each (108), and shows what the model read after each one. Its session
+may add to a writer already here, never to the gate writer.
 
 ## Personalising for one writer (t-403)
 

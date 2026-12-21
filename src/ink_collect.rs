@@ -7,6 +7,10 @@
 //! session only groups the strokes, so scores are left at zero. While the
 //! finger is down its ink is painted straight into the frame
 //! ([`Collect::paint`], t-430).
+//!
+//! The `ink-confusions` image (t-457) asks only for the characters the model
+//! mixes up, and classifies each one: the screen says what the model read,
+//! within the character's mode, and an `ink seen` line logs it.
 
 use alloc::rc::Rc;
 use core::cell::RefCell;
@@ -16,6 +20,8 @@ use embassy_time::Instant;
 use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 use theo_ink::overlay::{InkOverlay, InkRect, Panel};
 use theo_ink::{CLASS_COUNT, Control, InkSession, Point, Raster, Schedule, Scores, encode};
+#[cfg(feature = "ink-confusions")]
+use theo_ink::{classify, rasterise, recognised};
 
 use crate::{MainWindow, Pod, device, ink_overlay};
 
@@ -43,11 +49,16 @@ struct State {
     overlay: InkOverlay,
     /// Between a finger's down and up.
     drawing: bool,
+    /// What the model read for the last character, "" if not classified.
+    seen: SharedString,
 }
 
 impl State {
     fn new(writer: u8) -> Self {
+        #[cfg(not(feature = "ink-confusions"))]
         let mut schedule = Schedule::new(writer);
+        #[cfg(feature = "ink-confusions")]
+        let mut schedule = Schedule::confusions(writer);
         let target = schedule.next();
         Self {
             writer,
@@ -56,6 +67,7 @@ impl State {
             session: InkSession::new(unscored as Classify),
             overlay: ink_overlay::new(),
             drawing: false,
+            seen: SharedString::new(),
         }
     }
 
@@ -64,6 +76,12 @@ impl State {
         let Some(target) = self.target else {
             return;
         };
+        // Tells `just ink-extract` this writer may already be known; logged
+        // with the first character, not for every writer number passed.
+        #[cfg(feature = "ink-confusions")]
+        if self.schedule.progress().0 == 1 {
+            log::info!(target: "ink", "ink confusions w={}", self.writer);
+        }
         let written = encode(
             self.writer,
             target,
@@ -74,7 +92,20 @@ impl State {
         if let Err(error) = written {
             log::error!(target: "ink", "ink record not written: {error}");
         }
+        #[cfg(feature = "ink-confusions")]
+        self.classify(target);
         self.target = self.schedule.next();
+    }
+
+    /// Classifies the character just written and logs what the model read.
+    #[cfg(feature = "ink-confusions")]
+    fn classify(&mut self, target: &'static str) {
+        let strokes = self.session.last_strokes();
+        let read = recognised(&classify(&rasterise(strokes)), target, strokes);
+        log::info!(target: "ink", "ink seen w={} c={} r={}", self.writer, hex(target), hex(read));
+        // French only, outside `Tr`: a developer screen of the training image.
+        let verdict = if read == target { "ok" } else { "raté" };
+        self.seen = slint::format!("{target} : reconnu {read} ({verdict})");
     }
 
     /// Drops the ink being written and asks the last character again.
@@ -87,6 +118,8 @@ impl State {
         if let Some(previous) = self.schedule.back() {
             log::info!(target: "ink", "ink undo w={}", self.writer);
             self.target = Some(previous);
+            // The verdict was on the character now asked again.
+            self.seen = SharedString::new();
         }
     }
 
@@ -96,6 +129,7 @@ impl State {
         let asked = if self.target.is_some() { done } else { total };
         pod.set_ink_progress(slint::format!("{asked} / {total}"));
         pod.set_ink_writer_id(i32::from(self.writer));
+        pod.set_ink_seen(self.seen.clone());
         let (ink, character) = (self.session.ink(), self.session.character());
         if self.overlay.sync(ink, character, self.drawing) {
             pod.set_ink_path(SharedString::from(self.session.path()));
@@ -123,6 +157,16 @@ impl Collect {
         } = &mut *state;
         overlay.paint(session.ink(), frame, panel, redrawn)
     }
+}
+
+/// Returns `s`'s bytes in hex, as `ink` records write characters.
+#[cfg(feature = "ink-confusions")]
+fn hex(s: &str) -> alloc::string::String {
+    use core::fmt::Write as _;
+    s.bytes().fold(alloc::string::String::new(), |mut h, b| {
+        let _ = write!(h, "{b:02x}");
+        h
+    })
 }
 
 fn now_ms() -> u64 {

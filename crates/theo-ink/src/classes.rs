@@ -107,6 +107,17 @@ impl Mode {
         }
     }
 
+    /// Returns the mode whose classes type `character`, if any.
+    pub fn of(character: &str) -> Option<Mode> {
+        [Mode::Letters, Mode::Digits, Mode::Symbols]
+            .into_iter()
+            .find(|mode| {
+                mode.classes()
+                    .iter()
+                    .any(|c| c.members().contains(&character))
+            })
+    }
+
     /// Returns the mode for a Slint `ink-mode` value.
     pub fn from_raw(raw: i32) -> Option<Mode> {
         match raw {

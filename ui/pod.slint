@@ -347,6 +347,9 @@ export global Pod {
     in property <string> ink-target;
     in property <string> ink-progress;
     in property <int> ink-writer-id;
+    // What the model read for the last character (`ink-confusions`, t-457);
+    // "" hides it.
+    in property <string> ink-seen;
 }
 
 // The keyboard's text (ADR-0056, t-390): a key does not edit a string. The

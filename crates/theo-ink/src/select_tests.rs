@@ -126,3 +126,17 @@ fn select_tall_paren_stays_paren() {
     );
     assert_that!(c.best[0]).is_equal_to("(");
 }
+
+#[test]
+fn recognised_ranks_only_the_target_mode() {
+    // A digit 1 outranks the l, but the writer was asked for a letter.
+    let s = scores(&[Class::D1, Class::L, Class::I]);
+    assert_that!(crate::select::recognised(&s, "l", &big())).is_equal_to("l");
+    assert_that!(crate::select::recognised(&s, "4", &big())).is_equal_to("1");
+}
+
+#[test]
+fn recognised_of_an_unknown_target_is_empty() {
+    let s = scores(&[Class::L]);
+    assert_that!(crate::select::recognised(&s, "É", &big())).is_equal_to("");
+}

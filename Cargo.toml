@@ -157,6 +157,9 @@ ink-bench = ["dep:theo-ink"]
 # Boots into the finger collection screen and logs each written character
 # as `ink` records in `/theo.log` (`just ink-collect`, t-403).
 ink-collect = ["dep:theo-ink"]
+# `ink-collect` asking only the characters the model mixes up, each one
+# classified on the spot (`just ink-confusions`, t-457).
+ink-confusions = ["ink-collect"]
 # Replaces every keyboard with handwriting recognition (t-409, ADR-0057);
 # excludes `ink-collect`.
 handwriting = ["dep:theo-ink"]

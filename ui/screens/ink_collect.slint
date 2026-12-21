@@ -2,7 +2,8 @@
 // `Pod.ink-target` is not empty, only in the `ink-collect` image. Write the
 // character on top in the box; it is recorded after the 600 ms pause and
 // the next one appears. − / + change the writer number before starting;
-// the rewind button asks the last character again (t-436).
+// the rewind button asks the last character again (t-436). The
+// `ink-confusions` image also says what the model read (t-457).
 
 import { Pod } from "../pod.slint";
 import { Theme } from "../theme.slint";
@@ -22,7 +23,9 @@ component Writer inherits HorizontalLayout {
     }
     TextBody {
         vertical-alignment: center;
-        text: "Scripteur " + Pod.ink-writer-id;
+        // Never squeezed: the number is what the writer checks.
+        min-width: self.preferred-width;
+        text: Pod.ink-writer-id;
     }
     RoundButton {
         size: Theme.touch-min;
@@ -40,28 +43,54 @@ component Redo inherits RoundButton {
     clicked => { Pod.ink-redo(); }
 }
 
+// What the model read for the last character.
+component Seen inherits TextMeta {
+    horizontal-alignment: center;
+    text: Pod.ink-seen;
+    accessible-role: text;
+    accessible-label: self.text;
+}
+
 export component InkCollect inherits Rectangle {
     in property <bool> wide: false;
     background: Theme.nuit;
 
-    if !root.wide: VerticalLayout {
-        padding: Theme.screen-margin;
-        spacing: Theme.s2;
-        HorizontalLayout {
-            Writer { }
-            TextMeta {
-                horizontal-alignment: right;
-                vertical-alignment: center;
-                text: Pod.ink-progress;
+    // Portrait: the panel senses its top and bottom edges poorly, so the box
+    // takes the middle half of the height; the controls sit in the top
+    // quarter and the character in the bottom one, neither needs a stroke.
+    if !root.wide: Rectangle {
+        VerticalLayout {
+            y: 0;
+            height: root.height / 4;
+            padding: Theme.screen-margin;
+            padding-bottom: 0;
+            spacing: Theme.s2;
+            alignment: start;
+            HorizontalLayout {
+                Writer { }
+                TextMeta {
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    min-width: self.preferred-width;
+                    horizontal-stretch: 1;
+                    text: Pod.ink-progress;
+                }
+                Redo { }
             }
-            Redo { }
-        }
-        TextGrand {
-            horizontal-alignment: center;
-            text: Pod.ink-target;
+            if Pod.ink-seen != "": seen := Seen { }
         }
         InkBox {
-            vertical-stretch: 1;
+            x: Theme.screen-margin;
+            y: root.height / 4;
+            width: root.width - 2 * Theme.screen-margin;
+            height: root.height / 2;
+        }
+        target := TextGrand {
+            y: root.height * 3 / 4;
+            height: root.height / 4;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: Pod.ink-target;
         }
     }
 
@@ -77,6 +106,7 @@ export component InkCollect inherits Rectangle {
                 vertical-stretch: 1;
                 text: Pod.ink-target;
             }
+            if Pod.ink-seen != "": seen-wide := Seen { }
             HorizontalLayout {
                 spacing: Theme.s2;
                 TextMeta {

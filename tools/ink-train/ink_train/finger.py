@@ -21,6 +21,8 @@ MAX_RECORD = 64 * 1024
 MAX_PARTS = 64
 SCALE = 1000
 
+GATE_WRITERS = ("finger_w3",)
+"""Finger writers kept for the gate (t-410): never trained on."""
 _LINE = re.compile(r"(?:\[ink\]| -) ink w=(\d{1,3}) c=((?:[0-9a-f]{2}){1,8}) p=(\d+)/(\d+) s=(\S*)$")
 _LABELS = {m: label for label, members in MEMBERS.items() for m in members}
 

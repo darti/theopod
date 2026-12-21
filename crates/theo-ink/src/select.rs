@@ -80,3 +80,10 @@ pub fn select(scores: &Scores, mode: Mode, strokes: &Strokes) -> Candidates {
         .for_each(|c| push(resolve(*c, strokes)));
     Candidates { best }
 }
+
+/// Returns the best character for `target`'s mode, empty if none types it.
+///
+/// The `ink-confusions` image shows it, as the writer's mode would (t-457).
+pub fn recognised(scores: &Scores, target: &str, strokes: &Strokes) -> &'static str {
+    Mode::of(target).map_or("", |mode| select(scores, mode, strokes).best[0])
+}

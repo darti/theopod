@@ -61,3 +61,12 @@ fn mode_from_raw_rejects_unknown() {
     assert_that!(Mode::from_raw(-1)).is_none();
     assert_that!(Mode::from_raw(3)).is_none();
 }
+
+#[test]
+fn mode_of_finds_the_mode_typing_a_character() {
+    assert_that!(Mode::of("l")).is_equal_to(Some(Mode::Letters));
+    assert_that!(Mode::of("4")).is_equal_to(Some(Mode::Digits));
+    assert_that!(Mode::of(",")).is_equal_to(Some(Mode::Symbols));
+    assert_that!(Mode::of("_")).is_equal_to(Some(Mode::Symbols));
+    assert_that!(Mode::of("L")).is_none();
+}

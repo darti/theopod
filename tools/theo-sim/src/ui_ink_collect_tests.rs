@@ -92,3 +92,55 @@ fn ink_box_reports_its_place_in_the_window() {
     pointer(&window, "press", at.x + 10.0, at.y + 10.0);
     assert_that!(reported.take()).is_equal_to(Some((at.x, at.y, size.width, size.height)));
 }
+
+// Regression (t-457): the panel senses its top and bottom edges poorly; in
+// portrait the box takes the middle half of the height, centred.
+#[test]
+fn ink_box_takes_the_middle_half_in_portrait() {
+    let (window, _) = collecting(PORTRAIT);
+    let touch = element(&window, "InkBox::touch", 0);
+    let (at, size) = (touch.absolute_position(), touch.size());
+    let height = PORTRAIT.height as f32;
+    assert_that!((at.y, size.height)).is_equal_to((height / 4.0, height / 2.0));
+}
+
+// Regression (t-457): in portrait the character to write sits centred in
+// the bottom quarter, under the box.
+#[test]
+fn ink_target_is_centred_in_the_bottom_quarter_in_portrait() {
+    let (window, _) = collecting(PORTRAIT);
+    let target = element(&window, "InkCollect::target", 0);
+    let (at, size) = (target.absolute_position(), target.size());
+    let (width, height) = (PORTRAIT.width as f32, PORTRAIT.height as f32);
+    assert_that!((at.x + size.width / 2.0, at.y)).is_equal_to((width / 2.0, height * 3.0 / 4.0));
+}
+
+/// Counts the labels of what the model read, in either orientation.
+fn seen_count(window: &MainWindow) -> usize {
+    ["InkCollect::seen", "InkCollect::seen-wide"]
+        .iter()
+        .map(|id| i_slint_backend_testing::ElementHandle::find_by_element_id(window, id).count())
+        .sum()
+}
+
+/// Whether the label shows once `ink-seen` is set, and goes once emptied.
+fn seen_follows_the_property(size: PhysicalSize) -> (usize, usize) {
+    let (window, _) = collecting(size);
+    let pod = window.global::<Pod>();
+    pod.set_ink_seen("l : reconnu i".into());
+    let shown = seen_count(&window);
+    pod.set_ink_seen("".into());
+    (shown, seen_count(&window))
+}
+
+// `just ink-confusions` (t-457) shows what the model read for the last
+// character; `ink-collect` leaves it empty and shows nothing.
+#[test]
+fn collect_shows_the_recognised_character_only_when_set() {
+    assert_that!(seen_follows_the_property(PORTRAIT)).is_equal_to((1, 0));
+}
+
+#[test]
+fn collect_shows_the_recognised_character_in_landscape() {
+    assert_that!(seen_follows_the_property(LANDSCAPE)).is_equal_to((1, 0));
+}

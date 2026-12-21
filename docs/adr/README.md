@@ -66,3 +66,4 @@
 | [0062](0062-keep-the-tls-time-in-the-rtc.md) | Keep the TLS time in the RTC | Accepted; board check passed; amends ADR-0018, ADR-0035 |
 | [0063](0063-factory-reset-at-boot.md) | Factory reset at the next boot | Accepted |
 | [0064](0064-restart-a-deaf-wifi-radio.md) | Restart a deaf Wi-Fi radio | Accepted |
+| [0065](0065-retry-refused-stored-wifi-secrets-and-garbled-tls.md) | Retry refused stored Wi-Fi secrets and garbled TLS records | Accepted; board check pending; amends ADR-0018, ADR-0051 |

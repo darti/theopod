@@ -27,6 +27,56 @@ fn connection_loss_during_handshake_retries_but_invalid_trust_stops() {
         Error::Trust
     );
 }
+// Regression (t-278): a garbled record (`TLS InvalidRecord` at rssi -60)
+// parked podcasts on Trust until the next time seed; framing and decoding
+// faults are transport faults, retried with the network backoff.
+#[test]
+fn handshake_error_framing_faults_are_network() {
+    for error in [
+        embedded_tls::TlsError::InvalidRecord,
+        embedded_tls::TlsError::UnknownContentType,
+        embedded_tls::TlsError::DecodeError,
+        embedded_tls::TlsError::CryptoError,
+        embedded_tls::TlsError::InvalidHandshake,
+        embedded_tls::TlsError::InvalidApplicationData,
+        embedded_tls::TlsError::Io(embedded_io_async::ErrorKind::TimedOut),
+        embedded_tls::TlsError::ConnectionClosed,
+    ] {
+        assert_eq!(handshake_error(error), Error::Network, "{error:?}");
+    }
+}
+
+#[test]
+fn handshake_error_certificate_faults_are_trust() {
+    for error in [
+        embedded_tls::TlsError::InvalidCertificate,
+        embedded_tls::TlsError::InvalidCertificateEntry,
+        embedded_tls::TlsError::InvalidCertificateRequest,
+        embedded_tls::TlsError::InvalidSignature,
+        embedded_tls::TlsError::InvalidSignatureScheme,
+    ] {
+        assert_eq!(handshake_error(error), Error::Trust, "{error:?}");
+    }
+}
+
+/// A server alert, a bad certificate one included, is retried: only the
+/// local verifier's refusal parks podcasts (ADR-0065).
+#[test]
+fn handshake_error_server_alerts_are_network() {
+    use embedded_tls::alert::{AlertDescription, AlertLevel};
+    for description in [
+        AlertDescription::BadCertificate,
+        AlertDescription::UnknownCa,
+    ] {
+        for error in [
+            embedded_tls::TlsError::HandshakeAborted(AlertLevel::Fatal, description),
+            embedded_tls::TlsError::AbortHandshake(AlertLevel::Fatal, description),
+        ] {
+            assert_eq!(handshake_error(error), Error::Network, "{error:?}");
+        }
+    }
+}
+
 enum Transfer {
     Disconnect,
     Short,

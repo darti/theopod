@@ -94,6 +94,17 @@ fn manual_cafe(s: &mut Session) -> Vec<String> {
     all
 }
 
+/// Refuses the tried network's stored secret until it is rejected, `seen`
+/// scanned in between so it is tried again; the last refusal's actions.
+fn refuse_stored(s: &mut Session, seen: &[&str]) -> Vec<String> {
+    let mut last = show(&s.event(Event::AuthFailed));
+    for _ in 1..REFUSALS_BEFORE_REJECT {
+        s.event(scan(seen));
+        last = show(&s.event(Event::AuthFailed));
+    }
+    last
+}
+
 fn rank(s: &Session, name: &str) -> Option<u32> {
     s.known().find(&ssid(name)).map(|k| k.rank)
 }
@@ -153,7 +164,7 @@ fn session_auth_failed_on_known_marks_rejected_keeps_rank() {
     s.tick_minute();
     let actions = s.event(scan(&["A", "B"]));
     assert_that!(show(&actions)).is_equal_to(expect(&["Connect(B, passwordB, Wpa2)"]));
-    assert_that!(show(&s.event(Event::AuthFailed))).is_equal_to(expect(&["StartScan"]));
+    assert_that!(refuse_stored(&mut s, &["A", "B"])).is_equal_to(expect(&["StartScan"]));
     let view = s.view();
     assert_that!(view.rejected.to_vec()).is_equal_to(vec![ssid("B")]);
     assert_that!(view.last_failure).is_equal_to(Some((ssid("B"), Failure::WrongPassword)));
@@ -166,7 +177,7 @@ fn fallback_to_b() -> Session {
     let mut s = session(&[("B", "passwordB"), ("A", "passwordA")]);
     s.tick_minute();
     s.event(scan(&["A", "B"]));
-    s.event(Event::AuthFailed);
+    refuse_stored(&mut s, &["A", "B"]);
     s
 }
 
@@ -175,7 +186,7 @@ fn session_rejected_known_is_not_chosen_again() {
     let mut s = fallback_to_b();
     let actions = s.event(scan(&["A", "B"]));
     assert_that!(show(&actions)).is_equal_to(expect(&["Connect(B, passwordB, Wpa2)"]));
-    assert_that!(s.view().attempt_id).is_equal_to(2);
+    assert_that!(s.view().attempt_id).is_equal_to(u32::from(REFUSALS_BEFORE_REJECT) + 1);
     s.event(Event::TimedOut);
     let actions = s.event(scan(&["A"]));
     assert_that!(show(&actions)).is_equal_to(expect(&[]));
@@ -389,7 +400,7 @@ fn session_connect_rejected_with_new_passphrase_replaces_on_success() {
     let mut s = session(&[("Home", "oldpassword")]);
     s.tick_minute();
     s.event(scan(&["Home"]));
-    s.event(Event::AuthFailed);
+    refuse_stored(&mut s, &["Home"]);
     assert_that!(show(&s.event(scan(&["Home"])))).is_equal_to(expect(&[]));
     let actions = s.request(connect("Home", Some("newpassword")));
     assert_that!(show(&actions)).is_equal_to(expect(&["Connect(Home, newpassword, Wpa2)"]));

@@ -17,6 +17,21 @@ pub const MAX_SEEN: usize = 32;
 /// every three minutes, which costs a scan's time.
 pub const DEAF_SCANS: u8 = 3;
 
+/// Refusals of a stored secret, without a join between them, before its
+/// network is rejected.
+///
+/// Only one network is counted at a time: a refusal of another network
+/// starts the count again.
+///
+/// A router answers a busy or rate-limited join with the same handshake
+/// timeout as a wrong passphrase: one refusal after 16 good joins locked
+/// the home network out until the passphrase was retyped (t-455).
+pub const REFUSALS_BEFORE_REJECT: u8 = 3;
+
+/// Minutes after the last rejection before every rejected network is tried
+/// again on its own (one timer for all of them).
+pub const REJECT_MINUTES: u8 = 10;
+
 /// Connection state shown by the Settings screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -225,6 +240,11 @@ pub struct Session {
     save_retry: bool,
     /// Scans in a row that heard nothing or failed.
     deaf_scans: u8,
+    /// Refusals of one network's stored secret since its last join, below
+    /// the rejection.
+    refusals: Option<(Ssid, u8)>,
+    /// Minutes since the last rejection, while any network is rejected.
+    rejected_minutes: u8,
 }
 
 /// Appends `action`; three slots cover the longest list (Disconnect, Save,
@@ -253,6 +273,8 @@ impl Session {
             save_deferred: false,
             save_retry: false,
             deaf_scans: 0,
+            refusals: None,
+            rejected_minutes: 0,
         }
     }
 
@@ -360,9 +382,17 @@ impl Session {
         actions
     }
 
-    /// Called once a minute: background rescans and save retries.
+    /// Called once a minute: background rescans, save retries and the
+    /// expiry of rejections after [`REJECT_MINUTES`].
     pub fn tick_minute(&mut self) -> Actions {
         let mut actions = Actions::new();
+        if !self.rejected.is_empty() {
+            self.rejected_minutes = self.rejected_minutes.saturating_add(1);
+            if self.rejected_minutes >= REJECT_MINUTES {
+                self.rejected.clear();
+                self.rejected_minutes = 0;
+            }
+        }
         if self.save_retry {
             self.save_retry = false;
             self.save(&mut actions);

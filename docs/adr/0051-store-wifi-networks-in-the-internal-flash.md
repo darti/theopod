@@ -84,6 +84,8 @@ the SD card or the clock.
   « Mot de passe incorrect »; every other reason and every timeout reads as « Réseau
   injoignable ». To be confirmed on hardware: 15 and 204 can also mean a
   weak signal.
+  Amended by ADR-0065 (t-455): a stored secret is rejected only after
+  three refusals without a join between them, and a rejection expires after ten minutes.
 - **USB `WIFI` command.** The setup task (`src/podcasts.rs`) accepts
   `WIFI <ssid> <password>` (uppercase, split at the last space): it joins
   like the screen and stores the network on success, so a freshly erased

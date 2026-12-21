@@ -118,7 +118,8 @@ A body also has an absolute5min feed-page or1h audio deadline. HTTP is capped at
 unframed EOF, short fixed bodies and unfinished chunks cannot publish files or
 checkpoints. reqwless0.14 fixed reads are explicitly clamped to remaining bytes.
 Retries use30s/2min/10min/1h plus0–5s jitter; numeric Retry-After is bounded to24h.
-Trust failure waits for corrected setup/explicit retry. Follow/reconnect/manual
+Trust failure waits for corrected setup/explicit retry. (Amended by ADR-0065: only a
+refused certificate or signature is a trust failure; other TLS faults retry.) Follow/reconnect/manual
 sync and six awake hours request reconciliation; one worker coalesces triggers.
 
 ## Limits of software verification

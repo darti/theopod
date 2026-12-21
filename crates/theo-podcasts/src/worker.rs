@@ -21,12 +21,23 @@ pub trait DownloadIo {
     /// Reports an episode skipped because the network policy refuses its URL.
     fn refused(&mut self, id: EpisodeId, url: &str, reason: crate::network_policy::Error);
 }
+
+/// How a failed TLS handshake is retried.
+///
+/// Only a refused certificate or signature is `Trust`, which parks
+/// podcasts until the time or trust changes; every other fault (socket,
+/// garbled record, decoding, server alert) is `Network`, retried with the
+/// backoff (t-110, t-278). A failed AEAD tag reaches here as `CryptoError`.
 pub fn handshake_error(error: embedded_tls::TlsError) -> Error {
+    use embedded_tls::TlsError;
     match error {
-        embedded_tls::TlsError::Io(_)
-        | embedded_tls::TlsError::IoError
-        | embedded_tls::TlsError::ConnectionClosed => Error::Network,
-        _ => Error::Trust,
+        TlsError::InvalidCertificate
+        | TlsError::InvalidCertificateEntry
+        | TlsError::InvalidCertificateRequest
+        | TlsError::InvalidSignature
+        | TlsError::InvalidSignatureScheme => Error::Trust,
+        // A variant added upstream retries: check it against the verifier.
+        _ => Error::Network,
     }
 }
 pub async fn cancellable<T>(

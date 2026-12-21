@@ -24,6 +24,83 @@ fn session_typed_passphrase_refused_on_known_keeps_auto_reconnect() {
     assert_that!(stored).is_equal_to(Some(PASS_HOME.to_owned()));
 }
 
+// Regression (t-455): one `FourWayHandshakeTimeout` on the home network after
+// 16 good joins marked it rejected, and the pod never rejoined it until the
+// passphrase was retyped. A refused stored secret now retries at once.
+#[test]
+fn session_stored_secret_refused_once_retries_as_unreachable() {
+    let mut s = connected_home();
+    s.event(Event::Dropped);
+    let actions = s.event(scan(&["Home"]));
+    assert_that!(show(&actions)).is_equal_to(expect(&["Connect(Home, passwordHome, Wpa2)"]));
+    assert_that!(show(&s.event(Event::AuthFailed))).is_equal_to(expect(&["StartScan"]));
+    let view = s.view();
+    assert_that!(view.rejected.is_empty()).is_true();
+    assert_that!(view.state).is_equal_to(State::Unreachable);
+    assert_that!(view.last_failure).is_equal_to(Some((ssid("Home"), Failure::Unreachable)));
+    let actions = s.event(scan(&["Home"]));
+    assert_that!(show(&actions)).is_equal_to(expect(&["Connect(Home, passwordHome, Wpa2)"]));
+}
+
+#[test]
+fn session_stored_secret_refusals_reset_when_joined() {
+    let mut s = session(&[("Home", PASS_HOME)]);
+    s.tick_minute();
+    // Without the reset, the second round would reach the rejection.
+    for _ in 0..REFUSALS_BEFORE_REJECT {
+        s.event(scan(&["Home"]));
+        for _ in 1..REFUSALS_BEFORE_REJECT {
+            s.event(Event::AuthFailed);
+            s.event(scan(&["Home"]));
+        }
+        joins(&mut s);
+        assert_that!(s.view().current).is_equal_to(Some(ssid("Home")));
+        s.event(Event::Dropped);
+    }
+    assert_that!(s.view().rejected.is_empty()).is_true();
+}
+
+// Regression (t-455): a rejection lasted until the passphrase was retyped.
+#[test]
+fn session_stored_secret_refused_repeatedly_is_rejected_then_retried_later() {
+    let mut s = session(&[("Home", "oldpassword")]);
+    s.tick_minute();
+    s.event(scan(&["Home"]));
+    refuse_stored(&mut s, &["Home"]);
+    let view = s.view();
+    assert_that!(view.rejected.to_vec()).is_equal_to(vec![ssid("Home")]);
+    assert_that!(view.state).is_equal_to(State::WrongPassword);
+    assert_that!(view.last_failure).is_equal_to(Some((ssid("Home"), Failure::WrongPassword)));
+    assert_that!(show(&s.event(scan(&["Home"])))).is_equal_to(expect(&[]));
+    for _ in 1..REJECT_MINUTES {
+        s.tick_minute();
+        s.event(scan(&["Home"]));
+        assert_that!(s.view().attempt).is_equal_to(None);
+    }
+    assert_that!(show(&s.tick_minute())).is_equal_to(expect(&["StartScan"]));
+    let view = s.view();
+    assert_that!(view.rejected.is_empty()).is_true();
+    // A scan with nothing to try already left the refusal behind.
+    assert_that!(view.state).is_equal_to(State::Offline);
+    let actions = s.event(scan(&["Home"]));
+    assert_that!(show(&actions)).is_equal_to(expect(&["Connect(Home, oldpassword, Wpa2)"]));
+}
+
+#[test]
+fn session_stored_secret_refusals_survive_a_timeout_between_them() {
+    let mut s = session(&[("Home", "oldpassword")]);
+    s.tick_minute();
+    s.event(scan(&["Home"]));
+    for _ in 1..REFUSALS_BEFORE_REJECT {
+        s.event(Event::AuthFailed);
+        s.event(scan(&["Home"]));
+        s.event(Event::TimedOut);
+        s.event(scan(&["Home"]));
+    }
+    s.event(Event::AuthFailed);
+    assert_that!(s.view().rejected.to_vec()).is_equal_to(vec![ssid("Home")]);
+}
+
 #[test]
 fn session_scan_failed_while_manual_waits_is_unreachable() {
     let mut s = session(&[]);

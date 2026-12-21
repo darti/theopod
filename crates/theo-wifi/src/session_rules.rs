@@ -1,6 +1,9 @@
 //! Attempt rules of the session: join, success, failure, forget.
 
-use super::{Action, Actions, Attempt, Failure, MAX_SEEN, Phase, Session, State, push};
+use super::{
+    Action, Actions, Attempt, Failure, MAX_SEEN, Phase, REFUSALS_BEFORE_REJECT, Session, State,
+    push,
+};
 use crate::credentials::{Passphrase, Ssid};
 use crate::known::{Security, Seen};
 
@@ -121,6 +124,16 @@ impl Session {
             return;
         };
         self.rejected.retain(|s| *s != attempt.ssid);
+        if self
+            .refusals
+            .as_ref()
+            .is_some_and(|(s, _)| *s == attempt.ssid)
+        {
+            self.refusals = None;
+        }
+        if self.rejected.is_empty() {
+            self.rejected_minutes = 0;
+        }
         let failed_here = self
             .last_failure
             .as_ref()
@@ -145,7 +158,7 @@ impl Session {
     }
 
     /// Ends the attempt with `failure`.
-    pub(super) fn fail(&mut self, failure: Failure) {
+    pub(super) fn fail(&mut self, mut failure: Failure) {
         let Some(attempt) = self.attempt.take() else {
             return;
         };
@@ -153,14 +166,29 @@ impl Session {
         // passphrase says nothing about the stored one.
         let stored_refused =
             attempt.passphrase.is_none() && self.known.find(&attempt.ssid).is_some();
+        // Counted until a join: a timeout or a missed scan between two
+        // refusals keeps the count, so a wrong passphrase at the edge of
+        // range still surfaces (t-455).
         if failure == Failure::WrongPassword
             && stored_refused
             && !self.rejected.contains(&attempt.ssid)
         {
-            if self.rejected.is_full() {
-                self.rejected.remove(0);
+            let refusals = match &self.refusals {
+                Some((ssid, count)) if *ssid == attempt.ssid => count.saturating_add(1),
+                _ => 1,
+            };
+            if refusals < REFUSALS_BEFORE_REJECT {
+                // Maybe a busy router: retry as if out of reach (t-455).
+                self.refusals = Some((attempt.ssid.clone(), refusals));
+                failure = Failure::Unreachable;
+            } else {
+                self.refusals = None;
+                if self.rejected.is_full() {
+                    self.rejected.remove(0);
+                }
+                let _ = self.rejected.push(attempt.ssid.clone());
+                self.rejected_minutes = 0;
             }
-            let _ = self.rejected.push(attempt.ssid.clone());
         }
         self.state = match failure {
             Failure::WrongPassword => State::WrongPassword,
@@ -174,7 +202,12 @@ impl Session {
         if !self.known.forget(ssid) {
             return;
         }
+        // A forgotten network joins before it is stored again, which resets
+        // its refusals.
         self.rejected.retain(|s| s != ssid);
+        if self.rejected.is_empty() {
+            self.rejected_minutes = 0;
+        }
         let joined = self.current.as_ref() == Some(ssid);
         let tried = self.attempt.as_ref().filter(|a| a.ssid == *ssid);
         let issued = tried.is_some_and(|a| a.phase != Phase::Scanning);

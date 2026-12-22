@@ -37,6 +37,13 @@ Read before any flash or serial monitoring. Flashing needs an explicit request.
   network bound. The mark is a lower bound; core1 is watched only once the
   card is identified. Excludes `audio-bench`, which repaints core1's stack.
   Logic: `crates/theo-stack-watch` (host-tested).
+- `just frame-stats` (feature `frame-stats`, t-462) flashes a release
+  image that logs every 2 s, while frames are drawn: `frame-stats: N
+  frames, render avg/max ms, flush avg/max ms, gap avg/max ms, core0 stall
+  max ms; …`. The stall is the lateness of a 5 ms core0 timer, which also
+  keeps core0 awake: don't read sleep or power from this image. Scroll a
+  list with and without a download running (log in
+  `target/frame-stats.log`).
 - A flash stuck on "Connecting…": check `lsof /dev/cu.usbmodem*` for a
   process holding the serial port.
 - Python tools in `tools/` use the standard library only, and no `just`

@@ -34,6 +34,8 @@ compile_error!("`handwriting` and `ink-collect` exclude each other");
 extern crate alloc;
 
 mod device;
+#[cfg(feature = "frame-stats")]
+mod frame_stats;
 #[cfg(all(feature = "handwriting", not(feature = "audio-bench")))]
 mod ink_classifier;
 #[cfg(feature = "ink-collect")]
@@ -166,6 +168,8 @@ async fn main(spawner: Spawner) {
     input::spawn(spawner, button, deep_sleep, touch, imu);
     #[cfg(all(feature = "handwriting", not(feature = "audio-bench")))]
     spawner.spawn(ink_classifier::run().expect("ink classifier once"));
+    #[cfg(feature = "frame-stats")]
+    spawner.spawn(frame_stats::probe().expect("frame stats probe once"));
     // Painting ran before the logger existed: report it now.
     #[cfg(feature = "stack-watch")]
     if painted {
@@ -201,6 +205,8 @@ async fn main(spawner: Spawner) {
 
     // After a failed flush the panel is stale: the next flush sends every
     // row, at the latest at `resend_at` for a transient failure (ADR-0004).
+    #[cfg(feature = "frame-stats")]
+    let mut frame_stats = frame_stats::FrameStats::new();
     let mut flush_retry = FlushRetry::new(FLUSH_RETRY_FIRST_MS, FLUSH_RETRY_MAX_MS);
     let mut resend_at: Option<Instant> = None;
     let mut first_frame_sent = false;
@@ -242,6 +248,8 @@ async fn main(spawner: Spawner) {
         #[cfg(not(feature = "audio-bench"))]
         pod_binding.drain_keys(&window);
         let mut dirty = FrameRows::new(size.1);
+        #[cfg(feature = "frame-stats")]
+        let draw_start = Instant::now();
         let drawn = window.draw_if_needed(|renderer| {
             if rotate_pending {
                 renderer.set_rendering_rotation(rendering_rotation(rotation));
@@ -255,6 +263,8 @@ async fn main(spawner: Spawner) {
         });
         if drawn {
             rotate_pending = false;
+            #[cfg(feature = "frame-stats")]
+            frame_stats.rendered(frame_start, Instant::now() - draw_start);
         }
         // The stroke being drawn, over what Slint drew (t-430).
         #[cfg(any(
@@ -290,7 +300,11 @@ async fn main(spawner: Spawner) {
             // stale (t-3). Only a hung one is cancelled, after
             // [`FLUSH_TIMEOUT`]; the flush is cancel-safe, so the bus stays
             // usable, and the hang counts as a transient failure.
+            #[cfg(feature = "frame-stats")]
+            let flush_start = Instant::now();
             let flushed = with_timeout(FLUSH_TIMEOUT, flush_bands(&mut display, &dirty)).await;
+            #[cfg(feature = "frame-stats")]
+            frame_stats.flushed(Instant::now() - flush_start);
             match flushed {
                 Err(TimeoutError) => {
                     let retry = flush_retry.failed(true);
@@ -337,6 +351,8 @@ async fn main(spawner: Spawner) {
         }
 
         display_watch.check(flush_retry.is_stale());
+        #[cfg(feature = "frame-stats")]
+        frame_stats.report();
         if !start_cause_logged && frame_start.as_millis() >= START_CAUSE_LOG_AFTER.as_millis() {
             start_cause_logged = true;
             device::log_start_cause();
@@ -379,21 +395,31 @@ async fn main(spawner: Spawner) {
             }
             ButtonMessage::Stop => stop = true,
         };
+        #[cfg(feature = "frame-stats")]
+        let mut touches = 0u32;
         let mut on_touch = |event| {
+            #[cfg(feature = "frame-stats")]
+            {
+                touches += 1;
+            }
             finger_down = matches!(event, TouchEvent::Pressed(_) | TouchEvent::Moved(_));
             dispatch_touch(&window, event, rotation, panel);
             // The key a tap queued is in the field before the next touch.
             #[cfg(not(feature = "audio-bench"))]
             pod_binding.drain_keys(&window);
         };
-        match select4(
+        #[cfg(feature = "frame-stats")]
+        let wait_start = Instant::now();
+        let woken = select4(
             wake_up,
             BUTTON_EVENTS.receive(),
             TOUCH_EVENTS.receive(),
             ROTATION.wait(),
         )
-        .await
-        {
+        .await;
+        #[cfg(feature = "frame-stats")]
+        let input_start = Instant::now();
+        match woken {
             Either4::First(()) => {}
             Either4::Second(event) => on_button(event),
             Either4::Third(event) => on_touch(event),
@@ -407,6 +433,13 @@ async fn main(spawner: Spawner) {
         while let Ok(event) = TOUCH_EVENTS.try_receive() {
             on_touch(event);
         }
+        #[cfg(feature = "frame-stats")]
+        frame_stats.pass(
+            input_start - frame_start,
+            input_start - wait_start,
+            Instant::now() - input_start,
+            touches,
+        );
         if stop {
             // A stop never returns: say why the chip started, if not yet.
             if !start_cause_logged {

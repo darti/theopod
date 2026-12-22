@@ -91,6 +91,9 @@ mod ink_collect;
 #[path = "ui_handwriting_tests.rs"]
 mod handwriting;
 
+#[path = "ui_episodes_window_tests.rs"]
+mod episodes_window;
+
 const SHOW: i32 = 1;
 
 /// Portrait, the default device orientation.
@@ -98,8 +101,18 @@ const PORTRAIT: PhysicalSize = PhysicalSize::new(368, 448);
 /// Landscape, the device turned a quarter.
 const LANDSCAPE: PhysicalSize = PhysicalSize::new(448, 368);
 
+thread_local! {
+    /// A test installed its own platform on this thread (the partial
+    /// renderer of the device, t-462): `install_backend` leaves it. Never
+    /// reset: libtest runs each test on a thread of its own.
+    static OWN_PLATFORM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Installs the Slint testing backend with mock time on this thread.
 fn install_backend() {
+    if OWN_PLATFORM.get() {
+        return;
+    }
     // The software renderer: `sim.slint` embeds its fonts for it, and the
     // mock renderer cannot read them. `set_platform` holds per thread, and
     // the test harness runs each test on its own thread.

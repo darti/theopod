@@ -172,29 +172,39 @@ export component Episodes inherits Rectangle {
                 }
             }
 
-            for ep[i] in Pod.episodes: EpisodeRow {
-                visible: root.fresh;
+            // Only the rows near the viewport exist (t-462): the renderer
+            // walks every item each frame, off-screen ones included, and a
+            // month of 50 rows cost 110 ms a frame on the board.
+            for ep[i] in Pod.episodes: slot := Rectangle {
+                property <bool> near: root.fresh
+                    && self.y + Theme.episode-row-open-height > -list.content-y - root.pitch
+                    && self.y < -list.content-y + list.height + root.pitch;
                 x: Theme.list-margin;
                 y: root.pad + i * root.pitch + (root.shown-open >= 0 && i > root.shown-open ? root.extra : 0px);
                 width: parent.width - 2 * Theme.list-margin;
-                ep: ep;
-                wide: root.wide;
-                open: root.shown-open == i;
-                in-wake: Lookup.in-wake(ep.id);
-                wake-next: Lookup.wake-next(ep.id);
-                focused: root.current == i && root.shown-open != i;
-                focus-buttons: root.current == i;
-                action: root.shown-action;
-                clicked => {
-                    if (root.shown-open == i) {
-                        root.open = -1;
-                        root.cursor = i;
-                        root.clamp-scroll(root.pad + Pod.episodes.length * root.pitch);
-                    } else {
-                        root.expand(i);
+                height: root.shown-open == i ? Theme.episode-row-open-height : Theme.episode-row-height;
+
+                if slot.near: EpisodeRow {
+                    width: parent.width;
+                    ep: ep;
+                    wide: root.wide;
+                    open: root.shown-open == i;
+                    in-wake: Lookup.in-wake(ep.id);
+                    wake-next: Lookup.wake-next(ep.id);
+                    focused: root.current == i && root.shown-open != i;
+                    focus-buttons: root.current == i;
+                    action: root.shown-action;
+                    clicked => {
+                        if (root.shown-open == i) {
+                            root.open = -1;
+                            root.cursor = i;
+                            root.clamp-scroll(root.pad + Pod.episodes.length * root.pitch);
+                        } else {
+                            root.expand(i);
+                        }
                     }
+                    act(action) => { root.run(i, action); }
                 }
-                act(action) => { root.run(i, action); }
             }
 
             if root.can-unfollow && root.fresh: unfollow-button := UnfollowButton {

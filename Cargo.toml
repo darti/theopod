@@ -146,6 +146,9 @@ pmic-probe = []
 # Paints the free stack of both cores at start and logs each new runtime
 # high-water mark (`just stack-watch`, t-328).
 stack-watch = ["dep:theo-stack-watch"]
+# Logs frame render, flush and gap times and the longest core0 stall every
+# 2 s while frames are drawn (`just frame-stats`, t-462).
+frame-stats = []
 # Logs every forever wait of the radio blob past 1 s with its caller
 # (t-453); `wifi-scan-stress` drops the link every 20 s to rescan often,
 # and every third drop reinitializes the radio instead.

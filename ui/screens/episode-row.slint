@@ -1,6 +1,7 @@
 // One episode of the Épisodes list (t-243): 112 px, or 224 px expanded with
 // the Lire / Écouté / Réveil buttons. Lire on an unread episode not
-// downloaded yet downloads it, then plays it (t-474).
+// downloaded yet downloads it, then plays it (t-474); its cloud downloads
+// it only (t-486).
 
 import { Theme } from "../theme.slint";
 import { TextBody, TextMeta } from "../text.slint";
@@ -30,6 +31,8 @@ component EpisodeState inherits Rectangle {
     in property <bool> pending;
     // On the abysse expanded row: abysse fills turn nuit to stay visible.
     in property <bool> on-surface;
+    // The cloud was tapped: download it (t-486).
+    callback download();
     property <color> disc: root.on-surface ? Theme.nuit : Theme.abysse;
     width: Theme.touch-min;
     height: Theme.touch-min;
@@ -75,16 +78,22 @@ component EpisodeState inherits Rectangle {
             color: root.pending || !parent.queued ? Theme.lagon : Theme.galet;
         }
     }
-    // Off the pod, not lined up (t-474): galet circle and cloud.
+    // Off the pod, not lined up (t-474): galet circle and cloud; a tap
+    // downloads it (t-486). The 48 px target covers the whole state.
     if !root.ep.played && !root.pending && root.ep.download == DownloadState.remote: Rectangle {
-        x: 4px;
-        y: 4px;
-        width: 40px;
-        height: 40px;
-        border-radius: 20px;
-        border-width: 2px;
-        border-color: Theme.galet;
-        Icon { x: 8px; y: 8px; source: Icons.cloud; color: Theme.galet; }
+        Rectangle {
+            x: 4px;
+            y: 4px;
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            border-width: 2px;
+            border-color: cloud-touch.pressed ? Theme.lagon : Theme.galet;
+            Icon { x: 8px; y: 8px; source: Icons.cloud; color: cloud-touch.pressed ? Theme.lagon : Theme.galet; }
+        }
+        cloud-touch := TouchArea {
+            clicked => { root.download(); }
+        }
     }
     // Failed: corail circle and ⚠.
     if !root.ep.played && !root.pending && root.ep.download == DownloadState.failed: Rectangle {
@@ -135,7 +144,12 @@ export component EpisodeRow inherits Row {
             vertical-stretch: 1;
             VerticalLayout {
                 alignment: root.open ? start : center;
-                EpisodeState { ep: root.ep; pending: root.pending; on-surface: root.open; }
+                EpisodeState {
+                    ep: root.ep;
+                    pending: root.pending;
+                    on-surface: root.open;
+                    download => { Pod.download(root.ep.id); }
+                }
             }
             VerticalLayout {
                 alignment: center;

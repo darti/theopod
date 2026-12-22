@@ -326,6 +326,14 @@ fn connect(
             ui.global::<Pod>().set_volume(i32::from(percent));
         }
     });
+    // The cloud of a remote row: downloads without playing (t-486).
+    pod.on_download(|id| {
+        if let Ok(id) = u64::try_from(id)
+            && !library::send(Action::Download(EpisodeId(id)))
+        {
+            log::warn!("pod: download {id} dropped");
+        }
+    });
     pod.on_mark_played(|id| {
         let Ok(id) = u64::try_from(id) else {
             return;

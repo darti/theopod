@@ -67,6 +67,8 @@ mod english_alarm;
 #[path = "ui_english_settings_tests.rs"]
 mod english_settings;
 
+#[path = "ui_cloud_tests.rs"]
+mod cloud_tests;
 #[path = "ui_unfollow_tests.rs"]
 mod unfollow;
 
@@ -394,6 +396,8 @@ impl Ui {
         pod.on_volume_down(move || log.borrow_mut().push("volume-down".to_owned()));
         let log = calls.clone();
         pod.on_volume_set(move |percent| log.borrow_mut().push(format!("volume-set {percent}")));
+        let log = calls.clone();
+        pod.on_download(move |id| log.borrow_mut().push(format!("download {id}")));
         let log = calls.clone();
         pod.on_mark_played(move |id| {
             log.borrow_mut().push(format!("mark-played {id}"));

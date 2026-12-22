@@ -257,3 +257,20 @@ fn bind_push_sets_unplayed_total() {
     push(&b, &models, &pod);
     assert_that!(usize::try_from(pod.get_unplayed_total()).ok()).is_equal_to(Some(expected));
 }
+
+// Regression (t-486): the cloud of a remote episode had no binding.
+#[test]
+fn apply_download_lines_a_remote_episode_up() {
+    let mut b = backend();
+    let remote = (100..400).find(|&id| {
+        b.episode(id)
+            .is_some_and(|e| !e.played && e.download == fake::Download::Queued)
+            && !b.lined_up(id)
+    });
+    let Some(id) = remote else {
+        panic!("no remote episode in the normal scenario");
+    };
+    apply(&mut b, Intent::Download(i32::try_from(id).unwrap_or(-1)));
+    assert_that!(b.lined_up(id)).is_true();
+    assert_that!(b.play_pending()).is_none();
+}

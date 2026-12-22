@@ -17,7 +17,9 @@ would never come.
 - **One button: « Lire ».** On a downloaded episode it plays, as before.
   On an unread episode not on the pod it does what « Télécharger » did
   (`Command::Want`: downloaded right after the running one) and plays the
-  episode once downloaded. The `download` callback leaves the contract.
+  episode once downloaded. « Télécharger » leaves the row; the
+  `download` callback stays for the cloud of a remote row, which downloads
+  without playing (t-486).
 - **The wait lives in RAM, one at a time.** The library task holds the
   waited episode and, once the want is applied, asks
   `Command::EpisodeState(id)` every 2 s at most: downloaded, it hands it

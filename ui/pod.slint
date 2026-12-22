@@ -3,7 +3,7 @@
 //
 // Ids are opaque ids (>= 0) defined by the backend (the simulator uses its
 // catalogue ids); -1 means none. Every id-taking callback (`select-show`,
-// `play`, `mark-played`, `unfollow`) takes such an id.
+// `play`, `download`, `mark-played`, `unfollow`) takes such an id.
 //
 // Bounds: `shows` holds at most 50 rows; `episodes` holds the selected show
 // only, at most 50 rows, in an order the backend defines (the simulator:
@@ -241,6 +241,10 @@ export global Pod {
     // starts, is marked played, fails or leaves the catalogue, and when
     // another `play` comes.
     in property <int> play-pending: -1;
+    // Downloads the unread episode `id` right after the running download,
+    // without playing it: the cloud of a remote row (t-486). A no-op for a
+    // played, downloaded or lined-up one.
+    callback download(int);
     callback pause();
     callback resume();
     callback seek-by(int);

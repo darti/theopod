@@ -34,7 +34,8 @@ export global PlaylistCopy {
 // The line under a title (mockup 10): the state, then the show in galet
 // ("prochain · Les Odyssées"). The next ring's episode is corail with the
 // alarm icon (for the mockup's ▶, which the embedded fonts lack); played
-// has a check, a download to come the download icon, a failed one corail
+// has a check, a download to come the download icon, one off the pod and
+// not lined up the cloud (t-474), a failed one corail
 // without an icon. The state keeps its width: a long show elides first.
 component WakeState inherits HorizontalLayout {
     in property <WakeEpisode> ep;
@@ -44,12 +45,14 @@ component WakeState inherits HorizontalLayout {
         && root.ep.download == DownloadState.failed;
     property <bool> pending: root.ep.download == DownloadState.queued
         || root.ep.download == DownloadState.downloading;
+    property <bool> remote: root.ep.download == DownloadState.remote;
 
     spacing: Theme.s1;
-    if root.ep.next || root.ep.played || root.pending: VerticalLayout {
+    if root.ep.next || root.ep.played || root.pending || root.remote: VerticalLayout {
         alignment: center;
         Icon {
-            source: root.ep.next ? Icons.alarm : root.ep.played ? Icons.check : Icons.download;
+            source: root.ep.next ? Icons.alarm : root.ep.played ? Icons.check
+                : root.remote ? Icons.cloud : Icons.download;
             color: root.ep.next ? Theme.corail : Theme.galet;
         }
     }

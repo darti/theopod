@@ -40,7 +40,7 @@ const DRAIN: usize = 256;
 
 /// Most index entries one show page examines, listed or skipped: a run of
 /// stale entries cannot stretch a request past its budget.
-pub(super) const MAX_VISITED: usize = 2 * MAX_SCAN_RECORDS;
+pub(crate) const MAX_VISITED: usize = 2 * MAX_SCAN_RECORDS;
 
 /// Where a show's newest-first listing resumes: the publication date and id
 /// of the last episode examined.

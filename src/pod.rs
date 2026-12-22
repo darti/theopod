@@ -271,12 +271,15 @@ fn connect(
             return;
         };
         let id = EpisodeId(raw);
-        let mut state = s.borrow_mut();
-        state.paused = None;
-        // Unlisted yet: `push` looks again until the listing has it.
-        state.title = listed_title(id).map(|title| (id, title));
-        library::play_show(listed_show(id));
-        player::request(Request::Play(Some(id)));
+        // Listed unread and not on the pod: downloaded next, played once
+        // downloaded (t-474). Unlisted: played as asked.
+        if listed_waits(id) {
+            if !library::play_when_ready(id) {
+                log::warn!("pod: play of {} dropped", id.0);
+            }
+            return;
+        }
+        start(&mut s.borrow_mut(), id);
     });
     let s = state.clone();
     pod.on_pause(move || {
@@ -322,17 +325,12 @@ fn connect(
         }
     });
     pod.on_mark_played(|id| {
-        if let Ok(id) = u64::try_from(id)
-            && !library::send(Action::MarkRead(EpisodeId(id)))
-        {
+        let Ok(id) = u64::try_from(id) else {
+            return;
+        };
+        library::cancel_for(EpisodeId(id));
+        if !library::send(Action::MarkRead(EpisodeId(id))) {
             log::warn!("pod: mark-played {id} dropped");
-        }
-    });
-    pod.on_download(|id| {
-        if let Ok(id) = u64::try_from(id)
-            && !library::send(Action::Download(EpisodeId(id)))
-        {
-            log::warn!("pod: download {id} dropped");
         }
     });
     let s = state.clone();
@@ -391,6 +389,27 @@ fn listed_title(id: EpisodeId) -> Option<SharedString> {
     Some(row.title.as_str().into())
 }
 
+/// Plays `id` now, ending any wait for a download (t-474).
+fn start(state: &mut State, id: EpisodeId) {
+    library::cancel_pending();
+    state.paused = None;
+    // Unlisted yet: `push` looks again until the listing has it.
+    state.title = listed_title(id).map(|title| (id, title));
+    library::play_show(listed_show(id));
+    player::request(Request::Play(Some(id)));
+}
+
+/// Whether `id` is listed unread and not on the pod: Lire waits for it.
+fn listed_waits(id: EpisodeId) -> bool {
+    library::read().is_some_and(|snapshot| {
+        snapshot
+            .library
+            .episodes
+            .iter()
+            .any(|e| e.id == id && !e.read && e.audio != AudioState::Available)
+    })
+}
+
 /// The show of `id` among the listed episodes.
 fn listed_show(id: EpisodeId) -> Option<SubscriptionId> {
     let snapshot = library::read()?;
@@ -418,6 +437,11 @@ fn cover_image(cover: &library::Cover) -> Image {
 
 fn push(pod: &Pod<'_>, state: &Rc<RefCell<State>>, models: &Models) {
     let mut state = state.borrow_mut();
+    // Lire's episode, now downloaded (t-474).
+    if let Some(id) = library::take_ready() {
+        start(&mut state, id);
+    }
+    pod.set_play_pending(library::pending().map_or(-1, |id| int(id.0)));
     let status = player::status();
     if state.playing.is_some() && status.episode.is_none() {
         // An episode stopped: its position or read flag may have changed.
@@ -551,7 +575,10 @@ fn fill(state: &mut State, models: &Models, snapshot: &Snapshot) {
     };
     let years = periods.years.iter().map(period_row);
     let months = periods.months.iter().map(period_row);
-    let rows = library.episodes.iter().map(episode_row);
+    let rows = library
+        .episodes
+        .iter()
+        .map(|e| episode_row(e, library.lined_up.contains(&e.id)));
     sync(&models.years, kept(keep_years, years), period_key);
     sync(&models.months, kept(keep_months, months), period_key);
     let rows: Vec<Episode> = kept(keep_episodes, rows);
@@ -629,12 +656,15 @@ fn period_key(period: &Period) -> i32 {
     period.year * 100 + period.month
 }
 
-fn episode_row(episode: &EpisodeRow) -> Episode {
+/// `lined_up`: heading for the pod (`Command::LinedUp`); an unread episode
+/// off the pod and not lined up is remote (t-474).
+fn episode_row(episode: &EpisodeRow, lined_up: bool) -> Episode {
     let (download, download_percent) = match episode.audio {
         AudioState::Available => (DownloadState::Downloaded, 100),
         // MVP: #t-274 no byte progress in the catalogue yet.
         AudioState::Downloading => (DownloadState::Downloading, 0),
-        AudioState::Missing | AudioState::Queued => (DownloadState::Queued, 0),
+        AudioState::Missing | AudioState::Queued if lined_up => (DownloadState::Queued, 0),
+        AudioState::Missing | AudioState::Queued => (DownloadState::Remote, 0),
         // MVP: #t-276 the contract has only queued/downloading/downloaded/
         // failed: audio being deleted or reclaimed reads as queued for now.
         AudioState::Deleting | AudioState::Reclaimed => (DownloadState::Queued, 0),

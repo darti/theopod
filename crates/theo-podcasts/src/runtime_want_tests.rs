@@ -4,7 +4,7 @@ use super::*;
 use futures::executor::block_on;
 use std::vec::Vec;
 
-async fn want(owner: &mut Owner, id: EpisodeId) -> Reply {
+pub(super) async fn want(owner: &mut Owner, id: EpisodeId) -> Reply {
     let mut scratch = [0; MAX_RECORD_BYTES];
     owner.handle(Command::Want(id), &mut scratch).await.unwrap()
 }
@@ -31,7 +31,7 @@ async fn settle(owner: &mut Owner, command: impl Fn() -> Command) -> Reply {
 }
 
 /// Start `id`'s download, write 4 of its 8 bytes, then fail: a kept partial.
-async fn keep_partial(owner: &mut Owner, id: EpisodeId) {
+pub(super) async fn keep_partial(owner: &mut Owner, id: EpisodeId) {
     let mut scratch = [0; MAX_RECORD_BYTES];
     let episode = owner.catalogue.get(id, &mut scratch).unwrap().unwrap();
     let job = crate::download::DownloadJob::from_episode(episode).unwrap();

@@ -11,6 +11,7 @@ use crate::catalogue::{
     AudioState, Catalogue, Episode, EpisodeId, Error, MAX_SCAN_RECORDS, Month, PERIOD_ROWS,
     ShowCursor, SubscriptionId,
 };
+use crate::runtime::LINED_UP;
 use crate::sync::SHOW_TITLE_BYTES;
 use alloc::vec::Vec as AllocVec;
 use heapless::{String, Vec};
@@ -316,6 +317,9 @@ pub struct Library {
     pub periods: Periods,
     /// The selected month's newest [`MAX_LISTED`], newest first.
     pub episodes: AllocVec<EpisodeRow>,
+    /// The selected show's episodes lined up for download
+    /// (`Command::LinedUp`, t-474): the others not on the pod are remote.
+    pub lined_up: Vec<EpisodeId, LINED_UP>,
 }
 
 /// `text` fit for the screen (t-282): control characters become one space,

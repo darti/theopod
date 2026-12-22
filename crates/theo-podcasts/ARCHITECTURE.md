@@ -48,6 +48,10 @@ host-tested; the firmware (`src/device/`) supplies storage, network, executor.
    `unit_media`, `body::pump` streams chunks as `DownloadChunk` commands,
    and `finish` publishes the episode; `resume` keeps a partial on network
    failure; `recovery`/`reclaim` clean up after crashes and low space.
+   `LinedUp(show)` names what that walk will take (the window, the
+   wanted episodes, the kept partial) for the list's states, and
+   `EpisodeState(id)` one episode's state and whether it is lined up,
+   for « Lire » waiting on a download (t-474, ADR-0067).
 4. Every step crosses to the owner as a boxed `runtime::Command` in PSRAM
    and returns a `runtime::Reply`; no filesystem or database handle ever
    leaves core 1.

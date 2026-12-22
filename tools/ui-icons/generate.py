@@ -82,6 +82,8 @@ ICONS = {
     "chevron-up": [("path", {"d": "M6 14.5l6-6 6 6"})],
     "check": [("path", {"d": "M4.5 12.5l5 5L19.5 7"})],
     "download": [("path", {"d": "M12 3.5v11.5M6.5 10l5.5 5.5 5.5-5.5M5 20.5h14"})],
+    # An episode not on the pod and not lined up for download (t-474).
+    "cloud": [("path", {"d": "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"})],
     "alert": [
         ("path", {"d": "M10.3 4.2 2.6 17.8c-.8 1.3.2 2.7 1.7 2.7h15.4c1.5 0 2.5-1.4 1.7-2.7L13.7 4.2c-.8-1.3-2.6-1.3-3.4 0z"}),
         ("path", {"d": "M12 9.5v4.5"}),

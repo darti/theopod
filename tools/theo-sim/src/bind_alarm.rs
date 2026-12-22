@@ -123,7 +123,7 @@ pub fn wake_rows(backend: &fake::Backend) -> Vec<WakeEpisode> {
         .wake_playlist()
         .into_iter()
         .map(|e| {
-            let (download, download_percent) = download_state(&e.download);
+            let (download, download_percent) = download_state(&e.download, backend.lined_up(e.id));
             let show = shows.iter().find(|s| s.id == e.show_id);
             WakeEpisode {
                 id: i32::try_from(e.id).unwrap_or(i32::MAX),

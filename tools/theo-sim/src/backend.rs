@@ -150,6 +150,8 @@ pub struct Backend {
     /// The episodes taps asked for, oldest first: downloaded next, each once,
     /// at most `theo_podcasts::runtime::MAX_WANTED` (t-463).
     wanted: VecDeque<u32>,
+    /// The episode Lire waits for: played once downloaded (t-474).
+    play_pending: Option<u32>,
     selected: Option<u32>,
     /// The year and month asked for the selected show (t-286).
     year: Option<u16>,
@@ -185,6 +187,7 @@ impl Backend {
             shows,
             episodes,
             wanted: VecDeque::new(),
+            play_pending: None,
             selected: None,
             year: None,
             month: None,
@@ -262,6 +265,7 @@ impl Backend {
     fn step_second(&mut self) {
         // Downloads see the network as it was at the start of the second.
         self.step_downloads();
+        self.step_play_pending();
         self.step_network();
         self.step_battery();
         self.step_playback();
@@ -306,19 +310,24 @@ impl Backend {
     /// newest unread episodes (t-388, t-463).
     fn next_job(&self) -> Option<u32> {
         self.shows.iter().find_map(|show| {
-            let mut unread: Vec<&Episode> = self
-                .episodes
-                .iter()
-                .filter(|e| e.show_id == show.id && !e.played)
-                .collect();
-            // Newest first: dated before undated, then date, then id.
-            unread.sort_by_key(|e| std::cmp::Reverse((e.published != UNDATED, e.published, e.id)));
-            unread
+            self.window(show.id)
                 .into_iter()
-                .take(usize::from(AUTO_DOWNLOADS))
                 .find(|e| e.download == Download::Queued)
                 .map(|e| e.id)
         })
+    }
+
+    /// The show's `AUTO_DOWNLOADS` newest unread episodes, newest first.
+    fn window(&self, show: u32) -> Vec<&Episode> {
+        let mut unread: Vec<&Episode> = self
+            .episodes
+            .iter()
+            .filter(|e| e.show_id == show && !e.played)
+            .collect();
+        // Newest first: dated before undated, then date, then id.
+        unread.sort_by_key(|e| std::cmp::Reverse((e.published != UNDATED, e.published, e.id)));
+        unread.truncate(usize::from(AUTO_DOWNLOADS));
+        unread
     }
 
     fn step_battery(&mut self) {
@@ -379,9 +388,18 @@ impl Backend {
     /// Switching episodes keeps the previous one's position (a UX stand-in
     /// for the firmware's resume rules).
     pub fn play(&mut self, episode: u32) {
-        let playable = self
-            .episode(episode)
-            .is_some_and(|e| e.download == Download::Downloaded);
+        let Some(e) = self.episode(episode) else {
+            return;
+        };
+        let playable = e.download == Download::Downloaded;
+        let unread = !e.played;
+        self.play_pending = None;
+        if !playable && unread {
+            // Downloads it next, then plays it (t-474).
+            self.want(episode);
+            self.play_pending = Some(episode);
+            return;
+        }
         if !playable || (self.current == Some(episode) && self.playback == Playback::Playing) {
             return;
         }
@@ -464,6 +482,9 @@ impl Backend {
             e.played = true;
         }
         self.wanted.retain(|&w| w != episode);
+        if self.play_pending == Some(episode) {
+            self.play_pending = None;
+        }
     }
 
     /// The oldest tap still unread and queued, as `NextJob` re-checks it.
@@ -622,11 +643,16 @@ mod erase;
 pub use erase::EraseStatus;
 #[path = "backend_periods.rs"]
 mod periods;
+#[path = "backend_play.rs"]
+mod play;
 #[path = "backend_search.rs"]
 mod search;
 #[path = "backend_unfollow.rs"]
 mod unfollow;
 
+#[cfg(test)]
+#[path = "backend_play_tests.rs"]
+mod backend_play_tests;
 #[cfg(test)]
 #[path = "backend_tests.rs"]
 mod backend_tests;

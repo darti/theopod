@@ -26,7 +26,8 @@ export global Format {
         return value + Tr.pick(" %", "%");
     }
     // An episode row's meta line: "30 min · reste 17 min", "64 % · 30 min",
-    // "En attente · 30 min" ("30 min left", "Queued · 30 min")... Offline, a download waits for the network
+    // "En attente · 30 min", "Non téléchargé · 30 min" (t-474)
+    // ("30 min left", "Queued · 30 min")... Offline, a download waits for the network
     // (t-244).
     public pure function episode-meta(ep: Episode, offline: bool) -> string {
         return ep.download == DownloadState.failed ? Tr.pick("Échec du téléchargement", "Download failed")
@@ -35,6 +36,7 @@ export global Format {
             : offline && ep.download == DownloadState.downloading
                 ? Tr.pick("Attend le réseau · " + Format.percent(ep.download-percent), "Needs network · " + Format.percent(ep.download-percent))
             : ep.download == DownloadState.queued ? Format.joined(Tr.pick("En attente", "Queued"), Format.length(ep))
+            : ep.download == DownloadState.remote ? Format.joined(Tr.pick("Non téléchargé", "Not downloaded"), Format.length(ep))
             : ep.download == DownloadState.downloading ? Format.joined(Format.percent(ep.download-percent), Format.length(ep))
             : ep.position-s > 0 && ep.duration-s > 0
                 ? Format.length(ep) + Tr.pick(
@@ -43,7 +45,8 @@ export global Format {
             : Format.length(ep);
     }
     // A Playlist Réveil row's state (t-345, mockup 10): "prochain",
-    // "Écouté", "Échec", "40 %", "En attente" or "Prêt"; offline, a
+    // "Écouté", "Échec", "40 %", "En attente", "Non téléchargé" (t-474) or
+    // "Prêt"; offline, a
     // download waits for the network, as on an episode row.
     public pure function wake-meta(ep: WakeEpisode, offline: bool) -> string {
         return ep.next ? Tr.pick("prochain", "next")
@@ -54,6 +57,7 @@ export global Format {
                 ? Tr.pick("Attend le réseau · " + Format.percent(ep.download-percent), "Needs network · " + Format.percent(ep.download-percent))
             : ep.download == DownloadState.queued ? Tr.pick("En attente", "Queued")
             : ep.download == DownloadState.downloading ? Format.percent(ep.download-percent)
+            : ep.download == DownloadState.remote ? Tr.pick("Non téléchargé", "Not downloaded")
             : Tr.pick("Prêt", "Ready");
     }
     // "30 min", or "" without a duration.

@@ -23,6 +23,8 @@ use theo_podcasts::{
     walk::WalkStatus,
 };
 
+use self::pending::check_pending;
+pub use self::pending::{cancel_for, cancel_pending, pending, play_when_ready, take_ready};
 use self::walks::{Walk, WalkDriver};
 use super::{network, player, storage};
 
@@ -263,6 +265,7 @@ async fn run() {
     let mut listed_at: Option<Instant> = None;
     let mut index_steps = 0u32;
     let mut covered: Option<(CoverRead, Instant)> = None;
+    let mut checked_at: Option<Instant> = None;
     let mut purge_walk = WalkDriver::new(Walk::Purge);
     let mut erase_walk = WalkDriver::new(Walk::Erase);
     loop {
@@ -297,6 +300,12 @@ async fn run() {
         while let Ok(action) = ACTIONS.try_receive() {
             due = true;
             act(action).await;
+        }
+        // Lire's episode: ready once downloaded (t-474), read every POLL
+        // at most, not every purge or erase turn.
+        if checked_at.is_none_or(|at| at.elapsed() >= POLL) {
+            checked_at = Some(Instant::now());
+            due |= check_pending().await;
         }
         let playing = playing_show();
         let cover_due = cover_read_due(
@@ -410,6 +419,8 @@ async fn act(action: Action) {
             if network::want(id).await.is_err() {
                 log::warn!("library: episode {} not wanted", id.0);
             }
+            // Applied or refused: the wait may now end (t-474).
+            pending::arm(id);
         }
         Action::Unfollow(show) => {
             // `unfollow` wakes the purge, which lists again.
@@ -517,6 +528,11 @@ async fn list(selected: Selection) -> Result<Option<Box<Library>>, ()> {
         Timer::after(GAP).await;
     }
     library.episodes.truncate(MAX_LISTED);
+    // Only the rows' marks: failing, they read off the pod, the list stays.
+    match storage::command(Command::LinedUp(show)).await {
+        Ok(Reply::LinedUp(lined_up)) => library.lined_up = lined_up,
+        _ => log::warn!("library: line-up of show {} not read", show.0),
+    }
     Ok(Some(library))
 }
 
@@ -560,5 +576,7 @@ fn read_cover_request(show: SubscriptionId, index: u8) -> Result<super::sd::Podc
     storage::boxed(Command::ReadCover { show, index })
 }
 
+#[path = "library_pending.rs"]
+mod pending;
 #[path = "library_walks.rs"]
 mod walks;

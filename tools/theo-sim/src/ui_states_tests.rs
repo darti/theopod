@@ -226,6 +226,18 @@ fn ui_offline_download_waits_for_the_network() {
     assert_that!(ui.meta(downloading, false)).is_equal_to("40 % · 10 min".to_string());
 }
 
+// Regression (t-474): an episode row off the pod and not lined up showed
+// only its length; it reads « Non téléchargé », online or not.
+#[test]
+fn ui_remote_episode_meta_reads_not_downloaded() {
+    let ui = library();
+
+    assert_that!(ui.meta(episode(101, DownloadState::Remote), false))
+        .is_equal_to("Non téléchargé · 10 min".to_string());
+    assert_that!(ui.meta(episode(101, DownloadState::Remote), true))
+        .is_equal_to("Non téléchargé · 10 min".to_string());
+}
+
 #[test]
 fn ui_low_battery_banner_closes_and_returns_at_five_percent() {
     let ui = library();
@@ -469,7 +481,7 @@ fn ui_fresh_dot_goes_once_the_episode_is_played() {
     assert_that!(fresh_dots(&ui)).is_equal_to(1);
 
     ui.boot(); // Expand the row.
-    ui.boot(); // Écouté (Lire is disabled: downloading).
+    ui.tap_id("EpisodeRow::played-button", 0); // Écouté.
 
     assert_that!(ui.calls()).contains("mark-played 101".to_owned());
     assert_that!(fresh_dots(&ui)).is_equal_to(0);

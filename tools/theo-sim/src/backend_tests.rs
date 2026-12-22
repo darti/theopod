@@ -12,7 +12,7 @@ const BUSY: u32 = 103;
 /// Queued, behind `BUSY`.
 const NEXT: u32 = 104;
 
-fn secs(b: &mut Backend, n: u64) {
+pub(super) fn secs(b: &mut Backend, n: u64) {
     b.tick(Duration::from_secs(n));
 }
 
@@ -23,7 +23,7 @@ fn online(scenario: Scenario) -> Backend {
     b
 }
 
-fn download(b: &Backend, id: u32) -> Option<Download> {
+pub(super) fn download(b: &Backend, id: u32) -> Option<Download> {
     b.episode(id).map(|e| e.download)
 }
 
@@ -31,7 +31,7 @@ fn position(b: &Backend, id: u32) -> Option<u32> {
     b.episode(id).map(|e| e.position_s)
 }
 
-fn playing_id(b: &Backend) -> Option<u32> {
+pub(super) fn playing_id(b: &Backend) -> Option<u32> {
     b.now_playing().map(|e| e.id)
 }
 
@@ -221,7 +221,7 @@ fn backend_failed_stays_failed_and_queue_moves_on() {
 
 /// A backend online with one show of 8 queued episodes, ids 1..=8
 /// published one month apart (8 newest).
-fn eight_queued() -> Backend {
+pub(super) fn eight_queued() -> Backend {
     let mut b = online(Scenario::EmptyLibrary);
     b.shows.push(Show {
         id: 9,
@@ -245,7 +245,7 @@ fn eight_queued() -> Backend {
 
 /// Ticks until no download runs two seconds in a row (one ends, the next
 /// starts a second later); the ids started, in order.
-fn drain(b: &mut Backend) -> Vec<u32> {
+pub(super) fn drain(b: &mut Backend) -> Vec<u32> {
     let mut started = Vec::new();
     let mut idle = false;
     for _ in 0..1_000 {
@@ -648,7 +648,7 @@ fn backend_select_show_lists_only_its_episodes() {
     assert_that!(b.episodes_of_selected().is_empty()).is_true();
     b.select_month(Some(9));
     let ids: Vec<u32> = b.episodes_of_selected().iter().map(|e| e.id).collect();
-    assert_that!(ids).is_equal_to(vec![203, 204]);
+    assert_that!(ids).is_equal_to(vec![203, 204, 205, 206]);
 }
 
 // Regression guard (t-286): a show of a single year and month lists its

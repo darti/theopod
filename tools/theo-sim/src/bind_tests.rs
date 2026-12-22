@@ -22,18 +22,47 @@ fn fake_episode() -> fake::Episode {
 }
 
 #[test]
-fn download_state_maps_all_four_states() {
-    assert_that!(download_state(&fake::Download::Queued)).is_equal_to((DownloadState::Queued, 0));
-    assert_that!(download_state(&fake::Download::Downloading(35)))
+fn download_state_maps_all_five_states() {
+    assert_that!(download_state(&fake::Download::Queued, true))
+        .is_equal_to((DownloadState::Queued, 0));
+    assert_that!(download_state(&fake::Download::Queued, false))
+        .is_equal_to((DownloadState::Remote, 0));
+    assert_that!(download_state(&fake::Download::Downloading(35), false))
         .is_equal_to((DownloadState::Downloading, 35));
-    assert_that!(download_state(&fake::Download::Downloaded))
+    assert_that!(download_state(&fake::Download::Downloaded, false))
         .is_equal_to((DownloadState::Downloaded, 100));
-    assert_that!(download_state(&fake::Download::Failed)).is_equal_to((DownloadState::Failed, 0));
+    assert_that!(download_state(&fake::Download::Failed, true))
+        .is_equal_to((DownloadState::Failed, 0));
+}
+
+// Regression (t-474): an episode off the pod and not lined up looked
+// queued for download.
+#[test]
+fn episode_row_off_the_window_is_remote() {
+    let mut b = backend();
+    b.select_show(2);
+    b.select_month(Some(9));
+    let queued: Vec<(bool, DownloadState)> = b
+        .episodes_of_selected()
+        .into_iter()
+        .filter(|e| e.download == fake::Download::Queued)
+        .map(|e| (b.lined_up(e.id), episode_row(&b, e).download))
+        .collect();
+
+    assert_that!(queued.iter().any(|(lined, _)| !lined)).is_true();
+    for (lined, state) in queued {
+        let expected = if lined {
+            DownloadState::Queued
+        } else {
+            DownloadState::Remote
+        };
+        assert_that!(state).is_equal_to(expected);
+    }
 }
 
 #[test]
 fn episode_row_maps_every_field() {
-    let row = episode_row(&fake_episode());
+    let row = episode_row(&backend(), &fake_episode());
     assert_that!(row).is_equal_to(Episode {
         id: 7,
         show_id: 3,
@@ -63,7 +92,7 @@ fn rows_saturate_large_ids() {
     let mut episode = fake_episode();
     episode.id = u32::MAX;
     episode.show_id = u32::MAX;
-    let row = episode_row(&episode);
+    let row = episode_row(&backend(), &episode);
     assert_that!(row.id).is_equal_to(i32::MAX);
     assert_that!(row.show_id).is_equal_to(i32::MAX);
     let show = fake::Show {

@@ -977,6 +977,8 @@ pub(crate) use erase::Erased;
 pub(crate) use periods::first_day;
 pub use periods::{Month, PERIOD_KEYS, PERIOD_ROWS, UNDATED};
 pub use prune::MAX_EPISODES;
+#[cfg(test)]
+pub(crate) use shows::MAX_VISITED;
 pub use shows::ShowCursor;
 #[cfg(test)]
 pub(crate) use unfollow::PURGE_EPISODES;

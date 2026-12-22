@@ -3,7 +3,7 @@
 //
 // Ids are opaque ids (>= 0) defined by the backend (the simulator uses its
 // catalogue ids); -1 means none. Every id-taking callback (`select-show`,
-// `play`, `download`, `mark-played`, `unfollow`) takes such an id.
+// `play`, `mark-played`, `unfollow`) takes such an id.
 //
 // Bounds: `shows` holds at most 50 rows; `episodes` holds the selected show
 // only, at most 50 rows, in an order the backend defines (the simulator:
@@ -25,8 +25,11 @@
 //   (t-287).
 // - `Show.unplayed` counts the episodes not marked played.
 // - `unplayed-total` sums `Show.unplayed` over every show (the home badge).
-// - `download-percent` is 0..=99 while downloading, 0 for queued/failed, 100
-//   for downloaded.
+// - `download-percent` is 0..=99 while downloading, 0 for remote/queued/
+//   failed, 100 for downloaded.
+// - `DownloadState.remote` (t-474): unread, not on the pod and not lined up
+//   for download (outside its show's window of newest unread episodes and
+//   not asked for); `queued`: lined up, waiting for its turn.
 //
 // Firmware binding: src/pod.rs (t-266). No firmware source yet for
 // `clock-*` (t-233) nor for any `alarm-*` / `wake-*` member (t-273); the
@@ -134,7 +137,7 @@
 //   failure `follow-failed` is true until the next `search` or
 //   `follow-show`.
 
-export enum DownloadState { queued, downloading, downloaded, failed }
+export enum DownloadState { queued, downloading, downloaded, failed, remote }
 export enum PlaybackState { stopped, playing, paused }
 export enum NetworkState { offline, connecting, online }
 // The erase of every episode (t-394): `erasing` from the request until the
@@ -229,7 +232,15 @@ export global Pod {
     callback select-show(int);
     callback select-year(int);
     callback select-month(int);
+    // Plays the downloaded episode `id`. An unread one not downloaded yet
+    // downloads right after the running download (t-463) and plays as soon
+    // as it is downloaded (t-474): `play-pending` names it until then. A
+    // played one not downloaded changes nothing.
     callback play(int);
+    // The episode a `play` waits for, -1 none (t-474). It clears when it
+    // starts, is marked played, fails or leaves the catalogue, and when
+    // another `play` comes.
+    in property <int> play-pending: -1;
     callback pause();
     callback resume();
     callback seek-by(int);
@@ -237,9 +248,6 @@ export global Pod {
     callback volume-down();
     callback volume-set(int);
     callback mark-played(int);
-    // Downloads the unread episode `id` right after the running download
-    // (t-463); a no-op for a played, downloaded or downloading one.
-    callback download(int);
     // Stops following the show `id` (t-374, ADR-0052): the backend stops its
     // playback, clears a selection of it and lists without it.
     callback unfollow(int);

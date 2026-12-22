@@ -191,6 +191,11 @@ fn english_episode_meta_names_each_state() {
             ("En attente · 10 min", "Queued · 10 min"),
         ),
         (
+            row(DownloadState::Remote, 0),
+            false,
+            ("Non téléchargé · 10 min", "Not downloaded · 10 min"),
+        ),
+        (
             row(DownloadState::Downloading, 40),
             false,
             ("40 % · 10 min", "40% · 10 min"),
@@ -332,9 +337,8 @@ fn english_episode_buttons() {
     let texts = |ui: &Ui| {
         let copy = ui.window.global::<EpisodeCopy>();
         format!(
-            "{} / {} / {} / {} / {}",
+            "{} / {} / {} / {}",
             copy.get_play(),
-            copy.get_download(),
             copy.invoke_played(false),
             copy.invoke_played(true),
             copy.get_wake()
@@ -342,8 +346,8 @@ fn english_episode_buttons() {
     };
 
     assert_that!(both(&ui, texts)).is_equal_to(pair(
-        "Lire / Télécharger / Écouté / Déjà écouté / Réveil",
-        "Play / Download / Played / Already played / Alarm",
+        "Lire / Écouté / Déjà écouté / Réveil",
+        "Play / Played / Already played / Alarm",
     ));
     assert_that!(copy.get_play().as_str()).is_equal_to("Play");
 }

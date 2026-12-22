@@ -329,12 +329,27 @@ impl Ui {
         });
         let log = calls.clone();
         let weak = window.as_weak();
+        let rows = episodes.clone();
+        // As the backend does: a downloaded episode plays, an unread one
+        // not downloaded starts downloading and waits (t-474).
         pod.on_play(move |id| {
             log.borrow_mut().push(format!("play {id}"));
-            if let Some(window) = weak.upgrade() {
-                let pod = window.global::<Pod>();
-                pod.set_now_playing(id);
-                pod.set_playback(PlaybackState::Playing);
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let pod = window.global::<Pod>();
+            let row = (0..rows.row_count()).find(|&r| rows.row_data(r).is_some_and(|e| e.id == id));
+            match row.and_then(|r| rows.row_data(r).map(|e| (r, e))) {
+                Some((r, mut e)) if e.download != DownloadState::Downloaded => {
+                    pod.set_play_pending(id);
+                    e.download = DownloadState::Downloading;
+                    rows.set_row_data(r, e);
+                }
+                _ => {
+                    pod.set_play_pending(-1);
+                    pod.set_now_playing(id);
+                    pod.set_playback(PlaybackState::Playing);
+                }
             }
         });
         let log = calls.clone();
@@ -366,19 +381,6 @@ impl Ui {
         pod.on_volume_down(move || log.borrow_mut().push("volume-down".to_owned()));
         let log = calls.clone();
         pod.on_volume_set(move |percent| log.borrow_mut().push(format!("volume-set {percent}")));
-        let log = calls.clone();
-        let rows = episodes.clone();
-        // As the backend does: the tapped episode starts downloading.
-        pod.on_download(move |id| {
-            log.borrow_mut().push(format!("download {id}"));
-            if let Some(row) =
-                (0..rows.row_count()).find(|&r| rows.row_data(r).is_some_and(|e| e.id == id))
-                && let Some(mut e) = rows.row_data(row)
-            {
-                e.download = DownloadState::Downloading;
-                rows.set_row_data(row, e);
-            }
-        });
         let log = calls.clone();
         pod.on_mark_played(move |id| {
             log.borrow_mut().push(format!("mark-played {id}"));
@@ -549,7 +551,7 @@ fn ui_boot_after_mark_played_keeps_the_wake_playlist() {
     let ui = Ui::new(vec![episode(101, DownloadState::Downloading)], &[101]);
     ui.boot(); // Library: open the show.
     ui.boot(); // Episodes: expand the focused row.
-    ui.boot(); // Écouté (Lire is disabled: downloading).
+    ui.tap_id("EpisodeRow::played-button", 0); // Écouté.
     ui.boot(); // The row collapsed: this BOOT re-expands it.
 
     assert_that!(ui.calls()).is_equal_to(vec![
@@ -571,38 +573,46 @@ fn ui_boot_without_ready_episode_expands_the_first_row() {
         &[],
     );
     ui.boot();
-    ui.boot(); // Expand row 0; Écouté is its first enabled button.
+    ui.boot(); // Expand row 0; Lire waits for the download (t-474).
     ui.boot();
 
-    assert_that!(ui.calls()).is_equal_to(vec![
-        "select-show 1".to_owned(),
-        "mark-played 101".to_owned(),
-    ]);
+    assert_that!(ui.calls()).is_equal_to(vec!["select-show 1".to_owned(), "play 101".to_owned()]);
 }
 
 // Regression (t-463): an episode outside the download window could not
 // be downloaded: its first button was a disabled Lire.
 #[test]
-fn ui_boot_on_queued_episode_downloads_it() {
-    boot_downloads(DownloadState::Queued);
+fn ui_boot_on_queued_episode_plays_it() {
+    boot_plays_pending(DownloadState::Queued);
 }
 
 #[test]
-fn ui_boot_on_failed_episode_downloads_it() {
-    boot_downloads(DownloadState::Failed);
+fn ui_boot_on_failed_episode_plays_it() {
+    boot_plays_pending(DownloadState::Failed);
 }
 
-// Regression (t-463): a second BOOT after Télécharger fell through to
-// Écouté and marked the episode the listener had just asked for played.
-fn boot_downloads(state: DownloadState) {
+// Regression (t-474): Lire on an episode off the pod read « Télécharger »
+// and only downloaded it.
+#[test]
+fn ui_boot_on_remote_episode_plays_it() {
+    boot_plays_pending(DownloadState::Remote);
+}
+
+// Regression (t-463): a second BOOT after Lire fell through to Écouté and
+// marked the episode the listener had just asked for played.
+fn boot_plays_pending(state: DownloadState) {
     let ui = Ui::new(vec![episode(101, state)], &[]);
     ui.boot(); // Library: open the show.
-    ui.boot(); // Expand the row: Télécharger is its first button.
-    ui.boot(); // Télécharger: the row stays open, now downloading.
-    ui.boot(); // Focus stays on the disabled first button: nothing.
+    ui.boot(); // Expand the row: Lire is its first button.
+    ui.boot(); // Lire: the row stays open, downloading, play pending.
+    ui.boot(); // Lire again: asks again, never Écouté.
 
-    assert_that!(ui.calls())
-        .is_equal_to(vec!["select-show 1".to_owned(), "download 101".to_owned()]);
+    assert_that!(ui.calls()).is_equal_to(vec![
+        "select-show 1".to_owned(),
+        "play 101".to_owned(),
+        "play 101".to_owned(),
+    ]);
+    assert_that!(ui.window.global::<Pod>().get_play_pending()).is_equal_to(101);
 }
 
 #[test]

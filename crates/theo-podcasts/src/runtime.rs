@@ -65,6 +65,13 @@ pub enum Command {
     /// (unknown, read, downloaded, or of an unfollowed or erasing show),
     /// which changes nothing.
     Want(EpisodeId),
+    /// The episodes the download loop takes without a tap: the show's
+    /// window (its [`AUTO_DOWNLOADS`] newest unread), the wanted episodes
+    /// of every show and the kept partial: `LinedUp` (t-474). Bounded: at
+    /// most [`MAX_WINDOW_WALKS`] bounded index walks.
+    LinedUp(SubscriptionId),
+    /// One episode's state: `EpisodeState`, `None` when unknown (t-474).
+    EpisodeState(EpisodeId),
     DownloadStart(DownloadJob),
     /// The `Range` start and `If-Range` validator of the started download.
     DownloadRange,
@@ -224,6 +231,10 @@ pub enum Reply {
     /// `PurgeStep` or `EraseStep`: the next episode is in use; nothing was
     /// committed.
     Busy,
+    /// `LinedUp`: the window first, newest first, then the others.
+    LinedUp(Vec<EpisodeId, LINED_UP>),
+    /// `EpisodeState`: `None` when unknown.
+    EpisodeState(Option<Heading>),
 }
 impl Command {
     /// The variant name, for logs.
@@ -587,6 +598,8 @@ impl<M: MediaStore> Runtime<M> {
                 .await
             }
             Command::Want(id) => apart(self.want(*id, scratch)).await,
+            Command::LinedUp(show) => apart(async move { self.lined_up(*show) }).await,
+            Command::EpisodeState(id) => apart(async move { self.heading(*id, scratch) }).await,
             Command::DownloadStart(job) => {
                 apart(async move {
                     if self.download.is_some() || self.sync.is_some() {
@@ -1108,6 +1121,9 @@ fn media_error<M: MediaStore>(error: MediaError<M::Error>) -> Error {
         _ => Error::Invalid,
     }
 }
+#[path = "runtime_lined_up.rs"]
+mod lined_up;
+pub use lined_up::{Heading, LINED_UP, MAX_WINDOW_WALKS};
 #[cfg(test)]
 #[path = "runtime_covers_tests.rs"]
 mod covers_tests;
@@ -1120,6 +1136,9 @@ mod fault_tests;
 #[cfg(test)]
 #[path = "runtime_jobs_tests.rs"]
 mod jobs_tests;
+#[cfg(test)]
+#[path = "runtime_lined_up_tests.rs"]
+mod lined_up_tests;
 #[cfg(test)]
 #[path = "runtime_played_tests.rs"]
 mod played_tests;

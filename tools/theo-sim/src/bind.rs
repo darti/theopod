@@ -35,8 +35,6 @@ pub enum Intent {
     VolumeSet(i32),
     /// `mark-played(id)`.
     MarkPlayed(i32),
-    /// `download(id)`.
-    Download(i32),
     /// `unfollow(id)`.
     Unfollow(i32),
     /// `erase-all()`.
@@ -67,11 +65,6 @@ pub fn apply(backend: &mut fake::Backend, intent: Intent) {
         Intent::MarkPlayed(id) => {
             if let Ok(id) = u32::try_from(id) {
                 backend.mark_played(id);
-            }
-        }
-        Intent::Download(id) => {
-            if let Ok(id) = u32::try_from(id) {
-                backend.want(id);
             }
         }
         Intent::Unfollow(id) => {
@@ -141,8 +134,9 @@ fn period_key(period: &Period) -> i32 {
 
 /// Builds the row of one episode.
 #[must_use]
-pub fn episode_row(episode: &fake::Episode) -> Episode {
-    let (download, download_percent) = download_state(&episode.download);
+pub fn episode_row(backend: &fake::Backend, episode: &fake::Episode) -> Episode {
+    let (download, download_percent) =
+        download_state(&episode.download, backend.lined_up(episode.id));
     Episode {
         id: int(episode.id),
         show_id: int(episode.show_id),
@@ -155,11 +149,13 @@ pub fn episode_row(episode: &fake::Episode) -> Episode {
     }
 }
 
-/// Maps a download to its state and percentage (0 queued/failed, 100 done).
+/// Maps a download to its state and percentage (0 remote/queued/failed,
+/// 100 done); a queued one not `lined_up` is remote (t-474).
 #[must_use]
-pub fn download_state(download: &fake::Download) -> (DownloadState, i32) {
+pub fn download_state(download: &fake::Download, lined_up: bool) -> (DownloadState, i32) {
     match *download {
-        fake::Download::Queued => (DownloadState::Queued, 0),
+        fake::Download::Queued if lined_up => (DownloadState::Queued, 0),
+        fake::Download::Queued => (DownloadState::Remote, 0),
         fake::Download::Downloading(percent) => (DownloadState::Downloading, i32::from(percent)),
         fake::Download::Downloaded => (DownloadState::Downloaded, 100),
         fake::Download::Failed => (DownloadState::Failed, 0),
@@ -315,6 +311,7 @@ pub fn push(backend: &fake::Backend, models: &PodModels, pod: &Pod<'_>) {
     });
     let playing = backend.now_playing();
     pod.set_now_playing(playing.map_or(-1, |e| int(e.id)));
+    pod.set_play_pending(backend.play_pending().map_or(-1, int));
     pod.set_now_playing_title(playing.map_or("", |e| e.title.as_str()).into());
     let show = backend.now_playing_show().map(|s| s.id);
     let mut cover = models.cover.borrow_mut();
@@ -358,7 +355,7 @@ pub fn push(backend: &fake::Backend, models: &PodModels, pod: &Pod<'_>) {
     let episodes = backend
         .episodes_of_selected()
         .into_iter()
-        .map(episode_row)
+        .map(|e| episode_row(backend, e))
         .collect();
     sync(&models.episodes, episodes, |row| row.id);
 }
@@ -385,7 +382,6 @@ pub fn connect(backend: &Rc<RefCell<fake::Backend>>, pod: &Pod<'_>) {
     pod.on_play(with_id(Intent::Play));
     pod.on_seek_by(with_id(Intent::SeekBy));
     pod.on_mark_played(with_id(Intent::MarkPlayed));
-    pod.on_download(with_id(Intent::Download));
     pod.on_unfollow(with_id(Intent::Unfollow));
     pod.on_volume_set(with_id(Intent::VolumeSet));
     let bare = |intent: Intent| {

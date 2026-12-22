@@ -15,13 +15,13 @@ host-tested; the firmware (`src/device/`) supplies storage, network, executor.
   store the owner supplies) over them.
 - `provision`, `provision_guard`: destructive v3 card initialization.
 - `recovery`, `reclaim`: boot recovery by local identity; space-pressure
-  reclamation. `playback`: saved playback positions. `subscriptions`:
-  persisted follows, named by the title in their sync checkpoint.
+  reclamation. `playback`: saved positions; `subscriptions`: follows.
 - `listing`: UI pages (ADR-0040 to 0042). `unfollow`, `erase`, `walk`:
   stepwise show purge and erase of every episode, and their pacing.
 - `runtime`: `Runtime<M>` executes one `Command` at a time against the
   catalogue and media store and returns a `Reply`; it is the only entry
   point into the storage side (bounded, one catalogue commit per request).
+  `runtime_command`: the protocol; `runtime_jobs`, `runtime_lined_up`: walk.
 
 ## Network side (runs in the firmware's background worker)
 
@@ -42,16 +42,9 @@ host-tested; the firmware (`src/device/`) supplies storage, network, executor.
    `network_policy`, feeds `radio_france` through `SyncChunk` commands;
    `sync` reconciles episodes into the `catalogue` and checkpoints.
 3. Download: `NextJob` picks an episode among each show's
-   `AUTO_DOWNLOADS` (5) newest unread ones, walking `SHOW_INDEX` with a
-   `JobCursor` (show, last key, count) that `download_one` carries between
-   replies; a read episode frees a slot. `download` opens a temp unit in
-   `unit_media`, `body::pump` streams chunks as `DownloadChunk` commands,
-   and `finish` publishes the episode; `resume` keeps a partial on network
-   failure; `recovery`/`reclaim` clean up after crashes and low space.
-   `LinedUp(show)` names what that walk will take (the window, the
-   wanted episodes, the kept partial) for the list's states, and
-   `EpisodeState(id)` one episode's state and whether it is lined up,
-   for « Lire » waiting on a download (t-474, ADR-0067).
-4. Every step crosses to the owner as a boxed `runtime::Command` in PSRAM
-   and returns a `runtime::Reply`; no filesystem or database handle ever
-   leaves core 1.
+   5 newest unread ones through a `JobCursor` carried between replies.
+   `download` streams it into `unit_media` (`body::pump`, `DownloadChunk`)
+   and publishes it; `resume`, `recovery`, `reclaim` handle failures.
+   `LinedUp` and `EpisodeState` serve the list and « Lire » (ADR-0067).
+4. Every step is a boxed `runtime::Command` (PSRAM) answered by a `Reply`;
+   no filesystem or database handle ever leaves core 1.

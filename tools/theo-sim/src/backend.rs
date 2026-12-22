@@ -434,9 +434,11 @@ impl Backend {
         }
     }
 
-    /// Resumes playback; only effective while paused.
+    /// Resumes playback; only effective while paused. Ends Lire's wait:
+    /// the waited episode must not cut the resumed one off (t-483).
     pub fn resume(&mut self) {
         if self.playback == Playback::Paused {
+            self.play_pending = None;
             self.playback = Playback::Playing;
         }
     }

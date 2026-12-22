@@ -24,8 +24,8 @@ would never come.
   to the UI loop, which plays it; read, gone, no longer lined up (a failed
   tapped download drops back out of the window, ADR-0066) or after 30 min,
   the wait ends. Before the want is applied the episode reads as not lined
-  up, so the wait is only checked once the library task applied it. Another « Lire » or « Écouté » on
-  it replaces or ends it. `play-pending` names it; its row shows ▶ inside
+  up, so the wait is only checked once the library task applied it. Another « Lire », « Écouté » on
+  it, or resuming a paused episode (t-483) replaces or ends it. `play-pending` names it; its row shows ▶ inside
   the download ring.
 - **Three states for an unread episode not on the pod.** `LinedUp(show)`
   names the window, the wanted episodes and the kept partial; the listing

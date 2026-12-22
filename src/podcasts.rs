@@ -148,6 +148,8 @@ async fn setup(usb: USB_DEVICE<'static>) {
                     }
                     #[cfg(not(feature = "audio-bench"))]
                     Ok(SetupCommand::Play(id)) => {
+                        // Like the UI's `start`: Lire's wait ends (t-483).
+                        crate::device::library::cancel_pending();
                         crate::device::player::request(crate::device::player::Request::Play(id));
                         Ok(())
                     }

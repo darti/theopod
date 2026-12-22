@@ -75,3 +75,19 @@ fn failed_download_clears_the_pending_play() {
     secs(&mut b, 1);
     assert_that!(b.play_pending()).is_none();
 }
+
+// Regression (t-483): resuming a paused episode left Lire's wait armed, so
+// the waited download, once in, cut the resumed episode off.
+#[test]
+fn resume_cancels_the_pending_play() {
+    let mut b = eight_queued();
+    drain(&mut b);
+    b.play(8);
+    b.pause();
+    b.play(1);
+    assert_that!(b.play_pending()).is_equal_to(Some(1));
+    b.resume();
+    assert_that!(b.play_pending()).is_none();
+    drain(&mut b);
+    assert_that!(playing_id(&b)).is_equal_to(Some(8));
+}

@@ -296,6 +296,8 @@ fn connect(
     let s = state.clone();
     pod.on_resume(move || {
         if let Some(paused) = s.borrow_mut().paused.take() {
+            // The waited episode must not cut the resumed one off (t-483).
+            library::cancel_pending();
             player::request(Request::Resume {
                 id: paused.id,
                 shift_s: paused.seek.shift_s(),

@@ -16,7 +16,7 @@ use theo_podcasts::{
 
 use super::{
     SPACE, STATUS, STOP, SYNC, StackState, TRUST_CHANGED, audio::AudioIo, catalogue_ready, covers,
-    domain, idle, job, search, sync::synchronize, transfer, transfer::Buffers,
+    domain, idle, job, search, sync, transfer, transfer::Buffers,
 };
 
 /// Recovery, then the job loop; never ends the radio but on STOP.
@@ -89,13 +89,15 @@ async fn jobs(stack: Stack<'_>, buffers: &mut Buffers) -> Result<(), Error> {
             idle(60).await?;
             continue;
         }
+        // The job a follow cut has ended: the cut never reaches the next.
+        sync::take_cut();
         if let Some((ticket, query)) = search::take() {
             search::serve(stack, buffers, ticket, query).await?;
             continue;
         }
         // The rest of a backoff a search interrupted; a search may
-        // interrupt it again.
-        if let Some(until) = retry_at.take() {
+        // interrupt it again. A show just followed does not wait for it.
+        if let Some(until) = retry_at.take_if(|_| !sync::first_waiting()) {
             let left = until.saturating_duration_since(Instant::now()).as_secs();
             if left > 0 {
                 idle(left).await?;
@@ -107,22 +109,21 @@ async fn jobs(stack: Stack<'_>, buffers: &mut Buffers) -> Result<(), Error> {
         }
         // Seen by the radio: it cuts the job before a scan or a switch.
         let running = job::Job::start();
-        let result = if SYNC.swap(false, Ordering::AcqRel) || Instant::now() >= next_sync {
+        let result = if sync::first_waiting() {
+            // A show just followed is walked alone, before anything else
+            // (t-480); the full sync keeps its schedule.
             STATUS.store(4, Ordering::Release);
-            let result = synchronize(stack, buffers).await;
-            #[cfg(feature = "stack-watch")]
-            crate::device::stack_watch::step("sync");
+            let result = sync::synchronize_first(stack, buffers).await;
+            synced(stack, buffers, result).await
+        } else if SYNC.swap(false, Ordering::AcqRel) || Instant::now() >= next_sync {
+            STATUS.store(4, Ordering::Release);
+            let result = sync::synchronize(stack, buffers).await;
             if result.is_ok() {
                 next_sync = Instant::now() + Duration::from_secs(6 * 3600);
-                // Only STOP fails the pass: a cover never fails a sync.
-                let covers = covers::fetch_covers(stack, buffers).await;
-                #[cfg(feature = "stack-watch")]
-                crate::device::stack_watch::step("covers");
-                covers?;
             } else {
                 SYNC.store(true, Ordering::Release);
             }
-            result.map(|_| true)
+            synced(stack, buffers, result).await
         } else if !waiting {
             STATUS.store(5, Ordering::Release);
             let result = worker::download_one(
@@ -187,10 +188,11 @@ async fn jobs(stack: Stack<'_>, buffers: &mut Buffers) -> Result<(), Error> {
                     STATUS.store(6, Ordering::Release);
                     continue;
                 }
-                // Cut by a show search (the cut reads as `Network`): serve
-                // it, then pick the job up again without a backoff
-                // (ADR-0029, ADR-0059). Any other error keeps its backoff.
-                if matches!(error, Error::Network) && search::pending() {
+                // Cut by a show search or a just-followed show (the cut
+                // reads as `Network`): serve it, then pick the job up again
+                // without a backoff (ADR-0029, ADR-0059, t-480). Any other
+                // error keeps its backoff.
+                if matches!(error, Error::Network) && (search::pending() || sync::cutting()) {
                     continue;
                 }
                 if matches!(error, Error::Trust) {
@@ -223,4 +225,22 @@ async fn jobs(stack: Stack<'_>, buffers: &mut Buffers) -> Result<(), Error> {
             }
         }
     }
+}
+
+/// Ends a sync pass: its covers once it succeeded. Only STOP fails the pass
+/// there: a cover never fails a sync.
+async fn synced(
+    stack: Stack<'_>,
+    buffers: &mut Buffers,
+    result: Result<(), Error>,
+) -> Result<bool, Error> {
+    #[cfg(feature = "stack-watch")]
+    crate::device::stack_watch::step("sync");
+    if result.is_ok() {
+        let covers = covers::fetch_covers(stack, buffers).await;
+        #[cfg(feature = "stack-watch")]
+        crate::device::stack_watch::step("covers");
+        covers?;
+    }
+    result.map(|()| true)
 }

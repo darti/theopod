@@ -21,6 +21,7 @@ pub mod radio_france;
 
 pub mod download;
 pub mod erase;
+pub mod first_walks;
 pub mod listing;
 pub mod media;
 #[cfg(test)]
@@ -42,6 +43,7 @@ pub mod service;
 #[cfg(test)]
 mod show_scale_tests;
 pub mod sync;
+pub mod sync_walk;
 mod tables;
 #[cfg(test)]
 mod test_support;

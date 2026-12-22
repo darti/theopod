@@ -17,7 +17,8 @@ use esp_hal::peripherals::WIFI;
 use esp_radio::wifi::{Config, ControllerConfig, Interface, WifiController, sta::StationConfig};
 use static_cell::StaticCell;
 use theo_podcasts::{
-    catalogue::EpisodeId,
+    catalogue::{EpisodeId, SubscriptionId},
+    first_walks::Queued,
     runtime::{Command, Reply},
 };
 pub use theo_wifi::Link;
@@ -50,6 +51,26 @@ static STATUS: AtomicU8 = AtomicU8::new(0);
 pub fn sync() {
     SYNC.store(true, Ordering::Release);
     WAKE.signal(());
+}
+
+/// Walks `show`, just followed, before any other job: a running download
+/// is cut (it resumes after, ADR-0029) so the show gets its title and
+/// episodes at once (ADR-0068). A full queue falls back to a full sync.
+pub fn sync_show(show: SubscriptionId) {
+    match sync::first(show) {
+        Queued::New => {
+            WAKE.signal(());
+            job::cut();
+        }
+        Queued::Already => {}
+        Queued::Full => {
+            log::warn!(
+                "podcasts: first walks full, show {} waits for the full sync",
+                show.0
+            );
+            sync();
+        }
+    }
 }
 pub fn retry() {
     TRUST_CHANGED.store(true, Ordering::Release);

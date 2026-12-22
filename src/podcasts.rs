@@ -33,10 +33,11 @@ pub async fn follow(feed: heapless::String<256>) -> Result<(), ()> {
             started.elapsed().as_millis()
         ),
     }
-    if !matches!(reply?, Reply::Followed(_)) {
+    let Reply::Followed(show) = reply? else {
         return Err(());
-    }
-    network::sync();
+    };
+    // The new show first and alone: the others keep their schedule (t-480).
+    network::sync_show(show);
     Ok(())
 }
 /// Stops following `show`; the library task then forgets its episodes in

@@ -69,3 +69,4 @@
 | [0065](0065-retry-refused-stored-wifi-secrets-and-garbled-tls.md) | Retry refused stored Wi-Fi secrets and garbled TLS records | Accepted; board check pending; amends ADR-0018, ADR-0051 |
 | [0066](0066-download-a-window-of-each-show.md) | Download a window of each show | Accepted; board check pending; amends ADR-0017, ADR-0029 |
 | [0067](0067-play-downloads-then-plays.md) | « Lire » downloads, then plays | Accepted; board check pending; amends ADR-0066 |
+| [0068](0068-walk-a-followed-show-first.md) | Walk a just-followed show first | Accepted; board check pending; amends ADR-0029, ADR-0059 |

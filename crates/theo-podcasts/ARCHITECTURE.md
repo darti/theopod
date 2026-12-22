@@ -28,6 +28,10 @@ host-tested; the firmware (`src/device/`) supplies storage, network, executor.
 - `radio_france`: incremental, bounded RSS parser.
 - `network_policy`: HTTPS authority, redirect and range-validator policy.
 - `sync`: replayable history reconciliation with all-pages checkpoints.
+- `sync_walk`: walks every followed show's feed pages, or one show just
+  followed alone (ADR-0068), over a `SyncIo` trait.
+- `first_walks`: the queue of shows just followed, their cut and bounded
+  retries (ADR-0068).
 - `download`: streaming audio publication; `resume`: same-boot resume with
   `Range`/`If-Range`; `body`: chunk pump overlapping read N+1 with store N.
 - `worker`: transport-independent orchestration (`download_one`, shutdown,
@@ -37,7 +41,9 @@ host-tested; the firmware (`src/device/`) supplies storage, network, executor.
 
 ## Data flow
 
-1. Setup/follow: `setup` and `Command::Follow` persist a subscription.
+1. Setup/follow: `setup` and `Command::Follow` persist a subscription; the
+   firmware walks the new show first and alone, cutting a running download
+   (`first_walks`, `sync_walk::synchronize_show`, ADR-0068).
 2. Sync: `service` admits a job; the worker fetches the feed under
    `network_policy`, feeds `radio_france` through `SyncChunk` commands;
    `sync` reconciles episodes into the `catalogue` and checkpoints.

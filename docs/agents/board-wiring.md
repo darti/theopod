@@ -57,6 +57,7 @@ path. Decisions: ADR-0035. Sources, cited below by short name:
 | PCF85063A VDD (pin 10) | VCC-RTC = AXP2101 RTCLDO (pin 28) | *Schematic* |
 | PCF85063A VBACKUP (pin 27) | `VBAT2`, the "RTC" backup-cell connector | *Schematic* |
 | Amplifier enable `PA_CTRL` | GPIO46 → NS4150B CTRL | *Schematic*; `src/device/audio_out.rs` |
+| Panel tearing effect `LCD_TE` | **GPIO13**, input; pulses once a refresh after TEON (0x35) | *Schematic* (LCD connector); `src/device/tearing.rs`, ADR-0069 |
 | 32 kHz crystal pins of the ESP32-S3 | GPIO15/GPIO16, used as SDA and I2S MCLK: no ESP32 32 kHz crystal | *Schematic* |
 
 Waveshare's PMU example agrees: `CONFIG_PMU_INTERRUPT_PIN=-1`

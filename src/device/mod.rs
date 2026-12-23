@@ -69,9 +69,12 @@ mod sleep;
 #[cfg(feature = "stack-watch")]
 pub(crate) mod stack_watch;
 pub(crate) mod storage;
+mod tearing;
 mod tls_aes;
 
 use core::fmt;
+
+pub use tearing::{EDGE_TIMEOUT, Tearing};
 
 use esp_backtrace as _;
 
@@ -221,6 +224,8 @@ pub type Imu = Qmi8658<I2cDevice>;
 pub struct Board {
     /// Initialized and powered AMOLED panel.
     pub display: Display,
+    /// The panel's tearing-effect line: flushes start with its scan.
+    pub tearing: Tearing,
     /// BOOT push button, in sync with its level at start-up.
     pub button: Button,
     /// Deep sleep, woken by the BOOT button.
@@ -253,6 +258,7 @@ impl fmt::Debug for Board {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Board")
             .field("display", &self.display)
+            .field("tearing", &self.tearing)
             .field("button", &self.button)
             .field("deep_sleep", &self.deep_sleep)
             .field("touch", &self.touch)
@@ -530,6 +536,13 @@ impl Board {
         let mut display = Co5300::new(bus, DISPLAY_GEOMETRY).unwrap();
         display.init(&mut Delay).await.unwrap();
         check_display(&mut display).await;
+        // TEON is sent by `init`: TE pulses from here on (t-484). The panel
+        // drives the line; the pull-down keeps an unwired one quiet.
+        let tearing = Tearing::new(Input::new(
+            peripherals.GPIO13,
+            InputConfig::default().with_pull(Pull::Down),
+        ))
+        .await;
 
         let boot = Input::new(
             peripherals.GPIO0,
@@ -569,6 +582,7 @@ impl Board {
         .await {}
         Self {
             display,
+            tearing,
             button,
             deep_sleep,
             touch,

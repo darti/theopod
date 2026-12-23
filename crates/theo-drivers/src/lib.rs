@@ -76,6 +76,7 @@ pub mod reboot_cap;
 pub mod reset_count;
 pub mod reset_request;
 pub mod retry;
+pub mod scan_sync;
 pub mod stale_watch;
 pub mod tca9554;
 
@@ -124,6 +125,8 @@ mod reset_request_tests;
 #[cfg(test)]
 mod retry_tests;
 #[cfg(test)]
+mod scan_sync_tests;
+#[cfg(test)]
 mod stale_watch_tests;
 #[cfg(test)]
 mod tca9554_tests;
@@ -153,6 +156,7 @@ pub use reboot_cap::{RebootCap, StartAction, StartDecision};
 pub use reset_count::{decode_resets, encode_resets};
 pub use reset_request::{encode_reset_request, is_reset_request};
 pub use retry::{FlushRetry, Retry, Transient, reset_due};
+pub use scan_sync::{ScanEdge, ScanSync, scan_edge};
 pub use stale_watch::{StaleWatch, WatchAction};
 pub use tca9554::{Pin as ExpanderPin, Tca9554};
 

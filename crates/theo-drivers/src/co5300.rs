@@ -32,6 +32,7 @@ const CMD_SLEEP_OUT: u8 = 0x11;
 const CMD_INVERSION_OFF: u8 = 0x20;
 const CMD_DISPLAY_OFF: u8 = 0x28;
 const CMD_DISPLAY_ON: u8 = 0x29;
+const CMD_TEARING_EFFECT_ON: u8 = 0x35;
 const CMD_COLUMN_ADDRESS: u8 = 0x2A;
 const CMD_ROW_ADDRESS: u8 = 0x2B;
 const CMD_MEMORY_WRITE: u8 = 0x2C;
@@ -58,6 +59,8 @@ const BRIGHTNESS: u8 = 0xD0;
 const CONTRAST_ENHANCEMENT_OFF: u8 = 0x00;
 /// Row/column order unchanged, RGB element order.
 const MADCTL_RGB: u8 = 0x00;
+/// TE output carries only the V-blank (t-484): the flush starts on it.
+const TEARING_EFFECT_VBLANK: u8 = 0x00;
 
 const RESET_SETTLE_MS: u32 = 200;
 const SLEEP_OUT_SETTLE_MS: u32 = 120;
@@ -219,6 +222,9 @@ impl<B: QspiBus> Co5300<B> {
 
     /// Runs the Waveshare V2 power-up sequence and turns the panel on.
     ///
+    /// It also turns the tearing-effect output on (LCD_TE, GPIO13 on the
+    /// board), so a flush can start on the panel's vertical blank.
+    ///
     /// Any open area is closed, as the software reset closes it in the
     /// controller: running it again never leaves pixels pending.
     ///
@@ -247,7 +253,9 @@ impl<B: QspiBus> Co5300<B> {
         delay.delay_ms(DISPLAY_ON_SETTLE_MS).await;
         self.write_register(CMD_MEMORY_ACCESS_CONTROL, &[MADCTL_RGB])
             .await?;
-        self.write_register(CMD_INVERSION_OFF, &[]).await
+        self.write_register(CMD_INVERSION_OFF, &[]).await?;
+        self.write_register(CMD_TEARING_EFFECT_ON, &[TEARING_EFFECT_VBLANK])
+            .await
     }
 
     /// Blanks the panel and puts the controller to sleep.

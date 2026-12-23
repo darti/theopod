@@ -147,6 +147,8 @@ fn init_sends_every_register_single_line_with_opcode_0x02() {
     }
 }
 
+// Regression (t-484): the sequence ends turning the tearing-effect output on,
+// V-blank only: the board starts each flush on it.
 #[test]
 fn init_sends_waveshare_v2_sequence() {
     let mut panel = panel();
@@ -166,6 +168,7 @@ fn init_sends_waveshare_v2_sequence() {
         Transfer::register(0x58, &[0x00]),
         Transfer::register(0x36, &[0x00]),
         Transfer::register(0x20, &[]),
+        Transfer::register(0x35, &[0x00]),
     ]);
 }
 

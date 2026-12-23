@@ -101,18 +101,20 @@ const FLUSH_RETRY_MAX_MS: u32 = 1000;
 ///
 /// A full frame takes about 17 ms on the bus.
 const FLUSH_TIMEOUT: Duration = Duration::from_millis(500);
-// A loop pass flushes within `FLUSH_TIMEOUT`, waits at most `MAX_IDLE`,
-// and on a stop puts the panel to sleep within `FLUSH_TIMEOUT` again; keep
-// that within half the watchdog's timeout, leaving the rest for the render
-// (ADR-0009).
+// A loop pass waits for the scan within `EDGE_TIMEOUT`, flushes within
+// `FLUSH_TIMEOUT`, waits at most `MAX_IDLE`, and on a stop puts the panel
+// to sleep within `FLUSH_TIMEOUT` again; keep that within half the
+// watchdog's timeout, leaving the rest for the render (ADR-0009, ADR-0069).
 const _: () = assert!(
-    MAX_IDLE.as_millis() + 2 * FLUSH_TIMEOUT.as_millis() <= device::WATCHDOG_TIMEOUT_MS / 2,
+    MAX_IDLE.as_millis() + device::EDGE_TIMEOUT.as_millis() + 2 * FLUSH_TIMEOUT.as_millis()
+        <= device::WATCHDOG_TIMEOUT_MS / 2,
     "a UI loop pass must fit well within the watchdog timeout"
 );
 // A full touch queue waits for the UI to drain it. Normal bounded waits
 // must leave room for rendering below the input progress threshold (t-83).
 const _: () = assert!(
-    MAX_IDLE.as_millis() + FLUSH_TIMEOUT.as_millis() < input::INPUT_STALE_MS,
+    MAX_IDLE.as_millis() + device::EDGE_TIMEOUT.as_millis() + FLUSH_TIMEOUT.as_millis()
+        < input::INPUT_STALE_MS,
     "touch queue backpressure must fit within the input progress grace interval"
 );
 /// Longest wait while handwriting waits for the end of a character.
@@ -139,6 +141,7 @@ async fn main(spawner: Spawner) {
     let painted = device::stack_watch::paint_core0();
     let Board {
         mut display,
+        mut tearing,
         button,
         deep_sleep,
         touch,
@@ -296,6 +299,9 @@ async fn main(spawner: Spawner) {
             };
         }
         if !dirty.is_empty() {
+            // Behind the panel's scan, so it shows no cut line; bounded
+            // (t-484, ADR-0069).
+            tearing.scan_start().await;
             // Not raced against inputs: a cancelled flush leaves its rows
             // stale (t-3). Only a hung one is cancelled, after
             // [`FLUSH_TIMEOUT`]; the flush is cancel-safe, so the bus stays

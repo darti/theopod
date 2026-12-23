@@ -1239,11 +1239,19 @@ fn wifi_deinit() -> Result<(), WifiError> {
 /// Fails only when the blob is still initialized, so that
 /// [`WifiController::reinit`] never initializes it twice.
 fn wifi_deinit_for_reinit() -> Result<(), WifiError> {
+    #[cfg(feature = "wait-watch")]
+    crate::wait_watch::mark("reinit stop", 0);
     if let Err(error) = esp_wifi_result!(unsafe { esp_wifi_stop() }) {
         warn!("reinit: stop failed: {:?}", error);
     }
+    #[cfg(feature = "wait-watch")]
+    crate::wait_watch::mark("reinit drain", 0);
     drain_rx_queues();
+    #[cfg(feature = "wait-watch")]
+    crate::wait_watch::mark("reinit deinit", 0);
     esp_wifi_result!(unsafe { esp_wifi_deinit_internal() })?;
+    #[cfg(feature = "wait-watch")]
+    crate::wait_watch::mark("reinit supplicant", 0);
     if let Err(error) = esp_wifi_result!(unsafe { esp_supplicant_deinit() }) {
         warn!("reinit: supplicant deinit failed: {:?}", error);
     }
@@ -3280,13 +3288,21 @@ ignored."
     /// initialized twice. On any error the driver is left down (states
     /// `Uninitialized`) and calling `reinit` again is the way back.
     pub fn reinit(&mut self, config: &ControllerConfig) -> Result<(), WifiError> {
+        // Every step is marked: a hang here blocks core0 until the watchdog
+        // resets the chip, past the reach of the wait reports (t-492).
+        #[cfg(feature = "wait-watch")]
+        crate::wait_watch::mark("reinit lock", 0);
         // As `WifiRefGuard::drop` does.
         state::locked(|| {
             set_access_point_state(WifiAccessPointState::Uninitialized);
             set_station_state(WifiStationState::Uninitialized);
             wifi_deinit_for_reinit()
         })?;
+        #[cfg(feature = "wait-watch")]
+        crate::wait_watch::mark("reinit init", 0);
         wifi_init_blob()?;
+        #[cfg(feature = "wait-watch")]
+        crate::wait_watch::mark("reinit config", 0);
         self.set_country_info(&config.country_info)?;
         self.set_power_saving(PowerSaveMode::default())?;
         self.set_config(&config.initial_config)?;

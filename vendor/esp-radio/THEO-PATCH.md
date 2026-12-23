@@ -65,7 +65,7 @@ has the same code.
   reports each empty slice to a firmware hook with the blob's caller
   (read from `a0`, so a call inlined into the adapter reports its own
   caller). `src/wifi/mod.rs` also marks `esp_wifi_scan_start` entry and
-  exit for the same hook.
+  exit for the same hook, and each step of `reinit()` (t-492).
 - `src/compat/semaphore.rs`: `sem_take_from` carries that caller (t-453).
   Without the feature every `_from` variant behaves as upstream.
 - `src/compat/queue.rs`: `queue_receive_from`, `queue_send_to_back_from`

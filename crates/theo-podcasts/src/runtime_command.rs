@@ -34,7 +34,7 @@ pub enum Command {
     Follow(String<256>),
     MarkRead(EpisodeId),
     Subscription(Option<SubscriptionId>),
-    SyncStart(SubscriptionId, String<256>),
+    SyncStart(SubscriptionId, String<256>, crate::sync::Depth),
     SyncConditionals,
     SyncHeaders {
         status: u16,

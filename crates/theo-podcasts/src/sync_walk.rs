@@ -3,7 +3,7 @@ use crate::{
     catalogue::{MAX_URL_BYTES, SubscriptionId},
     runtime::{Command, Reply},
     subscriptions::Subscription,
-    sync::Progress,
+    sync::{Depth, Progress},
     worker::Error,
 };
 use heapless::String;
@@ -50,12 +50,12 @@ pub enum SyncNote {
     CheckFailed(Error),
 }
 
-/// Walks every followed show, in follow order.
-pub async fn synchronize<I: SyncIo>(io: &mut I) -> Result<(), Error> {
+/// Walks every followed show, in follow order, at `depth` (ADR-0071).
+pub async fn synchronize<I: SyncIo>(io: &mut I, depth: Depth) -> Result<(), Error> {
     let mut after = None;
     while let Some(subscription) = apart(subscription(io, after)).await? {
         let show = subscription.id;
-        walk_followed(io, after, subscription).await?;
+        walk_followed(io, after, subscription, depth).await?;
         after = Some(show);
     }
     Ok(())
@@ -63,12 +63,12 @@ pub async fn synchronize<I: SyncIo>(io: &mut I) -> Result<(), Error> {
 
 /// Walks `show` alone: a show just followed gets its title and episodes
 /// without waiting for the others (t-480). A show no longer followed is
-/// skipped.
+/// skipped. A first walk is always [`Depth::Full`].
 pub async fn synchronize_show<I: SyncIo>(io: &mut I, show: SubscriptionId) -> Result<(), Error> {
     let cursor = show.0.checked_sub(1).map(SubscriptionId);
     match apart(subscription(io, cursor)).await? {
         Some(subscription) if subscription.id == show => {
-            walk_followed(io, cursor, subscription).await
+            walk_followed(io, cursor, subscription, Depth::Full).await
         }
         _ => Ok(()),
     }
@@ -97,9 +97,10 @@ async fn walk_followed<I: SyncIo>(
     io: &mut I,
     cursor: Option<SubscriptionId>,
     subscription: Subscription,
+    depth: Depth,
 ) -> Result<(), Error> {
     let show = subscription.id;
-    match walk(io, subscription).await {
+    match walk(io, subscription, depth).await {
         // The storage owner refuses a removed show's writes (ADR-0052):
         // drop the refused session and go on. Any other failure keeps its
         // error; the job loop aborts it.
@@ -133,14 +134,18 @@ async fn unfollowed<I: SyncIo>(
 /// Its storage requests, and their commands, are polled apart: the
 /// transfer, the deepest path of the network task's stack, keeps this frame
 /// small.
-async fn walk<I: SyncIo>(io: &mut I, subscription: Subscription) -> Result<(), Error> {
+async fn walk<I: SyncIo>(
+    io: &mut I,
+    subscription: Subscription,
+    depth: Depth,
+) -> Result<(), Error> {
     let mut url: String<MAX_URL_BYTES> = subscription
         .feed
         .as_str()
         .try_into()
         .map_err(|_| Error::Protocol)?;
     let (show, feed) = (subscription.id, subscription.feed);
-    apart(async { io.command(Command::SyncStart(show, feed)).await }).await?;
+    apart(async { io.command(Command::SyncStart(show, feed, depth)).await }).await?;
     loop {
         io.transfer(&url).await?;
         match apart(end_page(io)).await? {

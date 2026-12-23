@@ -11,6 +11,7 @@ use embassy_net::Stack;
 use embassy_time::{Duration, Instant};
 use theo_podcasts::{
     runtime::{Command, Reply},
+    sync::Depth,
     worker::{self, Error},
 };
 
@@ -18,6 +19,9 @@ use super::{
     SPACE, STATUS, STOP, SYNC, StackState, TRUST_CHANGED, audio::AudioIo, catalogue_ready, covers,
     domain, idle, job, search, sync, transfer, transfer::Buffers,
 };
+
+/// Between two full walks a sync trusts an unchanged first page (ADR-0071).
+const FULL_WALK_SECS: u64 = 24 * 3600;
 
 /// Recovery, then the job loop; never ends the radio but on STOP.
 pub(super) async fn run(stack: Stack<'_>) -> Result<(), Error> {
@@ -68,6 +72,8 @@ async fn jobs(stack: Stack<'_>, buffers: &mut Buffers) -> Result<(), Error> {
     let mut waiting = false;
     let mut failure = 0usize;
     let mut next_sync = Instant::now();
+    // The first sync after boot walks every history (ADR-0071).
+    let mut next_full = Instant::now();
     let mut download_after: Option<theo_podcasts::runtime::JobCursor> = None;
     // End of a backoff a show search interrupted (ADR-0059).
     let mut retry_at: Option<Instant> = None;
@@ -117,9 +123,23 @@ async fn jobs(stack: Stack<'_>, buffers: &mut Buffers) -> Result<(), Error> {
             synced(stack, buffers, result).await
         } else if SYNC.swap(false, Ordering::AcqRel) || Instant::now() >= next_sync {
             STATUS.store(4, Ordering::Release);
-            let result = sync::synchronize(stack, buffers).await;
+            // Covers the last sync named go first: a long walk does not
+            // hold them back (t-487).
+            // Only STOP fails it: the sync asked for stays asked for.
+            covers::fetch_covers(stack, buffers)
+                .await
+                .inspect_err(|_| SYNC.store(true, Ordering::Release))?;
+            let depth = if Instant::now() >= next_full {
+                Depth::Full
+            } else {
+                Depth::FirstPage
+            };
+            let result = sync::synchronize(stack, buffers, depth).await;
             if result.is_ok() {
                 next_sync = Instant::now() + Duration::from_secs(6 * 3600);
+                if depth == Depth::Full {
+                    next_full = Instant::now() + Duration::from_secs(FULL_WALK_SECS);
+                }
             } else {
                 SYNC.store(true, Ordering::Release);
             }

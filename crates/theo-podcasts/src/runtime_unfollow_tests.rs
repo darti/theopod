@@ -1,4 +1,5 @@
 use super::*;
+use crate::sync::Depth;
 use crate::{
     media_test_support::{HostMedia, available, root_for},
     test_support::Image,
@@ -109,7 +110,7 @@ fn a_sync_refused_by_an_unfollow_aborts_and_the_cursor_skips_the_show() {
         let b = cat.follow(FEED_B).unwrap();
         let mut owner = Runtime::new(cat, HostMedia::new(root_for(&image)));
         let mut scratch = [0; MAX_RECORD_BYTES];
-        let start = Command::SyncStart(a, FEED_A.try_into().unwrap());
+        let start = Command::SyncStart(a, FEED_A.try_into().unwrap(), Depth::Full);
         owner.handle(start, &mut scratch).await.unwrap();
         let headers = Command::SyncHeaders {
             status: 200,
@@ -139,7 +140,7 @@ fn a_sync_refused_by_an_unfollow_aborts_and_the_cursor_skips_the_show() {
             panic!("subscription")
         };
         assert_eq!(next.map(|s| s.id), Some(b), "the cursor skips the show");
-        let start = Command::SyncStart(b, FEED_B.try_into().unwrap());
+        let start = Command::SyncStart(b, FEED_B.try_into().unwrap(), Depth::Full);
         let next = owner.handle(start, &mut scratch).await;
         assert!(matches!(next, Ok(Reply::Done)), "the next sync starts");
         assert_eq!(

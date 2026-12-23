@@ -228,7 +228,7 @@ impl<M: MediaStore> Runtime<M> {
                 })
                 .await
             }
-            Command::SyncStart(id, url) => {
+            Command::SyncStart(id, url, depth) => {
                 apart(async move {
                     if self.download.is_some() || self.sync.is_some() {
                         return Err(Error::Invalid);
@@ -239,7 +239,7 @@ impl<M: MediaStore> Runtime<M> {
                         .map_err(cat_error)?;
                     self.sync
                         .session
-                        .restart(*id, url, prior)
+                        .restart(*id, url, prior, *depth)
                         .map_err(|_| Error::Invalid)?;
                     self.sync.active = true;
                     Ok(Reply::Done)

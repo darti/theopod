@@ -3,6 +3,7 @@ use crate::{
     catalogue::{MAX_RECORD_BYTES, SubscriptionId},
     media_test_support::{HostMedia, root_for},
     runtime::{FEED_CHUNK, Runtime},
+    sync::Depth,
     test_support::Image,
 };
 use futures::executor::block_on;
@@ -29,10 +30,15 @@ struct Io {
     second_page: bool,
     /// Answers `SyncEnd` with `Pending` this many times first.
     pending: u32,
+    /// The depth of each `SyncStart`, in order.
+    depths: StdVec<Depth>,
 }
 
 impl SyncIo for Io {
     async fn command(&mut self, command: Command) -> Result<Reply, Error> {
+        if let Command::SyncStart(_, _, depth) = &command {
+            self.depths.push(*depth);
+        }
         if matches!(command, Command::SyncEnd) {
             if self.pending > 0 {
                 self.pending -= 1;
@@ -102,6 +108,7 @@ fn io_following(image: &Image, feeds: &[&str]) -> Io {
         fail_on: None,
         second_page: false,
         pending: 0,
+        depths: StdVec::new(),
     }
 }
 
@@ -183,7 +190,7 @@ fn synchronize_show_unfollowed_during_walk_drops_it() {
     let mut io = io(&image);
     io.unfollow_on = Some((FIRST, SubscriptionId(1)));
 
-    block_on(synchronize(&mut io)).unwrap();
+    block_on(synchronize(&mut io, Depth::Full)).unwrap();
 
     assert!(io.notes.contains(&SyncNote::Unfollowed(SubscriptionId(1))));
     assert_eq!(io.fetched, [FIRST, SECOND]);
@@ -196,7 +203,7 @@ fn synchronize_failing_feed_stops_with_its_error() {
     let mut io = io(&image);
     io.fail_on = Some(FIRST);
 
-    let result = block_on(synchronize(&mut io));
+    let result = block_on(synchronize(&mut io, Depth::Full));
 
     assert_eq!(result, Err(Error::Protocol));
     assert_eq!(io.fetched, [FIRST]);
@@ -248,9 +255,27 @@ fn synchronize_every_show_walks_each_in_follow_order() {
     let image = Image::new();
     let mut io = io(&image);
 
-    block_on(synchronize(&mut io)).unwrap();
+    block_on(synchronize(&mut io, Depth::Full)).unwrap();
 
     assert_eq!(io.fetched, [FIRST, SECOND]);
     assert_eq!(title(&mut io, SubscriptionId(1)), FIRST);
     assert_eq!(title(&mut io, SubscriptionId(2)), SECOND);
+}
+
+#[test]
+fn synchronize_first_page_depth_starts_every_show_at_that_depth() {
+    // Regression (t-487): between full walks each show asks its first page
+    // conditionally.
+    let image = Image::new();
+    let mut io = io_following(&image, &[FIRST, SECOND]);
+    block_on(synchronize(&mut io, Depth::FirstPage)).unwrap();
+    assert_eq!(io.depths, [Depth::FirstPage, Depth::FirstPage]);
+}
+
+#[test]
+fn synchronize_show_first_walk_is_full() {
+    let image = Image::new();
+    let mut io = io_following(&image, &[FIRST]);
+    block_on(synchronize_show(&mut io, SubscriptionId(1))).unwrap();
+    assert_eq!(io.depths, [Depth::Full]);
 }

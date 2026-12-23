@@ -8,6 +8,7 @@ use theo_podcasts::{
     first_walks::{FirstWalks, Queued, Settled, Walk},
     network_policy::Purpose,
     runtime::{Command, Reply},
+    sync::Depth,
     sync_walk::{self, SyncIo, SyncNote},
     worker::Error,
 };
@@ -68,12 +69,14 @@ pub(super) async fn synchronize_first(
     result
 }
 
-/// Walks every followed show, in follow order.
+/// Walks every followed show, in follow order, at `depth`.
 pub(super) async fn synchronize(
     stack: embassy_net::Stack<'_>,
     buffers: &mut Buffers,
+    depth: Depth,
 ) -> Result<(), Error> {
-    sync_walk::synchronize(&mut FeedIo { stack, buffers }).await
+    log::info!("podcasts: sync, {depth:?} walk");
+    sync_walk::synchronize(&mut FeedIo { stack, buffers }, depth).await
 }
 
 /// The board's storage owner and feed transport.

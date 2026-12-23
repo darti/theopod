@@ -1,4 +1,5 @@
-//! Show covers, fetched after each sync (t-265, ADR-0045).
+//! Show covers, fetched before and after each sync (t-265, t-487,
+//! ADR-0045).
 //!
 //! A failed cover is logged and never fails the sync. A per-cover error
 //! (status, policy, size, decode, storage) moves on to the next show; a
@@ -88,7 +89,14 @@ async fn fetch_one(
             .try_reserve_exact(COVER_MAX_JPEG)
             .map_err(|_| Error::Network)?;
     }
-    transfer(stack, &fetch, Purpose::Cover, buffers).await?;
+    // A status alone does not say which URL the server refused (t-487).
+    transfer(stack, &fetch, Purpose::Cover, buffers)
+        .await
+        .inspect_err(|error| {
+            if *error != Error::Stopped {
+                log::warn!("cover {show:?}: {error:?} from {fetch}");
+            }
+        })?;
     let pixels = cover::decode(&buffers.cover, &esp_alloc::ExternalMemory).map_err(|error| {
         log::warn!("cover {show:?}: decode {error:?}");
         Error::Protocol

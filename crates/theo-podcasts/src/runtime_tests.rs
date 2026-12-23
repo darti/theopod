@@ -1,4 +1,5 @@
 use super::*;
+use crate::sync::Depth;
 use crate::{
     media_test_support::{HostMedia, root_for},
     test_support::Image,
@@ -24,7 +25,7 @@ fn owner_imports_downloads_and_marks_read_through_bounded_commands() {
         assert_eq!(id, SubscriptionId(1));
         owner
             .handle(
-                Command::SyncStart(id, FEED.try_into().unwrap()),
+                Command::SyncStart(id, FEED.try_into().unwrap(), Depth::Full),
                 &mut scratch,
             )
             .await
@@ -150,7 +151,7 @@ fn malformed_feed_does_not_disable_owner_but_storage_failure_does() {
         let mut scratch = [0; MAX_RECORD_BYTES];
         owner
             .handle(
-                Command::SyncStart(SubscriptionId(1), FEED.try_into().unwrap()),
+                Command::SyncStart(SubscriptionId(1), FEED.try_into().unwrap(), Depth::Full),
                 &mut scratch,
             )
             .await
@@ -254,7 +255,7 @@ fn a_second_sync_start_cannot_replace_an_unfinished_import() {
         let mut scratch = [0; MAX_RECORD_BYTES];
         owner
             .handle(
-                Command::SyncStart(SubscriptionId(1), FEED.try_into().unwrap()),
+                Command::SyncStart(SubscriptionId(1), FEED.try_into().unwrap(), Depth::Full),
                 &mut scratch,
             )
             .await
@@ -275,7 +276,7 @@ fn a_second_sync_start_cannot_replace_an_unfinished_import() {
         assert_eq!(
             owner
                 .handle(
-                    Command::SyncStart(SubscriptionId(2), FEED.try_into().unwrap()),
+                    Command::SyncStart(SubscriptionId(2), FEED.try_into().unwrap(), Depth::Full),
                     &mut scratch
                 )
                 .await
@@ -298,7 +299,7 @@ fn owner_exposes_committed_validators_and_accepts_not_modified() {
         let mut scratch = [0; MAX_RECORD_BYTES];
         owner
             .handle(
-                Command::SyncStart(SubscriptionId(1), FEED.try_into().unwrap()),
+                Command::SyncStart(SubscriptionId(1), FEED.try_into().unwrap(), Depth::Full),
                 &mut scratch,
             )
             .await
@@ -322,7 +323,7 @@ fn owner_exposes_committed_validators_and_accepts_not_modified() {
         ));
         owner
             .handle(
-                Command::SyncStart(SubscriptionId(1), FEED.try_into().unwrap()),
+                Command::SyncStart(SubscriptionId(1), FEED.try_into().unwrap(), Depth::Full),
                 &mut scratch,
             )
             .await
@@ -851,7 +852,7 @@ async fn end_sync<M: MediaStore>(owner: &mut Runtime<M>, scratch: &mut [u8]) -> 
 async fn walk_feed<M: MediaStore>(owner: &mut Runtime<M>, xml: &[u8], scratch: &mut [u8]) {
     owner
         .handle(
-            Command::SyncStart(SubscriptionId(1), FEED.try_into().unwrap()),
+            Command::SyncStart(SubscriptionId(1), FEED.try_into().unwrap(), Depth::Full),
             scratch,
         )
         .await
@@ -900,7 +901,7 @@ fn sync_end_sweeps_in_pending_steps_before_its_checkpoint() {
         assert_eq!(
             owner
                 .handle(
-                    Command::SyncStart(SubscriptionId(1), FEED.try_into().unwrap()),
+                    Command::SyncStart(SubscriptionId(1), FEED.try_into().unwrap(), Depth::Full),
                     &mut scratch
                 )
                 .await
@@ -940,7 +941,7 @@ fn command_name_each_variant_returns_its_variant_name() {
         (Command::MarkRead(EpisodeId(1)), "MarkRead"),
         (Command::Subscription(None), "Subscription"),
         (
-            Command::SyncStart(SubscriptionId(1), String::new()),
+            Command::SyncStart(SubscriptionId(1), String::new(), Depth::Full),
             "SyncStart",
         ),
         (Command::SyncConditionals, "SyncConditionals"),
@@ -1462,7 +1463,7 @@ fn new_in_builds_a_working_runtime_in_the_allocation() {
         assert_eq!(id, SubscriptionId(1));
         owner
             .handle(
-                Command::SyncStart(id, FEED.try_into().unwrap()),
+                Command::SyncStart(id, FEED.try_into().unwrap(), Depth::Full),
                 &mut scratch,
             )
             .await

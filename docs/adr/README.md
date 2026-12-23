@@ -72,3 +72,4 @@
 | [0068](0068-walk-a-followed-show-first.md) | Walk a just-followed show first | Accepted; board check pending; amends ADR-0029, ADR-0059 |
 | [0069](0069-flush-on-the-panel-scan.md) | Flush on the panel's scan | Accepted |
 | [0070](0070-spin-on-frame-dma.md) | Spin on the frame DMA | Accepted |
+| [0071](0071-trust-an-unchanged-first-page-between-full-walks.md) | Trust an unchanged first page between full walks | Accepted; board check pending; amends ADR-0017, ADR-0045 |

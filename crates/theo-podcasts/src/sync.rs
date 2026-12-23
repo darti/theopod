@@ -43,9 +43,19 @@ pub struct Progress {
     pub queued: u64,
 }
 use crate::radio_france::FeedUrl;
+
+/// How far a sync trusts an unchanged first page (t-487, ADR-0071).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Depth {
+    /// A paginated history is fetched unconditionally: an unchanged first
+    /// page does not certify its older pages (ADR-0017).
+    Full,
+    /// Every history asks for its first page conditionally; a 304 ends the
+    /// show without walking its older pages.
+    FirstPage,
+}
 /// Each call processes at most one transport buffer, each upsert at most one
-/// bounded record. Multi-page responses are always fetched unconditionally:
-/// an unchanged first page does not certify older pages are unchanged.
+/// bounded record.
 pub const MAX_CHUNK_BYTES: usize = 4096;
 /// Most episodes one [`SyncSession::push`] upserts. Only the last may commit;
 /// the others are known and unchanged, so they only read (ADR-0022).
@@ -72,6 +82,7 @@ pub struct SyncSession {
     page: u32,
     progress: Progress,
     unchanged: bool,
+    depth: Depth,
     /// The identities this sync met.
     seen: Seen,
     /// The sweep's next step starts after this identity.
@@ -84,7 +95,7 @@ impl SyncSession {
         prior: Option<Checkpoint>,
     ) -> Result<Self, FeedError> {
         let mut session = Self::idle();
-        session.restart(id, url, prior)?;
+        session.restart(id, url, prior, Depth::Full)?;
         Ok(session)
     }
     /// A session holding no sync; [`Self::restart`] starts one.
@@ -108,6 +119,7 @@ impl SyncSession {
             page: 0,
             progress: Progress::default(),
             unchanged: false,
+            depth: Depth::Full,
             seen: Seen::new(),
             cursor: None,
         }
@@ -138,6 +150,7 @@ impl SyncSession {
             addr_of_mut!((*this).page).write(0);
             addr_of_mut!((*this).progress).write(Progress::default());
             addr_of_mut!((*this).unchanged).write(false);
+            addr_of_mut!((*this).depth).write(Depth::Full);
             Seen::init_in_place(&mut *addr_of_mut!((*this).seen).cast());
             addr_of_mut!((*this).cursor).write(None);
             &mut *this
@@ -151,6 +164,7 @@ impl SyncSession {
         id: SubscriptionId,
         url: &str,
         prior: Option<Checkpoint>,
+        depth: Depth,
     ) -> Result<(), FeedError> {
         if id.0 == 0
             || FeedUrl::parse(url)?.page != 0
@@ -176,6 +190,7 @@ impl SyncSession {
             page,
             progress,
             unchanged,
+            depth: session_depth,
             seen,
             cursor,
         } = self;
@@ -205,6 +220,7 @@ impl SyncSession {
         *page = 0;
         *progress = Progress::default();
         *unchanged = false;
+        *session_depth = depth;
         seen.reset(generation);
         *cursor = None;
         Ok(())
@@ -216,7 +232,7 @@ impl SyncSession {
         if self.page == 0
             && self.phase == Phase::Response
             && let Some(prior) = &self.prior
-            && prior.pages == 1
+            && (prior.pages == 1 || self.depth == Depth::FirstPage)
             && prior.current
         {
             return Validators {

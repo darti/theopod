@@ -4,6 +4,7 @@
 - Date: 2026-12-11
 - Related: t-265, ADR-0040 (catalogue mirror), ADR-0022 (bounded requests),
   ADR-0004 (PSRAM), ADR-0009 (UI loop waits)
+- Amended by ADR-0071: covers are also fetched before each sync.
 
 ## Context
 

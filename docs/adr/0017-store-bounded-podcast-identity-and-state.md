@@ -3,6 +3,8 @@
 - Status: Implemented host catalogue; firmware activation remains t-110.
 - Date: 2026-10-30
 - Related: t-105, t-107; consumes the verified contracts in ADR-0016.
+- Amended by ADR-0071: between full walks a paginated history asks its
+  first page conditionally.
 
 ## Decision
 

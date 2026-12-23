@@ -448,14 +448,16 @@ fn restarted_session_syncs_like_a_new_one() {
     let prior = cat.sync_checkpoint(ID, &mut scratch).unwrap().unwrap();
     // A refused restart leaves the session as it was.
     assert!(matches!(
-        session.restart(SubscriptionId(0), ROOT, Some(prior.clone())),
+        session.restart(SubscriptionId(0), ROOT, Some(prior.clone()), Depth::Full),
         Err(FeedError::Source)
     ));
     assert!(matches!(
         session.complete(&mut cat, &mut scratch),
         Err(SyncError::Incomplete)
     ));
-    session.restart(ID, ROOT, Some(prior.clone())).unwrap();
+    session
+        .restart(ID, ROOT, Some(prior.clone()), Depth::Full)
+        .unwrap();
     let fresh = SyncSession::new(ID, ROOT, Some(prior.clone())).unwrap();
     assert_eq!(session.conditional().etag, fresh.conditional().etag);
     assert_eq!(session.conditional().etag, Some("first"));
@@ -509,7 +511,7 @@ fn init_idle_matches_idle_on_poisoned_memory() {
     assert!(built.cursor.is_none());
     assert!(!built.parser.finish().is_ok());
     // It restarts like any idle session.
-    built.restart(ID, ROOT, None).unwrap();
+    built.restart(ID, ROOT, None, Depth::Full).unwrap();
 }
 
 #[test]
@@ -702,4 +704,104 @@ fn show_title_cuts_on_a_char_boundary() {
     assert!(cut.chars().all(|c| c == 'é'));
     let odd = std::format!("a{long}");
     assert_eq!(show_title(&odd).len(), SHOW_TITLE_BYTES - 1);
+}
+
+/// A paginated history fully walked once, its first page carrying `etag`.
+fn paginated(cat: &mut Catalogue, etag: &str) -> Checkpoint {
+    let page = std::format!(
+        "<rss xmlns:atom='http://www.w3.org/2005/Atom'><channel><atom:link rel='next' href='{ROOT}?page=1'/>{}</channel></rss>",
+        item("b", "new")
+    );
+    import(
+        cat,
+        &[page.as_bytes(), simple("").as_bytes()],
+        None,
+        Validators {
+            etag: Some(etag),
+            last_modified: None,
+        },
+    )
+    .unwrap();
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    cat.sync_checkpoint(ID, &mut scratch).unwrap().unwrap()
+}
+
+#[test]
+fn first_page_depth_paginated_history_unchanged_is_a_noop() {
+    // Regression (t-487): a 304 on the first page spares the history walk
+    // between full walks; it writes nothing.
+    let image = Image::new();
+    let mut cat = image.create();
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    let prior = paginated(&mut cat, "multi");
+    let writes = image.disk.state().writes;
+    let mut session = SyncSession::idle();
+    session
+        .restart(ID, ROOT, Some(prior), Depth::FirstPage)
+        .unwrap();
+    assert_that!(session.conditional().etag).is_equal_to(Some("multi"));
+    session.response(304, Validators::default()).unwrap();
+    assert_that!(session.end_page().unwrap()).is_false();
+    assert_that!(session.complete(&mut cat, &mut scratch).unwrap())
+        .is_equal_to(Progress::default());
+    assert_that!(image.disk.state().writes).is_equal_to(writes);
+}
+
+#[test]
+fn full_depth_paginated_history_is_unconditional() {
+    let image = Image::new();
+    let mut cat = image.create();
+    let prior = paginated(&mut cat, "multi");
+    let mut session = SyncSession::idle();
+    session.restart(ID, ROOT, Some(prior), Depth::Full).unwrap();
+    assert_that!(session.conditional().etag).is_none();
+}
+
+#[test]
+fn first_page_depth_changed_first_page_walks_every_page() {
+    // A 200 at `FirstPage` walks the whole history as at `Full` (ADR-0071).
+    let image = Image::new();
+    let mut cat = image.create();
+    let mut scratch = [0; MAX_RECORD_BYTES];
+    let prior = paginated(&mut cat, "multi");
+    let mut session = SyncSession::idle();
+    session
+        .restart(ID, ROOT, Some(prior), Depth::FirstPage)
+        .unwrap();
+    let first = std::format!(
+        "<rss xmlns:atom='http://www.w3.org/2005/Atom'><channel><atom:link rel='next' href='{ROOT}?page=1'/>{}{}</channel></rss>",
+        item("c", "newer"),
+        item("b", "new")
+    );
+    let older = simple(&item("a", "old"));
+    for (page, body) in [first.as_bytes(), older.as_bytes()].iter().enumerate() {
+        let validators = Validators {
+            etag: (page == 0).then_some("changed"),
+            last_modified: None,
+        };
+        session.response(200, validators).unwrap();
+        for chunk in body.chunks(257) {
+            session.push_all(&mut cat, chunk, &mut scratch).unwrap();
+        }
+        assert_that!(session.end_page().unwrap()).is_equal_to(page == 0);
+    }
+    let progress = session.complete(&mut cat, &mut scratch).unwrap();
+    assert_that!(progress.created).is_equal_to(2);
+    let saved = cat.sync_checkpoint(ID, &mut scratch).unwrap().unwrap();
+    assert_that!(saved.etag.as_str()).is_equal_to("changed");
+    assert_that!(saved.pages).is_equal_to(2);
+}
+
+#[test]
+fn first_page_depth_not_current_history_is_unconditional() {
+    // A checkpoint saved before covers is never trusted, at any depth.
+    let image = Image::new();
+    let mut cat = image.create();
+    let mut prior = paginated(&mut cat, "multi");
+    prior.current = false;
+    let mut session = SyncSession::idle();
+    session
+        .restart(ID, ROOT, Some(prior), Depth::FirstPage)
+        .unwrap();
+    assert_that!(session.conditional().etag).is_none();
 }

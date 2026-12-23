@@ -36,6 +36,14 @@ use theo_drivers::{
 
 use super::psram_tx_buf::{self, PsramTxBuf};
 
+/// Longest spin on one frame chunk (t-485, ADR-0070): 32 KB take 1.6 ms
+/// at 20 MB/s; past it the transfer is awaited (ADR-0009).
+const SPIN_LIMIT: embassy_time::Duration = embassy_time::Duration::from_millis(4);
+/// How long frame chunks are awaited, not spun on, after one outlasted
+/// [`SPIN_LIMIT`]: a slow bus then holds core0 at most 4 ms in 100, not
+/// 4 ms a chunk for a whole frame.
+const SPIN_BACKOFF: embassy_time::Duration = embassy_time::Duration::from_millis(100);
+
 /// Failure of an [`EspQspi`] transfer.
 #[derive(Debug)]
 pub enum EspQspiError<P> {
@@ -165,6 +173,8 @@ pub struct EspQspi<'d, CS> {
     cs: CS,
     /// The framebuffer, in PSRAM and burst-aligned; never freed.
     frame: &'static mut [u8],
+    /// Frame chunks are spun on from then on ([`SPIN_BACKOFF`]).
+    spin_from: embassy_time::Instant,
 }
 
 impl<CS> fmt::Debug for EspQspi<'_, CS> {
@@ -215,6 +225,7 @@ impl<'d, CS: OutputPin> EspQspi<'d, CS> {
             bus: Some((spi, psram_tx)),
             cs,
             frame,
+            spin_from: embassy_time::Instant::MIN,
         }
     }
 
@@ -259,7 +270,15 @@ impl<'d, CS: OutputPin> EspQspi<'d, CS> {
             Source::Frame(bytes) => {
                 // Checked by `frame_payload` above.
                 let data = &self.frame[bytes];
-                Self::send_frame(&mut self.bus, mode, command, address, data).await
+                Self::send_frame(
+                    &mut self.bus,
+                    &mut self.spin_from,
+                    mode,
+                    command,
+                    address,
+                    data,
+                )
+                .await
             }
         };
         // Chip select rises only once the SPI is idle, on every path. Errors
@@ -297,6 +316,7 @@ impl<'d, CS: OutputPin> EspQspi<'d, CS> {
     /// master back ([`InFlight`]).
     async fn send_frame(
         bus: &mut Option<Idle<'d>>,
+        spin_from: &mut embassy_time::Instant,
         mode: DataMode,
         command: Command,
         address: Address,
@@ -315,7 +335,19 @@ impl<'d, CS: OutputPin> EspQspi<'d, CS> {
                     transfer: Some(transfer),
                     slot: bus,
                 };
-                in_flight.wait_for_done().await;
+                // Spins on the DMA (t-485, ADR-0070): awaiting it let a
+                // download's TLS record run between two chunks, and a 15 ms
+                // flush took 200 ms, long enough for the scan to cross it.
+                let start = embassy_time::Instant::now();
+                let spun = start >= *spin_from && in_flight.spin_until_done(SPIN_LIMIT);
+                if !spun {
+                    if start >= *spin_from {
+                        *spin_from = embassy_time::Instant::now() + SPIN_BACKOFF;
+                    }
+                    in_flight.wait_for_done().await;
+                }
+                #[cfg(feature = "frame-stats")]
+                crate::frame_stats::dma(source.len(), start.elapsed(), spun);
                 Ok(())
             }
             // esp-hal halts the channel on a failed start (descriptor
@@ -340,6 +372,20 @@ struct InFlight<'a, 'd> {
 }
 
 impl InFlight<'_, '_> {
+    /// Spins until the transfer completes, at most `limit`; true if done.
+    fn spin_until_done(&self, limit: embassy_time::Duration) -> bool {
+        let Some(transfer) = &self.transfer else {
+            return true;
+        };
+        let deadline = embassy_time::Instant::now() + limit;
+        while !transfer.is_done() {
+            if embassy_time::Instant::now() > deadline {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Waits for the transfer to complete.
     async fn wait_for_done(&mut self) {
         if let Some(transfer) = &mut self.transfer {

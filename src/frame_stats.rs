@@ -15,6 +15,27 @@ const PROBE_PERIOD: Duration = Duration::from_millis(5);
 /// The probe's longest lateness since the last report, in µs.
 static STALL_MAX_US: AtomicU32 = AtomicU32::new(0);
 
+/// Frame DMA chunks since the last report: count, bytes, µs spent, and
+/// chunks awaited rather than spun on (t-485, ADR-0070).
+static DMA_CHUNKS: AtomicU32 = AtomicU32::new(0);
+static DMA_BYTES: AtomicU32 = AtomicU32::new(0);
+static DMA_US: AtomicU32 = AtomicU32::new(0);
+static DMA_OVER: AtomicU32 = AtomicU32::new(0);
+
+/// A frame DMA chunk of `bytes` took `took`, awaits included; `spun`
+/// false if it was awaited (past the spin limit, or in its backoff).
+pub fn dma(bytes: usize, took: Duration, spun: bool) {
+    DMA_CHUNKS.fetch_add(1, Ordering::Relaxed);
+    DMA_BYTES.fetch_add(u32::try_from(bytes).unwrap_or(u32::MAX), Ordering::Relaxed);
+    DMA_US.fetch_add(
+        u32::try_from(took.as_micros()).unwrap_or(u32::MAX),
+        Ordering::Relaxed,
+    );
+    if !spun {
+        DMA_OVER.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// Measures core0 stalls: the lateness of a periodic timer on this
 /// executor.
 #[embassy_executor::task]
@@ -136,6 +157,19 @@ impl FrameStats {
                 self.wait_us / 1000,
                 self.input_us / 1000,
                 self.touches,
+            );
+        }
+        let chunks = DMA_CHUNKS.swap(0, Ordering::Relaxed);
+        let bytes = DMA_BYTES.swap(0, Ordering::Relaxed);
+        let dma_us = DMA_US.swap(0, Ordering::Relaxed);
+        let over = DMA_OVER.swap(0, Ordering::Relaxed);
+        if chunks > 0 {
+            // Bytes per µs is MB/s.
+            log::info!(
+                "frame-stats: dma {chunks} chunks, {} KB in {} ms ({} MB/s), {over} awaited",
+                bytes / 1024,
+                dma_us / 1000,
+                bytes.checked_div(dma_us).unwrap_or(0),
             );
         }
         let last_frame = self.last_frame;

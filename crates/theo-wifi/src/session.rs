@@ -9,12 +9,18 @@ use crate::nearby::{Away, MAX_NEARBY, Nearby};
 /// Most access points one scan reports.
 pub const MAX_SEEN: usize = 32;
 
-/// Scans in a row that hear nothing or fail before the radio restarts.
+/// Deaf scans in a row, offline, before the radio restarts.
 ///
 /// After a drop the radio once stayed deaf for over 30 minutes, its own
 /// network included (t-453); offline, scans run once a minute, so a deaf
 /// radio restarts within three. Where nothing is in range, it restarts
 /// every three minutes, which costs a scan's time.
+///
+/// A scan that fails or hears nothing is deaf. One that hears only
+/// networks not stored is deaf after a drop or once a stored network was
+/// heard, until a restart: a half-deaf radio heard a few distant networks
+/// but not its own at -47 dBm (t-464), while a pod away from home hears
+/// strangers on a healthy radio.
 pub const DEAF_SCANS: u8 = 3;
 
 /// Refusals of a stored secret, without a join between them, before its
@@ -26,6 +32,10 @@ pub const DEAF_SCANS: u8 = 3;
 /// A router answers a busy or rate-limited join with the same handshake
 /// timeout as a wrong passphrase: one refusal after 16 good joins locked
 /// the home network out until the passphrase was retyped (t-455).
+///
+/// A half-deaf radio times out the handshake with its own router (t-464):
+/// a refusal restarts the radio, and the first after a join is not
+/// counted, so a changed passphrase is rejected at the fourth refusal.
 pub const REFUSALS_BEFORE_REJECT: u8 = 3;
 
 /// Minutes after the last rejection before every rejected network is tried
@@ -135,7 +145,8 @@ pub enum Action {
     Disconnect,
     /// Write the known networks to flash.
     Save,
-    /// Stop and start the radio: it heard nothing for [`DEAF_SCANS`] scans.
+    /// Stop and start the radio: [`DEAF_SCANS`] deaf scans, or a refused
+    /// stored secret (t-464).
     RestartRadio,
 }
 
@@ -238,8 +249,15 @@ pub struct Session {
     save_deferred: bool,
     /// A save failed and is retried on the next minute tick.
     save_retry: bool,
-    /// Scans in a row that heard nothing or failed.
+    /// Scans in a row, while offline, that failed or heard no stored
+    /// network.
     deaf_scans: u8,
+    /// The radio restarted (or booted) since the last join or refusal: a
+    /// refusal now is the router's answer, not a half-deaf radio's (t-464).
+    restarted: bool,
+    /// Scans hearing only networks not stored count as deaf: set by a drop
+    /// or a heard stored network, cleared by a deaf restart (t-464).
+    deaf_armed: bool,
     /// Refusals of one network's stored secret since its last join, below
     /// the rejection.
     refusals: Option<(Ssid, u8)>,
@@ -247,8 +265,8 @@ pub struct Session {
     rejected_minutes: u8,
 }
 
-/// Appends `action`; three slots cover the longest list (Disconnect, Save,
-/// StartScan).
+/// Appends `action`; three slots cover the longest lists (Disconnect, Save,
+/// StartScan; RestartRadio, Connect, StartScan).
 fn push(actions: &mut Actions, action: Action) {
     let pushed = actions.push(action);
     debug_assert!(pushed.is_ok(), "more than three actions for one input");
@@ -273,6 +291,8 @@ impl Session {
             save_deferred: false,
             save_retry: false,
             deaf_scans: 0,
+            restarted: true,
+            deaf_armed: false,
             refusals: None,
             rejected_minutes: 0,
         }
@@ -308,7 +328,8 @@ impl Session {
         let mut actions = Actions::new();
         match event {
             Event::ScanDone(seen) => {
-                let restart = self.deaf(seen.is_empty(), &mut actions);
+                let deaf = self.deaf_scan(&seen);
+                let restart = self.deaf(deaf, &mut actions);
                 self.scan_done(seen, &mut actions);
                 if restart {
                     self.rescan(&mut actions);
@@ -339,7 +360,11 @@ impl Session {
             }
             Event::AuthFailed => {
                 if self.in_phase(&[Phase::Joining, Phase::Associated]) {
-                    self.fail(Failure::WrongPassword);
+                    // A half-deaf radio times out the handshake with its own
+                    // router: restart it before the retry (t-464).
+                    if self.fail(Failure::WrongPassword) {
+                        self.restart_radio(&mut actions);
+                    }
                     self.rescan(&mut actions);
                 }
             }
@@ -352,6 +377,7 @@ impl Session {
             Event::Dropped => {
                 if self.current.take().is_some() {
                     self.state = State::Offline;
+                    self.deaf_armed = true;
                     self.scan(&mut actions);
                 }
             }
@@ -451,23 +477,54 @@ impl Session {
         }
     }
 
-    /// Counts a scan that heard nothing; emits `RestartRadio` at
+    /// Whether `seen` is a deaf scan (see [`DEAF_SCANS`]); a stored network
+    /// in it arms the count of scans hearing only strangers.
+    ///
+    /// The attempt's target is heard too: a typed network is not stored.
+    fn deaf_scan(&mut self, seen: &[Seen]) -> bool {
+        if seen.is_empty() {
+            return true;
+        }
+        let stored = seen.iter().any(|s| self.known.find(&s.ssid).is_some());
+        self.deaf_armed |= stored;
+        let target = self
+            .attempt
+            .as_ref()
+            .is_some_and(|a| seen.iter().any(|s| s.ssid == a.ssid));
+        self.deaf_armed && !stored && !target
+    }
+
+    /// Counts a scan that heard no stored network; emits `RestartRadio` at
     /// [`DEAF_SCANS`] in a row, and says so (the caller rescans after).
     ///
     /// Only offline: while joined the radio hears its network, and a
-    /// restart would cut a working link for a busy or timed-out scan.
-    fn deaf(&mut self, heard_nothing: bool, actions: &mut Actions) -> bool {
-        if !heard_nothing || self.current.is_some() {
+    /// restart would cut a working link for a busy or timed-out scan. Not
+    /// during a join either, which the restart would cut.
+    fn deaf(&mut self, deaf_scan: bool, actions: &mut Actions) -> bool {
+        if !deaf_scan || self.current.is_some() {
             self.deaf_scans = 0;
             return false;
         }
-        self.deaf_scans += 1;
+        if self.in_phase(&[Phase::Joining, Phase::Associated]) {
+            return false;
+        }
+        self.deaf_scans = self.deaf_scans.saturating_add(1);
         if self.deaf_scans < DEAF_SCANS {
             return false;
         }
-        self.deaf_scans = 0;
-        push(actions, Action::RestartRadio);
+        self.deaf_armed = false;
+        self.restart_radio(actions);
         true
+    }
+
+    /// Emits `RestartRadio`. The driver cuts the running scan and drops one
+    /// queued before it (`enqueue` in `src/device/network/wifi.rs`), so
+    /// `scanning` clears and the caller's rescan goes out.
+    fn restart_radio(&mut self, actions: &mut Actions) {
+        self.deaf_scans = 0;
+        self.restarted = true;
+        self.scanning = false;
+        push(actions, Action::RestartRadio);
     }
 
     /// Emits `Save` now, after `Busy(false)`, or never without flash.

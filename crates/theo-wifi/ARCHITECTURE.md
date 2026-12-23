@@ -14,7 +14,9 @@ every type holding one zeroes it on drop (`zeroize`).
   shared by the simulator and the firmware. `Request`s, `Event`s and
   `tick_minute` go in, `Actions` (`StartScan`, `Connect`, `Disconnect`,
   `Save`, `RestartRadio`) and a `View` come out. Offline, `DEAF_SCANS`
-  scans in a row that hear nothing restart the radio (ADR-0064). One attempt at a time, manual or auto; only
+  deaf scans in a row restart the radio (ADR-0064): empty or failed, or,
+  after a drop, hearing no stored network (ADR-0072). A refused stored
+  secret restarts it too, and counts only on a restarted radio. One attempt at a time, manual or auto; only
   a manual attempt that gets DHCP is stored; a refused known network is
   skipped by auto attempts for the session. Not tied to the store.
 - `language`: `Language` (`Fr`, `En`) and its stable flash code.

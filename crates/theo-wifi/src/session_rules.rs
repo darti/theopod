@@ -153,14 +153,16 @@ impl Session {
                 self.save(actions);
             }
         }
+        self.restarted = false;
         self.current = Some(attempt.ssid);
         self.state = State::Connected;
     }
 
-    /// Ends the attempt with `failure`.
-    pub(super) fn fail(&mut self, mut failure: Failure) {
+    /// Ends the attempt with `failure`; true when a refused stored secret
+    /// asks for a radio restart before the retry (t-464).
+    pub(super) fn fail(&mut self, mut failure: Failure) -> bool {
         let Some(attempt) = self.attempt.take() else {
-            return;
+            return false;
         };
         // Only a refused stored secret marks the network: a refused typed
         // passphrase says nothing about the stored one.
@@ -169,25 +171,35 @@ impl Session {
         // Counted until a join: a timeout or a missed scan between two
         // refusals keeps the count, so a wrong passphrase at the edge of
         // range still surfaces (t-455).
-        if failure == Failure::WrongPassword
+        let countable = failure == Failure::WrongPassword
             && stored_refused
-            && !self.rejected.contains(&attempt.ssid)
-        {
-            let refusals = match &self.refusals {
-                Some((ssid, count)) if *ssid == attempt.ssid => count.saturating_add(1),
-                _ => 1,
-            };
-            if refusals < REFUSALS_BEFORE_REJECT {
-                // Maybe a busy router: retry as if out of reach (t-455).
-                self.refusals = Some((attempt.ssid.clone(), refusals));
+            && !self.rejected.contains(&attempt.ssid);
+        let mut restart = false;
+        if countable {
+            // Counted only on a radio restarted since the last join or
+            // refusal: a half-deaf one times out the handshake with its own
+            // router (t-464). The restart asked for makes the next count.
+            if !core::mem::take(&mut self.restarted) {
                 failure = Failure::Unreachable;
+                restart = true;
             } else {
-                self.refusals = None;
-                if self.rejected.is_full() {
-                    self.rejected.remove(0);
+                let refusals = match &self.refusals {
+                    Some((ssid, count)) if *ssid == attempt.ssid => count.saturating_add(1),
+                    _ => 1,
+                };
+                if refusals < REFUSALS_BEFORE_REJECT {
+                    // Maybe a busy router: retry as if out of reach (t-455).
+                    self.refusals = Some((attempt.ssid.clone(), refusals));
+                    failure = Failure::Unreachable;
+                    restart = true;
+                } else {
+                    self.refusals = None;
+                    if self.rejected.is_full() {
+                        self.rejected.remove(0);
+                    }
+                    let _ = self.rejected.push(attempt.ssid.clone());
+                    self.rejected_minutes = 0;
                 }
-                let _ = self.rejected.push(attempt.ssid.clone());
-                self.rejected_minutes = 0;
             }
         }
         self.state = match failure {
@@ -195,6 +207,7 @@ impl Session {
             Failure::Unreachable => State::Unreachable,
         };
         self.last_failure = Some((attempt.ssid, failure));
+        restart
     }
 
     /// Forgets `ssid`, leaving it first when joined or tried.

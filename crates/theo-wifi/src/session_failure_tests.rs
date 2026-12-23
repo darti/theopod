@@ -33,13 +33,77 @@ fn session_stored_secret_refused_once_retries_as_unreachable() {
     s.event(Event::Dropped);
     let actions = s.event(scan(&["Home"]));
     assert_that!(show(&actions)).is_equal_to(expect(&["Connect(Home, passwordHome, Wpa2)"]));
-    assert_that!(show(&s.event(Event::AuthFailed))).is_equal_to(expect(&["StartScan"]));
+    assert_that!(show(&s.event(Event::AuthFailed)))
+        .is_equal_to(expect(&["RestartRadio", "StartScan"]));
     let view = s.view();
     assert_that!(view.rejected.is_empty()).is_true();
     assert_that!(view.state).is_equal_to(State::Unreachable);
     assert_that!(view.last_failure).is_equal_to(Some((ssid("Home"), Failure::Unreachable)));
     let actions = s.event(scan(&["Home"]));
     assert_that!(show(&actions)).is_equal_to(expect(&["Connect(Home, passwordHome, Wpa2)"]));
+}
+
+// Regression (t-464): after a drop the half-deaf radio was refused three
+// `FourWayHandshakeTimeout`s by its own router at -47 dBm; counted as a
+// wrong passphrase, the home network was rejected for 10 minutes. A refusal
+// restarts the radio, and only a refusal on a radio restarted since the
+// last join or refusal counts.
+#[test]
+fn session_stored_secret_refusals_after_drop_count_once_radio_restarted() {
+    let mut s = connected_home();
+    s.event(Event::Dropped);
+    s.event(scan(&["Home"]));
+    for _ in 0..REFUSALS_BEFORE_REJECT {
+        assert_that!(show(&s.event(Event::AuthFailed)))
+            .is_equal_to(expect(&["RestartRadio", "StartScan"]));
+        let view = s.view();
+        assert_that!(view.rejected.is_empty()).is_true();
+        assert_that!(view.last_failure).is_equal_to(Some((ssid("Home"), Failure::Unreachable)));
+        s.event(scan(&["Home"]));
+    }
+    // The router answered a restarted radio: no restart for the rejection.
+    assert_that!(show(&s.event(Event::AuthFailed))).is_equal_to(expect(&["StartScan"]));
+    let view = s.view();
+    assert_that!(view.rejected.to_vec()).is_equal_to(vec![ssid("Home")]);
+    assert_that!(view.last_failure).is_equal_to(Some((ssid("Home"), Failure::WrongPassword)));
+}
+
+#[test]
+fn session_rejected_network_refused_again_no_restart() {
+    let mut s = session(&[("Home", PASS_HOME)]);
+    s.tick_minute();
+    s.event(scan(&["Home"]));
+    refuse_stored(&mut s, &["Home"]);
+    s.request(connect("Home", None));
+    s.event(scan(&["Home"]));
+    assert_that!(show(&s.event(Event::AuthFailed))).is_equal_to(expect(&["StartScan"]));
+}
+
+#[test]
+fn session_typed_refusal_keeps_the_restart_for_the_stored_secret() {
+    let mut s = session(&[("Home", PASS_HOME)]);
+    s.tick_minute();
+    s.event(scan(&["Home"]));
+    s.request(connect("Home", Some("typo12345")));
+    s.event(scan(&["Home"]));
+    s.event(Event::AuthFailed);
+    s.event(scan(&["Home"]));
+    refuse_stored(&mut s, &["Home"]);
+    assert_that!(s.view().rejected.to_vec()).is_equal_to(vec![ssid("Home")]);
+}
+
+// Regression (t-464): a deaf-scan restart, like a refusal's, makes the next
+// refusal of the stored secret the router's answer.
+#[test]
+fn session_deaf_restart_makes_the_next_refusal_count() {
+    let mut s = connected_home();
+    s.event(Event::Dropped);
+    for _ in 0..DEAF_SCANS {
+        s.event(scan(&[]));
+    }
+    s.event(scan(&["Home"]));
+    refuse_stored(&mut s, &["Home"]);
+    assert_that!(s.view().rejected.to_vec()).is_equal_to(vec![ssid("Home")]);
 }
 
 #[test]

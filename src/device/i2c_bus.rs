@@ -1,21 +1,24 @@
-//! The async I2C bus shared by the expander, the touch controller, the IMU
+//! The I2C bus shared by the expander, the touch controller, the IMU
 //! and the AXP2101 PMIC.
 //!
 //! - [`I2cBus`], [`I2cDevice`]: the bus, locked per transaction, and one
-//!   device's handle on it (ADR-0005).
+//!   device's handle on it (ADR-0005); a transaction runs without yielding
+//!   (ADR-0073).
 //! - `init`: frees the bus, then starts the controller on it (t-84).
 
-use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice as SharedI2cDevice;
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
+use embassy_sync::{
+    blocking_mutex::raw::CriticalSectionRawMutex,
+    mutex::{Mutex, MutexGuard},
+};
 use esp_hal::{
     Async,
     delay::Delay,
     gpio::{DriveMode, Flex, InputConfig, OutputConfig, Pin, Pull},
-    i2c::master::{BusTimeout, Config, I2c},
+    i2c::master::{BusTimeout, Config, I2c, SoftwareTimeout},
     peripherals::{GPIO14, GPIO15, I2C0},
 };
 use static_cell::StaticCell;
-use theo_drivers::{BusClear, clear_i2c_bus};
+use theo_drivers::{AtomicI2cDevice, BusClear, LockBus, clear_i2c_bus};
 
 /// I2C bus timeout: at least 10 ms of SCL unchanged at 100 kHz.
 ///
@@ -25,18 +28,42 @@ use theo_drivers::{BusClear, clear_i2c_bus};
 /// on the bus (t-20).
 const TIMEOUT: BusTimeout = BusTimeout::BusCycles(1000);
 
+/// Bound on a whole transaction, checked while it blocks (ADR-0073).
+///
+/// The bus timeout ends a stuck SCL, not every stall of the controller;
+/// with nothing to await, `with_timeout` (ADR-0009) cannot cut a blocking
+/// transfer short. 50 ms is over 500 bytes at 100 kHz, far above any
+/// transfer on this bus.
+const TRANSACTION_TIMEOUT: SoftwareTimeout =
+    SoftwareTimeout::Transaction(esp_hal::time::Duration::from_millis(50));
+
 /// I2C0 on GPIO15 (SDA) / GPIO14 (SCL), locked per transaction.
+///
+/// A newtype only to implement [`LockBus`]: the lock is awaited, the
+/// transaction then runs blocking (ADR-0073).
 ///
 /// The TCA9554 expander (0x20), the touch controller, the IMU and the
 /// AXP2101 PMIC (0x34) share it.
-pub type I2cBus = Mutex<CriticalSectionRawMutex, I2c<'static, Async>>;
+pub struct I2cBus(Mutex<CriticalSectionRawMutex, I2c<'static, Async>>);
+
+// Waiting for the bus yields; the transaction then runs blocking
+// (ADR-0073): resumed late by a busy core0, an async one outlasts the
+// controller's ~210 ms state-machine timeout (t-491).
+impl LockBus for I2cBus {
+    type Bus = I2c<'static, Async>;
+    type Guard<'a> = MutexGuard<'a, CriticalSectionRawMutex, I2c<'static, Async>>;
+
+    fn lock(&self) -> impl Future<Output = Self::Guard<'_>> {
+        self.0.lock()
+    }
+}
 
 /// One device's handle on [`I2cBus`]; implements `embedded-hal-async` I2C.
 ///
 /// `Board::init` creates one per driver from the static bus. The expander
 /// has a single handle, shared as `Expander`: its read-modify-writes are
 /// not atomic across handles (ADR-0005).
-pub type I2cDevice = SharedI2cDevice<'static, CriticalSectionRawMutex, I2c<'static, Async>>;
+pub type I2cDevice = AtomicI2cDevice<'static, I2cBus>;
 
 /// Frees the bus on `scl` and `sda`, then starts I2C0 on them.
 ///
@@ -53,14 +80,19 @@ pub(super) fn init(
     mut sda: GPIO15<'static>,
 ) -> &'static I2cBus {
     free(scl.reborrow(), sda.reborrow());
-    let i2c = I2c::new(i2c0, Config::default().with_timeout(TIMEOUT))
-        .unwrap()
-        .with_sda(sda)
-        .with_scl(scl)
-        .into_async();
+    let i2c = I2c::new(
+        i2c0,
+        Config::default()
+            .with_timeout(TIMEOUT)
+            .with_software_timeout(TRANSACTION_TIMEOUT),
+    )
+    .unwrap()
+    .with_sda(sda)
+    .with_scl(scl)
+    .into_async();
     // In `.bss`: internal RAM, never PSRAM, and initialized only once.
     static I2C_BUS: StaticCell<I2cBus> = StaticCell::new();
-    I2C_BUS.init(Mutex::new(i2c))
+    I2C_BUS.init(I2cBus(Mutex::new(i2c)))
 }
 
 /// Frees the bus on `scl` and `sda` before the controller takes them.

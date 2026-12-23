@@ -11,7 +11,7 @@
 //! - [`Expander`]: the TCA9554, shared by its runtime users.
 //! - [`Imu`], [`IMU_AXES`]: the QMI8658 accelerometer, and how its axes lie
 //!   on the panel.
-//! - [`I2cBus`], [`I2cDevice`]: the async I2C bus shared by the TCA9554
+//! - [`I2cBus`], [`I2cDevice`]: the I2C bus shared by the TCA9554
 //!   expander, the touch controller, the IMU and the AXP2101 PMIC, and one
 //!   device's handle on it.
 //! - [`battery`]: the AXP2101 battery level and USB power, for the status

@@ -33,6 +33,8 @@
 //! - [`OrientationDetector`], [`Rotation`], [`AxisMap`], [`Axis`],
 //!   [`PanelAcceleration`]: view rotation from gravity, and the matching
 //!   touch transform.
+//! - [`AtomicI2cDevice`], [`LockBus`]: async I2C device on a shared bus whose
+//!   transactions never yield once started (t-491).
 //! - [`clear_i2c_bus`], [`BusClear`], [`BusClearError`], [`MAX_CLOCK_PULSES`]:
 //!   frees an I2C bus a slave keeps busy after a reset.
 //! - [`Tca9554`], [`ExpanderPin`]: TCA9554 async I2C I/O expander with per-pin access.
@@ -51,6 +53,7 @@
 
 #![cfg_attr(not(test), no_std)]
 
+pub mod atomic_i2c;
 pub mod axp2101;
 pub mod bus_clear;
 pub mod button;
@@ -80,6 +83,8 @@ pub mod scan_sync;
 pub mod stale_watch;
 pub mod tca9554;
 
+#[cfg(test)]
+mod atomic_i2c_tests;
 #[cfg(test)]
 mod axp2101_tests;
 #[cfg(test)]
@@ -133,6 +138,7 @@ mod tca9554_tests;
 #[cfg(test)]
 mod test_support;
 
+pub use atomic_i2c::{AtomicI2cDevice, LockBus};
 pub use axp2101::{Axp2101, Error as Axp2101Error, PowerKeyPress, PowerStatus};
 pub use bus_clear::{BusClear, BusClearError, MAX_CLOCK_PULSES, clear_i2c_bus};
 pub use button::{ButtonEvent, DebouncedButton};

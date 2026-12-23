@@ -1,6 +1,7 @@
 # ADR-0005: Share an async I2C bus owned by Board
 
-- Status: Accepted, amended by the t-19, t-20/t-34, t-43 and t-84 updates below
+- Status: Accepted, amended by the t-19, t-20/t-34, t-43 and t-84 updates below and by
+  ADR-0073 (t-491)
 - Date: 2026-10-11
 
 ## Context
@@ -46,7 +47,8 @@ Out of scope: the touch driver itself (t-19).
 ## Consequences
 
 - Positive: I2C transfers yield to the executor, so touch polling and
-  rendering can interleave.
+  rendering can interleave. (t-491 update: only the wait for the bus
+  yields now; the transfer blocks, ADR-0073.)
 - Positive: `embassy-embedded-hal` 0.6 was already in the build (through
   esp-hal); no new crate is compiled.
 - Negative: an expander read-modify-write spans two bus transactions, so
@@ -164,3 +166,12 @@ low is logged and the bring-up goes on: nothing on the board can reset a
 device holding SCL (the TCA9554 that resets the touch controller is on the
 same bus), and esp-hal clears the bus in hardware after a timed-out
 transfer, which stays the fallback at run time.
+
+## Update (t-491): transactions run blocking
+
+ADR-0073 replaces the `embassy-embedded-hal` shared-bus device: drivers
+take `theo_drivers::AtomicI2cDevice`, which still awaits the bus lock but
+runs the transaction itself with esp-hal's blocking I2C. An async
+`write_read` resumed late by a busy core0 outlasted the controller's
+~210 ms state-machine timeout. The transfer now holds its core for its
+bytes on the wire; the wait for the bus still yields.

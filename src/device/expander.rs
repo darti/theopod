@@ -9,7 +9,6 @@
 
 use core::{convert::Infallible, fmt};
 
-use embassy_embedded_hal::shared_bus::I2cDeviceError;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use embassy_time::Delay;
 use esp_hal::{gpio::Input, i2c::master::Error as I2cError};
@@ -38,18 +37,16 @@ pub struct Touch {
 pub type Expander = Mutex<CriticalSectionRawMutex, Tca9554<I2cDevice>>;
 
 /// Failure of [`Touch::changed`].
-pub type TouchError = Cst820Error<I2cDeviceError<I2cError>, Infallible>;
+pub type TouchError = Cst820Error<I2cError, Infallible>;
 
 /// Failure of [`Touch::reset`].
-pub type TouchResetError = Cst820InitError<I2cDeviceError<I2cError>, I2cDeviceError<I2cError>>;
+pub type TouchResetError = Cst820InitError<I2cError, I2cError>;
 
 /// Holds the touch controller in reset, then cuts the panel rails.
 ///
 /// The order is safety-critical: the unpowered controller must not be left
 /// connected to the shared I2C bus. Both operations are attempted.
-pub async fn park_touch_and_panel(
-    expander: &mut Tca9554<I2cDevice>,
-) -> Result<(), I2cDeviceError<I2cError>> {
+pub async fn park_touch_and_panel(expander: &mut Tca9554<I2cDevice>) -> Result<(), I2cError> {
     let held = expander
         .configure_output(TOUCH_RESET, embedded_hal::digital::PinState::Low)
         .await;
@@ -105,7 +102,7 @@ impl Touch {
     /// # Errors
     ///
     /// Returns the first expander error.
-    pub async fn park(&mut self) -> Result<(), I2cDeviceError<I2cError>> {
+    pub async fn park(&mut self) -> Result<(), I2cError> {
         // Held across both steps, like a reset: no expander change slips in.
         let mut expander = self.expander.lock().await;
         park_touch_and_panel(&mut expander).await
@@ -115,7 +112,7 @@ impl Touch {
 impl fmt::Debug for Touch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // `Cst820`'s and `Tca9554`'s derived `Debug` need `I2cDevice:
-        // Debug`, which the shared-bus handle does not implement.
+        // Debug`, hence `I2cBus: Debug`, which esp-hal's `I2c` lacks.
         f.debug_struct("Touch").finish_non_exhaustive()
     }
 }

@@ -19,6 +19,8 @@ sibling crates; the firmware crate (`theo-pod`) depends on this one.
 - `qspi.rs`: async `QspiBus` transport (8-bit opcode, 24-bit address,
   single or quad data, `MAX_TRANSFER_LEN`); `FrameBus` adds the
   framebuffer it sends in place (`write_frame`).
+- `atomic_i2c.rs`: `AtomicI2cDevice` on a `LockBus`: awaits the shared
+  bus, then runs the transaction blocking (t-491, ADR-0073).
 - `chip_select.rs`: `ChipSelect`, released on drop (cancel-safe buses).
 - `dma_layout.rs`, `memory_check.rs`: in-place PSRAM DMA arithmetic;
   `check_pattern`, a RAM self-test.

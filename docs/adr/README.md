@@ -6,7 +6,7 @@
 | [0002](0002-define-a-local-qspibus-trait.md) | Define a local QspiBus trait | Accepted |
 | [0003](0003-enable-esp-hal-unstable-and-pin-its-minor-version.md) | Enable esp-hal `unstable` and pin its minor version | Accepted |
 | [0004](0004-render-into-a-psram-framebuffer-sent-by-async-dma.md) | Render into a PSRAM framebuffer sent by async DMA | Accepted |
-| [0005](0005-share-an-async-i2c-bus-owned-by-board.md) | Share an async I2C bus owned by Board | Accepted |
+| [0005](0005-share-an-async-i2c-bus-owned-by-board.md) | Share an async I2C bus owned by Board | Accepted; amended by ADR-0073 |
 | [0006](0006-rotate-the-view-in-software-from-the-accelerometer.md) | Rotate the view in software from the accelerometer | Accepted |
 | [0007](0007-keep-regression-tests-inline-tagged-by-task.md) | Keep regression tests inline, tagged by task | Accepted |
 | [0008](0008-stop-with-a-boot-long-press-into-deep-sleep.md) | Stop with a BOOT long press into deep sleep | Accepted; amended by ADR-0035 and ADR-0039 |
@@ -74,3 +74,4 @@
 | [0070](0070-spin-on-frame-dma.md) | Spin on the frame DMA | Accepted |
 | [0071](0071-trust-an-unchanged-first-page-between-full-walks.md) | Trust an unchanged first page between full walks | Accepted; board check pending; amends ADR-0017, ADR-0045 |
 | [0072](0072-restart-a-half-deaf-wifi-radio.md) | Restart a half-deaf Wi-Fi radio | Accepted; board check pending; amends ADR-0064, ADR-0065 |
+| [0073](0073-run-i2c-transactions-without-yielding.md) | Run I2C transactions without yielding | Accepted; amends ADR-0005 |

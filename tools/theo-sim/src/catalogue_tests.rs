@@ -19,7 +19,9 @@ fn catalogue_normal_respects_invariants() {
         assert_that!(show_ids.len()).is_equal_to(4);
         for show in &shows {
             let count = episodes.iter().filter(|e| e.show_id == show.id).count();
-            assert_that!((3..=6).contains(&count)).is_true();
+            // Show 2 outgrows its download window (t-499).
+            let most = 1 + usize::from(theo_podcasts::catalogue::AUTO_DOWNLOADS);
+            assert_that!((3..=most).contains(&count)).is_true();
         }
         assert_that!(episodes.iter().all(|e| show_ids.contains(&e.show_id))).is_true();
         for e in &episodes {

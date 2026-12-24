@@ -19,7 +19,6 @@ const SETTINGS: &str = "Home::settings";
 const BADGE: &str = "Home::badge";
 const TOGGLE: &str = "Home::player-toggle";
 const ALARM_NEXT: &str = "Home::alarm-next";
-const NOTICE: &str = "Home::notice";
 /// `Theme.status-height`: the tiles start under the status bar.
 const STATUS_HEIGHT: f32 = 36.0;
 
@@ -343,44 +342,6 @@ fn ui_home_focus_falls_back_to_podcasts_when_playback_stops() {
     ui.boot(); // The show.
 
     assert_that!(ui.calls()).is_equal_to(show_opened());
-}
-
-// Review Focus 1: a banner in landscape leaves 276 px for a 308 px grid; the
-// grid scrolls so the focused Lecture tile (second row) stays whole.
-#[test]
-fn ui_home_banner_keeps_focused_tile_visible_in_landscape() {
-    let ui = home(LANDSCAPE);
-    ui.playing();
-    ui.pod().set_network(NetworkState::Offline);
-    ui.settle();
-
-    let notice = bounds(&ui.element(NOTICE, 0));
-    let player = bounds(&ui.element(PLAYER, 0));
-    let height = LANDSCAPE.height as f32;
-    assert_that!(player.1).is_greater_than_or_equal_to(notice.3);
-    assert_that!(player.3).is_less_than_or_equal_to(height);
-    // The tiles keep their size under the banner.
-    assert_that!(player.3 - player.1).is_greater_than_or_equal_to(140.0);
-}
-
-// The grid is rebuilt on each visit: entering the Accueil with the banner
-// already shown scrolls to the focused tile too (not only a banner that
-// appears while it shows).
-#[test]
-fn ui_home_banner_on_return_keeps_focused_tile_visible_in_landscape() {
-    let ui = home(LANDSCAPE);
-    ui.playing();
-    ui.pod().set_network(NetworkState::Offline);
-    ui.settle();
-    ui.tap_player_tile(); // Lecture.
-    assert_that!(ui.home_shown()).is_false();
-    ui.pwr(); // Back to the Accueil, the banner already there.
-    ui.settle();
-
-    let notice = bounds(&ui.element(NOTICE, 0));
-    let player = bounds(&ui.element(PLAYER, 0));
-    assert_that!(player.1).is_greater_than_or_equal_to(notice.3);
-    assert_that!(player.3).is_less_than_or_equal_to(LANDSCAPE.height as f32);
 }
 
 #[test]

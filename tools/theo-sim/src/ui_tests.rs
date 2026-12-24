@@ -87,6 +87,9 @@ mod volume;
 #[path = "ui_home_tests.rs"]
 mod home;
 
+#[path = "ui_home_pages_tests.rs"]
+mod home_pages;
+
 #[path = "ui_english_home_tests.rs"]
 mod english_home;
 
@@ -480,6 +483,8 @@ impl Ui {
         pod.on_erase_all(move || log.borrow_mut().push("erase-all".to_owned()));
         let log = calls.clone();
         pod.on_factory_reset(move || log.borrow_mut().push("factory-reset".to_owned()));
+        let log = calls.clone();
+        pod.on_power_off(move || log.borrow_mut().push("power-off".to_owned()));
 
         window.show().expect("show the main window");
         Self {

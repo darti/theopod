@@ -516,6 +516,15 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Weak handles: windows and callbacks must not keep `Sim` alive in a cycle.
     let weak: Weak<Sim> = Rc::downgrade(&sim);
+    // Éteindre (t-495): the firmware's BOOT-held stop.
+    device.global::<Pod>().on_power_off({
+        let weak = weak.clone();
+        move || {
+            if let Some(sim) = weak.upgrade() {
+                sim.sleep();
+            }
+        }
+    });
     let forward = |f: fn(&Sim, Action), action: Action| {
         let weak = weak.clone();
         move || {

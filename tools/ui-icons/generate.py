@@ -24,6 +24,10 @@ LARGE = {
     "headphones": (48, 64),
     "settings": (48, 64),
     "bell": (32,),
+    # The Accueil's second page (t-495).
+    "wifi": (48, 64),
+    "wifi-off": (48, 64),
+    "power": (48, 64),
     # Cover placeholder in Lecture (t-243): no cover in the contract.
     "image": (32,),
 }
@@ -50,6 +54,7 @@ ICONS = {
         DOT,
         ("path", {"d": "M3.5 3.5 20.5 20.5"}),
     ],
+    "power": [("path", {"d": "M12 3v8.5"}), ("path", {"d": "M7 6.3a8 8 0 1 0 10 0"})],
     # Langue (t-415): the Settings row that picks the interface language.
     "globe": [
         ("circle", {"cx": "12", "cy": "12", "r": "9"}),

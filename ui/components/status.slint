@@ -59,6 +59,9 @@ export component StatusBar inherits Rectangle {
 
     height: Theme.status-height;
 
+    // Where the clock starts: the room on the left ends there.
+    out property <length> clock-x: clock-text.x;
+
     // Screen-corner target, under Theme.touch-min: from the edge to the
     // icon plus a margin, the whole bar, never the header below.
     if root.home-shown: home-tap := TouchArea {

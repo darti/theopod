@@ -76,3 +76,4 @@
 | [0072](0072-restart-a-half-deaf-wifi-radio.md) | Restart a half-deaf Wi-Fi radio | Accepted; board check pending; amends ADR-0064, ADR-0065 |
 | [0073](0073-run-i2c-transactions-without-yielding.md) | Run I2C transactions without yielding | Accepted; amends ADR-0005 |
 | [0074](0074-stop-the-radio-when-wifi-is-switched-off.md) | Stop the radio when Wi-Fi is switched off | Accepted; board check pending; amends ADR-0051 |
+| [0075](0075-two-pages-on-the-accueil.md) | Two pages on the Accueil, with Wi-Fi and power off | Accepted; board check pending; amends ADR-0058 |

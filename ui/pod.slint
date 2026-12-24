@@ -268,6 +268,9 @@ export global Pod {
     // Réinitialiser l'appareil (t-445, ADR-0063): the firmware restarts at
     // once and the next boot erases the settings and the catalogue.
     callback factory-reset();
+    // Turns the pod off, as BOOT held does (t-495): deep sleep, playback
+    // stopped. BOOT or an armed alarm starts it again.
+    callback power-off();
     // Where `erase-all` stands (t-394). `failed`: the request was lost or
     // refused (no card, storage error), the card is out while erasing, or
     // erase steps fail (the backend retries them, back to `erasing` once

@@ -7,8 +7,9 @@
 // failed download has no banner: it stays on its row.
 
 import { Theme } from "../theme.slint";
+import { TextCaption } from "../text.slint";
 import { Icons } from "../icons.slint";
-import { Banner } from "../components.slint";
+import { Banner, Icon } from "../components.slint";
 import { Pod, NetworkState, EraseState } from "../pod.slint";
 import { NextAlarm } from "alarm.slint";
 import { Format } from "common.slint";
@@ -66,6 +67,47 @@ export global Notices {
             "Réveil " + Tr.next-alarm(Pod.alarm-next-day, Pod.alarm-next-minute) + " : branche-moi",
             "Alarm " + Tr.next-alarm(Pod.alarm-next-day, Pod.alarm-next-minute) + " · plug me in")
         : root.text;
+    // The Accueil's word or two in the status bar (t-495).
+    out property <string> short-text: root.kind == NoticeKind.alarm-risk || root.kind == NoticeKind.battery
+            ? Tr.pick("Branche-moi", "Plug me in")
+        : root.kind == NoticeKind.erase-failed ? Tr.pick("Non effacé", "Not deleted")
+        : root.kind == NoticeKind.charging ? Tr.pick("En charge", "Charging")
+        : root.kind == NoticeKind.erasing ? Tr.pick("Efface…", "Deleting…")
+        : root.kind == NoticeKind.offline ? Tr.pick("Hors ligne", "Offline")
+        : root.kind == NoticeKind.connecting ? Tr.pick("Connexion…", "Connecting…")
+        : "";
+    out property <image> icon: root.kind == NoticeKind.alarm-risk || root.kind == NoticeKind.battery
+            || root.kind == NoticeKind.erase-failed ? Icons.alert
+        : root.kind == NoticeKind.erasing ? Icons.refresh
+        : root.kind == NoticeKind.charging ? Icons.bolt
+        : root.kind == NoticeKind.offline ? Icons.wifi-off
+        : Icons.wifi-connecting;
+    out property <color> accent: root.kind == NoticeKind.alarm-risk || root.kind == NoticeKind.battery
+            || root.kind == NoticeKind.erase-failed || root.kind == NoticeKind.offline
+        ? Theme.corail
+        : root.kind == NoticeKind.charging ? Theme.lagon
+        : Theme.ecume;
+}
+
+// The Accueil's banner (t-495): an icon and a word or two on the left of
+// the status bar, where the other screens have the house, so it never moves
+// nor covers a tile. The other screens show the whole sentence, and close it.
+export component NoticeChip inherits HorizontalLayout {
+    alignment: start;
+    spacing: Theme.s1;
+    VerticalLayout {
+        alignment: center;
+        Icon {
+            source: Notices.icon;
+            color: Notices.accent;
+        }
+    }
+    label := TextCaption {
+        text: Notices.short-text;
+        color: Notices.kind == NoticeKind.charging ? Theme.ecume : Notices.accent;
+        vertical-alignment: center;
+        overflow: elide;
+    }
 }
 
 // The banner with its margins; a screen instantiates it only while it is
@@ -90,17 +132,8 @@ export component Notice inherits Rectangle {
         // Inline, Lecture's slot holds one line: it elides (the risk puts
         // the ring first).
         lines: root.kind == NoticeKind.alarm-risk && !root.inline ? 2 : 1;
-        icon: root.kind == NoticeKind.alarm-risk || root.kind == NoticeKind.battery
-            || root.kind == NoticeKind.erase-failed ? Icons.alert
-            : root.kind == NoticeKind.erasing ? Icons.refresh
-            : root.kind == NoticeKind.charging ? Icons.bolt
-            : root.kind == NoticeKind.offline ? Icons.wifi-off
-            : Icons.wifi-connecting;
-        accent: root.kind == NoticeKind.alarm-risk || root.kind == NoticeKind.battery
-            || root.kind == NoticeKind.erase-failed || root.kind == NoticeKind.offline
-            ? Theme.corail
-            : root.kind == NoticeKind.charging ? Theme.lagon
-            : Theme.ecume;
+        icon: Notices.icon;
+        accent: Notices.accent;
         ink: root.kind == NoticeKind.charging ? Theme.ecume : self.accent;
         closable: root.kind == NoticeKind.battery || root.kind == NoticeKind.erase-failed;
         closed => {

@@ -1,22 +1,23 @@
-// Accueil (t-428), the root screen: large tiles for Podcasts, Réveil,
-// Lecture and Paramètres, two to a row in a vertical Flickable. The tiles
-// keep their size: a further tile (or a banner) scrolls the grid, never
-// squeezes it, and the scroll follows the focused tile.
+// Accueil (t-428), the root screen: two pages side by side (t-495), a
+// horizontal swipe apart. The first holds four large tiles, Podcasts,
+// Réveil, Lecture and Paramètres, two to a row; the second the Wi-Fi switch
+// and Éteindre, touch only. The banners show in the status bar
+// (`NoticeChip`): nothing moves the tiles.
 //
 // Focus: Lecture while something plays, else Podcasts. The pod has no key
 // to move it: BOOT opens the focused tile (Lecture opens its screen, it
 // never pauses), the others are touched. Lecture is inactive while
 // nothing plays; playing, its lagon disc pauses or resumes and the rest of
-// the tile opens Lecture.
+// the tile opens Lecture. On the second page BOOT comes back to the first:
+// it never opens a tile out of sight.
 
 import { Theme } from "../theme.slint";
 import { TextTitle, TextLabel, TextMeta } from "../text.slint";
 import { Icons } from "../icons.slint";
-import { Pod, PlaybackState } from "../pod.slint";
+import { Pod, PlaybackState, AlarmRing } from "../pod.slint";
 import { Icon, FocusRing, PressArea, Badge, ProgressBar, RoundButton } from "../components.slint";
 import { NextAlarm } from "alarm.slint";
 import { Tr } from "../tr.slint";
-import { Notice, Notices, NoticeKind } from "notice.slint";
 
 // The screen's words, read by the UI tests.
 export global HomeCopy {
@@ -35,34 +36,52 @@ export global HomeCopy {
     public pure function nothing-playing() -> string {
         return Tr.pick("Rien en cours", "Not playing");
     }
+    public pure function wifi() -> string {
+        return Tr.pick("Wi-Fi", "Wi-Fi");
+    }
+    public pure function wifi-state(on: bool) -> string {
+        return on ? Tr.pick("Allumé", "On") : Tr.pick("Coupé", "Off");
+    }
+    public pure function power-off() -> string {
+        return Tr.pick("Éteindre", "Turn off");
+    }
+    public pure function power-hint() -> string {
+        return Tr.pick("BOOT rallume", "BOOT restarts");
+    }
 }
 
 export enum HomeKind { podcasts, alarm, player, settings }
 
-// A tile of the model: adding a tile is one entry.
+// A tile of the first page, which holds four: a fifth goes on another page.
 export struct HomeTile {
     kind: HomeKind,
     icon: image,
     label: string,
 }
 
-// An abysse « feuille » (radii 28, 10 at the bottom right) holding its
-// content. Inactive: no fill, a contour outline, galet ink. `alert`
-// circles it in corail.
+// A « feuille » (radii 28, 10 at the bottom right) holding its content on
+// `fill`, a dark tint; `accent`, its bright colour, takes the icon and
+// fills the tile while pressed. Inactive: no fill, a contour outline,
+// galet ink. `alert` circles it in corail.
 component Tile inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> focused;
     in property <bool> alert;
+    in property <color> fill: Theme.abysse;
+    in property <color> accent: Theme.galet;
     out property <bool> down: touch.inside;
-    // The content's ink: nuit while pressed, galet when inactive.
-    out property <color> ink: root.down ? Theme.nuit : root.enabled ? Theme.ecume : Theme.galet;
+    out property <color> ink: !root.enabled ? Theme.galet : root.down ? Theme.nuit : Theme.ecume;
+    // The icon's.
+    out property <color> tint: root.down ? Theme.nuit : root.accent;
+    // The line under the label.
+    out property <color> soft-ink: root.down ? Theme.nuit : Theme.galet;
     callback clicked();
 
     border-top-left-radius: Theme.radius-card;
     border-top-right-radius: Theme.radius-card;
     border-bottom-left-radius: Theme.radius-card;
     border-bottom-right-radius: Theme.radius-leaf;
-    background: !root.enabled ? Theme.nuit : root.down ? Theme.galet : Theme.abysse;
+    background: !root.enabled ? Theme.nuit : root.down ? root.accent : root.fill;
     border-width: !root.enabled || (root.alert && !root.down) ? 2px : 0px;
     border-color: root.alert ? Theme.corail : Theme.contour;
 
@@ -82,6 +101,33 @@ component Tile inherits Rectangle {
         on: root.focused && root.enabled;
         radius: Theme.radius-card;
         leaf-radius: Theme.radius-leaf;
+    }
+}
+
+// A tile's icon above its label, then the lines given as children.
+component TileBody inherits VerticalLayout {
+    in property <image> icon;
+    in property <color> tint: root.ink;
+    in property <string> label;
+    in property <color> ink;
+
+    alignment: center;
+    padding: Theme.s3;
+    spacing: Theme.s2;
+    HorizontalLayout {
+        alignment: center;
+        Icon {
+            source: root.icon;
+            color: root.tint;
+        }
+    }
+    VerticalLayout {
+        TextTitle {
+            text: root.label;
+            color: root.ink;
+            horizontal-alignment: center;
+        }
+        @children
     }
 }
 
@@ -106,17 +152,29 @@ export component Home inherits Rectangle {
         { kind: HomeKind.settings, icon: root.wide ? Icons.settings-48 : Icons.settings-64, label: HomeCopy.settings() },
     ];
 
-    // Fixed tile size, from the whole screen and not the scrolled area: the
-    // four tiles fill the screen without a banner (top 8, gap 12, bottom
-    // 24; ≈ 162x184 portrait, 202x144 landscape), a banner scrolls them.
+    // The four tiles fill the page: top 8, gap 12, bottom 24, its last 16
+    // for the dots (≈ 162x184 portrait, 202x144 landscape).
     property <length> tile-width: (root.width - 2 * Theme.screen-margin - Theme.s3) / 2;
     property <length> tile-height: (root.height - Theme.s2 - Theme.s3 - Theme.s6) / 2;
     property <length> pitch: root.tile-height + Theme.s3;
-    property <int> rows: Math.ceil(root.tiles.length / 2);
 
-    // BOOT short: opens the focused tile.
+    // The page shown, 0 or 1; every visit starts on the first.
+    out property <int> page;
+    property <int> pages: 2;
+
+    changed visible => {
+        if (!self.visible) {
+            root.page = 0;
+        }
+    }
+
+    // BOOT short: opens the focused tile, or brings its page back.
     public function activate() {
-        root.open(root.focused-kind);
+        if (root.page != 0) {
+            root.page = 0;
+        } else {
+            root.open(root.focused-kind);
+        }
     }
 
     function open(kind: HomeKind) {
@@ -133,6 +191,18 @@ export component Home inherits Rectangle {
         }
     }
 
+    // Podcasts in lagon, Réveil in corail, Paramètres in galet; Réveil off
+    // and Lecture keep a plain abysse.
+    pure function fill(kind: HomeKind) -> color {
+        return kind == HomeKind.podcasts ? Theme.lagon-sombre
+            : kind == HomeKind.alarm && root.alarm-on ? Theme.corail-sombre
+            : kind == HomeKind.settings ? Theme.galet-sombre : Theme.abysse;
+    }
+    pure function accent(kind: HomeKind) -> color {
+        return kind == HomeKind.podcasts ? Theme.lagon
+            : kind == HomeKind.alarm ? Theme.corail : Theme.galet;
+    }
+
     // The tile's icon: Réveil's turns into the alert while waiting for the
     // time or at risk.
     function icon(tile: HomeTile) -> image {
@@ -143,164 +213,209 @@ export component Home inherits Rectangle {
     }
 
     // Instantiated only while shown: the UI tests find the tiles to tell
-    // the screen. The grid is rebuilt on each visit, so its scroll comes
-    // from the focus, never from a kept position.
+    // the screen.
     VerticalLayout {
-        if root.visible && Notices.kind != NoticeKind.none: notice := Notice { }
-
         if root.visible: Rectangle {
             vertical-stretch: 1;
 
-            scroll := Flickable {
+            // Each page clips to the area above the dots.
+            swipe := SwipeGestureHandler {
+                y: 0px;
                 width: parent.width;
-                height: parent.height;
-                content-height: Theme.s2 + root.rows * root.pitch - Theme.s3 + Theme.s6;
-
-                // The focused tile's row, set by that tile: the model has
-                // no index search.
-                property <int> focus-row;
-
-                // Scrolls the least to show the focused tile whole, with
-                // the top margin around it (its focus ring).
-                function follow() {
-                    let top = Theme.s2 + self.focus-row * root.pitch;
-                    let bottom = top + root.tile-height + Theme.s2;
-                    let lowest = min(0px, self.height - self.content-height);
-                    if (bottom + self.content-y > self.height) {
-                        self.content-y = clamp(self.height - bottom, lowest, 0px);
+                height: parent.height - Theme.s4;
+                // Every way on every page: a swipe past the last one, or a
+                // vertical one, would otherwise end as a tap on the tile
+                // under it, and Éteindre has no confirmation.
+                handle-swipe-left: true;
+                handle-swipe-right: true;
+                handle-swipe-up: true;
+                handle-swipe-down: true;
+                // A short deliberate swipe is enough; less springs back.
+                swiped => {
+                    let dx = self.current-position.x - self.pressed-position.x;
+                    if (abs(dx) < abs(self.current-position.y - self.pressed-position.y)) {
+                        return;
                     }
-                    if (top - Theme.s2 + self.content-y < 0px) {
-                        self.content-y = clamp(Theme.s2 - top, lowest, 0px);
+                    if (dx < -Theme.touch-min && root.page < root.pages - 1) {
+                        root.page += 1;
+                    } else if (dx > Theme.touch-min && root.page > 0) {
+                        root.page -= 1;
                     }
                 }
 
-                changed height => {
-                    self.follow();
-                }
+                Rectangle {
+                    clip: true;
 
-                for tile[i] in root.tiles: t := Tile {
-                    x: Theme.screen-margin + Math.mod(i, 2) * (root.tile-width + Theme.s3);
-                    y: Theme.s2 + Math.floor(i / 2) * root.pitch;
-                    width: root.tile-width;
-                    height: root.tile-height;
-                    enabled: tile.kind != HomeKind.player || root.playing;
-                    focused: tile.kind == root.focused-kind;
-                    alert: tile.kind == HomeKind.alarm && NextAlarm.risk;
-                    clicked => { root.open(tile.kind); }
+                    strip := Rectangle {
+                        // Follows the finger, then settles (at most 200 ms
+                        // on the MCU, ADR-0037).
+                        property <length> settled: -root.page * swipe.width;
+                        property <length> dragged: swipe.swiping
+                            ? clamp(swipe.current-position.x - swipe.pressed-position.x,
+                                root.page < root.pages - 1 ? -swipe.width : 0px,
+                                root.page > 0 ? swipe.width : 0px)
+                            : 0px;
+                        x: self.settled + self.dragged;
+                        width: root.pages * swipe.width;
+                        height: parent.height;
+                        animate x { duration: swipe.swiping ? 0ms : 160ms; easing: ease-out; }
 
-                    init => {
-                        if (self.focused) {
-                            scroll.focus-row = Math.floor(i / 2);
-                            scroll.follow();
-                        }
-                    }
-                    changed focused => {
-                        if (self.focused) {
-                            scroll.focus-row = Math.floor(i / 2);
-                            scroll.follow();
-                        }
-                    }
+                        first := Rectangle {
+                            x: 0px;
+                            width: swipe.width;
+                            for tile[i] in root.tiles: t := Tile {
+                                x: Theme.screen-margin + Math.mod(i, 2) * (root.tile-width + Theme.s3);
+                                y: Theme.s2 + Math.floor(i / 2) * root.pitch;
+                                width: root.tile-width;
+                                height: root.tile-height;
+                                enabled: tile.kind != HomeKind.player || root.playing;
+                                focused: tile.kind == root.focused-kind;
+                                alert: tile.kind == HomeKind.alarm && NextAlarm.risk;
+                                fill: root.fill(tile.kind);
+                                accent: root.accent(tile.kind);
+                                clicked => { root.open(tile.kind); }
 
-                    // The icon above the label; below it Réveil's next ring
-                    // and the inactive Lecture's « Rien en cours ».
-                    if tile.kind != HomeKind.player || !root.playing: VerticalLayout {
-                        alignment: center;
-                        padding: Theme.s3;
-                        spacing: Theme.s2;
-                        HorizontalLayout {
-                            alignment: center;
-                            Icon {
-                                source: root.icon(tile);
-                                color: tile.kind != HomeKind.alarm || t.down ? t.ink
-                                    : root.alarm-on ? Theme.corail : Theme.galet;
+                                // The icon above the label; below it Réveil's next ring
+                                // and the inactive Lecture's « Rien en cours ».
+                                if tile.kind != HomeKind.player || !root.playing: TileBody {
+                                    icon: root.icon(tile);
+                                    tint: t.tint;
+                                    label: tile.label;
+                                    ink: t.ink;
+                                    if tile.kind == HomeKind.alarm: alarm-next := TextMeta {
+                                        text: NextAlarm.label;
+                                        color: root.alarm-on ? t.tint : t.soft-ink;
+                                        horizontal-alignment: center;
+                                    }
+                                    if tile.kind == HomeKind.player: TextMeta {
+                                        text: HomeCopy.nothing-playing();
+                                        color: Theme.galet;
+                                        horizontal-alignment: center;
+                                    }
+                                }
+
+                                // Lecture playing: the disc (pause or resume, as the
+                                // mini-player), the title on 2 lines, the progress. The
+                                // title sits under the disc, beside it in landscape.
+                                if tile.kind == HomeKind.player && root.playing: VerticalLayout {
+                                    alignment: center;
+                                    padding: Theme.s3;
+                                    // Room for the title's 2 lines.
+                                    padding-left: Theme.s2;
+                                    padding-right: Theme.s2;
+                                    spacing: Theme.s2;
+                                    HorizontalLayout {
+                                        alignment: root.wide ? LayoutAlignment.stretch : LayoutAlignment.center;
+                                        spacing: Theme.s3;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            player-toggle := RoundButton {
+                                                size: Theme.touch-action;
+                                                icon: Pod.playback == PlaybackState.playing ? Icons.pause-32 : Icons.play-32;
+                                                clicked => { root.toggle-playback(); }
+                                            }
+                                        }
+                                        if root.wide: TextLabel {
+                                            horizontal-stretch: 1;
+                                            height: 2 * Theme.small-line;
+                                            text: Pod.now-playing-title;
+                                            color: t.ink;
+                                            wrap: word-wrap;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    if !root.wide: TextLabel {
+                                        height: 2 * Theme.small-line;
+                                        text: Pod.now-playing-title;
+                                        color: t.ink;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: center;
+                                    }
+                                    ProgressBar {
+                                        thickness: 4px;
+                                        track: Theme.nuit;
+                                        value: root.progress;
+                                    }
+                                }
+
+                                if tile.kind == HomeKind.podcasts && Pod.storage-ready && Pod.unplayed-total > 0: badge := Badge {
+                                    x: parent.width - self.width - Theme.s3;
+                                    y: Theme.s3;
+                                    count: Pod.unplayed-total;
+                                }
+
+                                // Test ids (`Home::podcasts`...): a repeated tile has one id.
+                                if tile.kind == HomeKind.podcasts: podcasts := Rectangle { }
+                                if tile.kind == HomeKind.alarm: alarm := Rectangle { }
+                                if tile.kind == HomeKind.player: player := Rectangle { }
+                                if tile.kind == HomeKind.settings: settings := Rectangle { }
                             }
                         }
-                        VerticalLayout {
-                            TextTitle {
-                                text: tile.label;
-                                color: t.ink;
-                                horizontal-alignment: center;
-                            }
-                            // The colours of `NextAlarmChip`, the time in corail.
-                            if tile.kind == HomeKind.alarm: alarm-next := TextMeta {
-                                text: NextAlarm.label;
-                                color: t.down ? Theme.nuit : root.alarm-on ? Theme.corail : Theme.galet;
-                                horizontal-alignment: center;
-                            }
-                            if tile.kind == HomeKind.player: TextMeta {
-                                text: HomeCopy.nothing-playing();
-                                color: Theme.galet;
-                                horizontal-alignment: center;
-                            }
-                        }
-                    }
 
-                    // Lecture playing: the disc (pause or resume, as the
-                    // mini-player), the title on 2 lines, the progress. The
-                    // title sits under the disc, beside it in landscape.
-                    if tile.kind == HomeKind.player && root.playing: VerticalLayout {
-                        alignment: center;
-                        padding: Theme.s3;
-                        // Room for the title's 2 lines.
-                        padding-left: Theme.s2;
-                        padding-right: Theme.s2;
-                        spacing: Theme.s2;
-                        HorizontalLayout {
-                            alignment: root.wide ? LayoutAlignment.stretch : LayoutAlignment.center;
-                            spacing: Theme.s3;
-                            VerticalLayout {
-                                alignment: center;
-                                player-toggle := RoundButton {
-                                    size: Theme.touch-action;
-                                    icon: Pod.playback == PlaybackState.playing ? Icons.pause-32 : Icons.play-32;
-                                    clicked => { root.toggle-playback(); }
+                        // Touch only: BOOT never cuts the Wi-Fi nor the pod.
+                        second := Rectangle {
+                            x: swipe.width;
+                            width: swipe.width;
+
+                            wifi := Tile {
+                                x: Theme.screen-margin;
+                                y: Theme.s2;
+                                width: root.tile-width;
+                                height: root.tile-height;
+                                fill: Pod.wifi-on ? Theme.lagon-sombre : Theme.abysse;
+                                accent: Pod.wifi-on ? Theme.lagon : Theme.galet;
+                                clicked => { Pod.wifi-power(!Pod.wifi-on); }
+                                TileBody {
+                                    icon: Pod.wifi-on ? (root.wide ? Icons.wifi-48 : Icons.wifi-64)
+                                        : (root.wide ? Icons.wifi-off-48 : Icons.wifi-off-64);
+                                    tint: wifi.tint;
+                                    label: HomeCopy.wifi();
+                                    ink: wifi.ink;
+                                    TextMeta {
+                                        text: HomeCopy.wifi-state(Pod.wifi-on);
+                                        color: Pod.wifi-on ? wifi.tint : wifi.soft-ink;
+                                        horizontal-alignment: center;
+                                    }
                                 }
                             }
-                            if root.wide: TextLabel {
-                                horizontal-stretch: 1;
-                                height: 2 * Theme.small-line;
-                                text: Pod.now-playing-title;
-                                color: t.ink;
-                                wrap: word-wrap;
-                                vertical-alignment: center;
+                            power := Tile {
+                                x: Theme.screen-margin + root.tile-width + Theme.s3;
+                                y: Theme.s2;
+                                width: root.tile-width;
+                                height: root.tile-height;
+                                fill: Theme.corail-sombre;
+                                accent: Theme.corail;
+                                clicked => {
+                                    // A ring that starts under the finger wins.
+                                    if (Pod.alarm-ring == AlarmRing.idle) {
+                                        Pod.power-off();
+                                    }
+                                }
+                                TileBody {
+                                    icon: root.wide ? Icons.power-48 : Icons.power-64;
+                                    tint: power.tint;
+                                    label: HomeCopy.power-off();
+                                    ink: power.ink;
+                                    TextMeta {
+                                        text: HomeCopy.power-hint();
+                                        color: power.soft-ink;
+                                        horizontal-alignment: center;
+                                    }
+                                }
                             }
                         }
-                        if !root.wide: TextLabel {
-                            height: 2 * Theme.small-line;
-                            text: Pod.now-playing-title;
-                            color: t.ink;
-                            wrap: word-wrap;
-                            horizontal-alignment: center;
-                        }
-                        ProgressBar {
-                            thickness: 4px;
-                            track: Theme.nuit;
-                            value: root.progress;
-                        }
                     }
-
-                    if tile.kind == HomeKind.podcasts && Pod.storage-ready && Pod.unplayed-total > 0: badge := Badge {
-                        x: parent.width - self.width - Theme.s3;
-                        y: Theme.s3;
-                        count: Pod.unplayed-total;
-                    }
-
-                    // Test ids (`Home::podcasts`...): a repeated tile has one id.
-                    if tile.kind == HomeKind.podcasts: podcasts := Rectangle { }
-                    if tile.kind == HomeKind.alarm: alarm := Rectangle { }
-                    if tile.kind == HomeKind.player: player := Rectangle { }
-                    if tile.kind == HomeKind.settings: settings := Rectangle { }
                 }
             }
 
-            // Scroll indicator, only when the grid overflows (as `ShowList`).
-            if scroll.content-height > scroll.height: Rectangle {
-                x: parent.width - 6px;
-                width: 4px;
-                height: max(24px, parent.height * parent.height / scroll.content-height);
-                y: (parent.height - self.height) * (-scroll.content-y) / (scroll.content-height - scroll.height);
-                border-radius: 2px;
-                background: Theme.galet;
+            // The page shown, in écume.
+            for i in root.pages: Rectangle {
+                x: (parent.width - root.pages * 8px - (root.pages - 1) * Theme.s2) / 2 + i * (8px + Theme.s2);
+                y: parent.height - Theme.s4 + (Theme.s4 - self.height) / 2;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: i == root.page ? Theme.ecume : Theme.contour;
             }
         }
     }

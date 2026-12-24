@@ -6,7 +6,8 @@
 //! loop cancels its wait every frame, which would otherwise restart the
 //! button debounce, or a touch poll, forever.
 //!
-//! Holding BOOT for [`LONG_PRESS_MS`] stops the pod: [`watch_button`] sends
+//! Holding BOOT for [`LONG_PRESS_MS`], or [`request_stop`] (« Éteindre » on
+//! the Accueil), stops the pod: [`watch_button`] sends
 //! [`ButtonMessage::Stop`], waits for the loop to put the panel to sleep
 //! ([`report_panel_asleep`], [`PANEL_SLEEP_TIMEOUT`] at most), has the
 //! orientation then the touch task park their devices ([`IMU_PARK`],
@@ -94,6 +95,9 @@ const PARK_TIMEOUT: Duration = Duration::from_millis(200);
 /// loop.
 pub static BUTTON_EVENTS: Channel<CriticalSectionRawMutex, ButtonMessage, BUTTON_QUEUE> =
     Channel::new();
+/// A stop asked on the screen, from the UI loop ([`request_stop`]) to
+/// [`watch_button`].
+static STOP_REQUESTED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// The panel is asleep, from the UI loop ([`report_panel_asleep`]) to
 /// [`watch_button`].
 static PANEL_ASLEEP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -112,7 +116,7 @@ static IMU_PARK: Park = Park::new("IMU");
 pub enum ButtonMessage {
     /// A press or release for Slint.
     Changed(ButtonEvent),
-    /// BOOT was held: put the panel to sleep, then call
+    /// BOOT was held, or a stop was asked on the screen: put the panel to sleep, then call
     /// [`report_panel_asleep`].
     Stop,
 }
@@ -144,6 +148,11 @@ pub fn spawn(
     } else {
         IMU_PARK.not_needed();
     }
+}
+
+/// Stops the pod as BOOT held does (t-495); returns at once.
+pub fn request_stop() {
+    STOP_REQUESTED.signal(());
 }
 
 /// Reports the panel asleep to [`watch_button`], then never returns.
@@ -209,7 +218,8 @@ impl Park {
     }
 }
 
-/// Forwards BOOT changes to the UI loop; a long press stops the pod.
+/// Forwards BOOT changes to the UI loop; a long press or [`request_stop`]
+/// stops the pod.
 ///
 /// Changes are dropped, not queued, while the UI loop's queue is full. A
 /// press held for [`LONG_PRESS_MS`] asks the UI loop to put the panel to
@@ -226,29 +236,26 @@ async fn watch_button(button: device::Button, deep_sleep: device::DeepSleep) {
     #[cfg(feature = "sd-check")]
     let automatic_stop_at = Instant::now() + Duration::from_secs(5);
     loop {
-        #[cfg(feature = "sd-check")]
-        let next = if device::diagnostic_sleep_requested() {
-            match select(
-                button.next_with_progress(|| progress(InputTask::Button)),
-                Timer::at(automatic_stop_at),
-            )
-            .await
-            {
-                Either::First(next) => next,
-                Either::Second(()) => {
-                    log::info!("SD check: requesting automatic deep sleep");
-                    break;
-                }
+        let stop_requested = async {
+            #[cfg(feature = "sd-check")]
+            if device::diagnostic_sleep_requested() {
+                select(STOP_REQUESTED.wait(), Timer::at(automatic_stop_at)).await;
+                return;
             }
-        } else {
-            button
-                .next_with_progress(|| progress(InputTask::Button))
-                .await
+            STOP_REQUESTED.wait().await;
         };
-        #[cfg(not(feature = "sd-check"))]
-        let next = button
-            .next_with_progress(|| progress(InputTask::Button))
-            .await;
+        let next = match select(
+            button.next_with_progress(|| progress(InputTask::Button)),
+            stop_requested,
+        )
+        .await
+        {
+            Either::First(next) => next,
+            Either::Second(()) => {
+                log::info!("stop requested, stopping");
+                break;
+            }
+        };
         match next {
             // Never waits on the UI loop (t-54 review): a stalled loop with a
             // full queue would otherwise keep the long press from being seen.

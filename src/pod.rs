@@ -371,6 +371,7 @@ fn connect(
     // The closure turns the `-> !` function into the `()` callback Slint
     // expects.
     pod.on_factory_reset(|| crate::device::request_factory_reset());
+    pod.on_power_off(crate::input::request_stop);
     let s = state.clone();
     pod.on_erase_all(move || {
         // Queued first: a dropped erase leaves playback be. The walk starts

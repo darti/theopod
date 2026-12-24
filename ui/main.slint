@@ -28,7 +28,7 @@ import { Library } from "screens/library.slint";
 import { Episodes } from "screens/episodes.slint";
 import { Periods, PeriodName } from "screens/periods.slint";
 import { Player, PlayerControl } from "screens/player.slint";
-import { Notices } from "screens/notice.slint";
+import { Notices, NoticeKind, NoticeChip } from "screens/notice.slint";
 import { AlarmOverview } from "screens/alarm.slint";
 import { AlarmDayEditor } from "screens/alarm-day.slint";
 import { AlarmPeriod } from "screens/alarm-period.slint";
@@ -339,7 +339,7 @@ export component MainWindow inherits Window {
     }
 
     VerticalLayout {
-        StatusBar {
+        status := StatusBar {
             network: Pod.network;
             // "--h--" in corail until synced (t-338, t-351).
             clock: Tr.status-clock(Pod.clock-synced, Pod.clock-minute);
@@ -352,6 +352,13 @@ export component MainWindow inherits Window {
             home-shown: root.screen != Screen.home && root.screen != Screen.welcome
                 && Pod.alarm-ring == AlarmRing.idle;
             home => { root.go-home(); }
+
+            // The Accueil's banner, in the house's place (t-495).
+            if root.screen == Screen.home && Notices.kind != NoticeKind.none: NoticeChip {
+                x: Theme.screen-margin;
+                width: status.clock-x - Theme.screen-margin - Theme.s1;
+                height: parent.height;
+            }
         }
         Rectangle {
             vertical-stretch: 1;

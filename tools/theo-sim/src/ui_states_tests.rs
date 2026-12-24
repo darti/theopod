@@ -42,9 +42,10 @@ impl Ui {
         ElementHandle::find_by_element_type_name(&self.window, name).count()
     }
 
-    /// The text of the banner the visible screen shows, if any.
+    /// The text of the banner the visible screen shows, if any; the Accueil
+    /// shows it shortened, in the status bar (t-495).
     pub(super) fn banner(&self) -> Option<String> {
-        match self.count("Notice") {
+        match self.count("Notice") + self.count("NoticeChip") {
             0 => None,
             1 => Some(self.window.global::<Notices>().get_text().to_string()),
             n => panic!("{n} banners"),

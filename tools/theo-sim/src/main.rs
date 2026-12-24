@@ -78,7 +78,8 @@ impl Sim {
             self.search.push(&mut backend, &device.global::<Pod>());
             bind::push(&backend, &self.models, &device.global::<Pod>());
             bind_alarm::push(&backend, &self.alarm_models, &device.global::<Pod>());
-            bind_wifi::push(&backend.wifi().view(), &device.global::<Pod>());
+            let wifi = backend.wifi();
+            bind_wifi::push(wifi.on(), &wifi.view(), &device.global::<Pod>());
         }
         if let Some(control) = self.control.upgrade() {
             let speed = self.clock.borrow().speed();

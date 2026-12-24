@@ -165,3 +165,36 @@ fn fake_wifi_bureau_is_stored_but_never_in_range() {
     assert_that!(away).is_equal_to(vec!["Bureau"]);
     assert_that!(nearby(&wifi).contains(&"Bureau".to_owned())).is_false();
 }
+
+#[test]
+fn fake_wifi_power_off_then_on_rejoins_maison_box() {
+    let mut wifi = booted();
+    wifi.request(Request::Power(false));
+    secs(&mut wifi, 600);
+
+    assert_that!(wifi.on()).is_false();
+    assert_that!(wifi.state()).is_equal_to(State::Offline);
+    assert_that!(nearby(&wifi)).is_empty();
+    assert_that!(stored(&wifi)).contains("Maison-Box".to_owned());
+
+    wifi.request(Request::Power(true));
+    secs(&mut wifi, SCAN_SECONDS + CONNECT_SECONDS);
+
+    assert_that!(wifi.on()).is_true();
+    assert_that!(wifi.view().current).is_equal_to(Some(ssid("Maison-Box")));
+}
+
+#[test]
+fn fake_wifi_power_cycled_during_a_scan_scans_once() {
+    let mut wifi = booted();
+    wifi.request(Request::Scan);
+    secs(&mut wifi, 1);
+    wifi.request(Request::Power(false));
+    wifi.request(Request::Power(true));
+
+    // The scan the stop cut would have ended now.
+    secs(&mut wifi, 1);
+    assert_that!(wifi.view().scanning).is_true();
+    secs(&mut wifi, 1);
+    assert_that!(wifi.view().scanning).is_false();
+}

@@ -224,6 +224,12 @@ impl FakeWifi {
         self.session.view()
     }
 
+    /// Whether the user has Wi-Fi on; not the fake air ([`FakeWifi::air`]).
+    #[must_use]
+    pub fn on(&self) -> bool {
+        self.session.on()
+    }
+
     /// The connection state.
     #[must_use]
     pub fn state(&self) -> State {
@@ -251,10 +257,12 @@ impl FakeWifi {
                 } => self.join(&ssid, &passphrase),
                 // R6: events carry no attempt id, so the radio drops the
                 // outcome of the attempt it leaves. The simulated radio
-                // never goes deaf; a restart leaves as a disconnect does.
-                Action::Disconnect | Action::RestartRadio => self
+                // never goes deaf.
+                Action::Disconnect => self
                     .pending
                     .retain(|p| !matches!(p.report, Report::Attempt(_))),
+                // A stopped or restarted radio also loses its scan.
+                Action::StopRadio | Action::RestartRadio => self.pending.clear(),
                 Action::Save => {
                     self.stored = self.session.known().clone();
                     self.feed(Event::Saved);

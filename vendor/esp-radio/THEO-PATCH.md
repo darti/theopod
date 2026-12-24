@@ -60,6 +60,9 @@ has the same code.
   does, goes on past a failed stop or supplicant deinit, and skips the
   init when the blob deinit fails; `wifi_deinit`'s RX drain is split out
   as `drain_rx_queues` for it.
+- `src/wifi/mod.rs` also adds `WifiController::stop()` (t-493), a public
+  `stop_impl`: the radio off while the user has Wi-Fi switched off
+  (ADR-0074). `reinit()` brings it back.
 - `src/wait_watch.rs` (new, t-453 diagnostic, feature `wait-watch`, off
   in normal builds): runs the blob's forever waits as 1 s slices and
   reports each empty slice to a firmware hook with the blob's caller
@@ -101,4 +104,5 @@ esp-radio no longer lets a missing tx-done callback block TX for good. Then
 re-run the board download test from t-172. Do not update this copy in
 place to a newer upstream version: vendor that version afresh and port the
 change. `WifiController::reinit()` (t-453) must be ported too, or
-replaced by an upstream way to reinitialize the driver in place.
+replaced by an upstream way to reinitialize the driver in place, and
+`WifiController::stop()` (t-493) by an upstream way to stop it.

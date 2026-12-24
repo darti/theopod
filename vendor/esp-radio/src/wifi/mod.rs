@@ -3309,6 +3309,15 @@ ignored."
         esp_wifi_result!(unsafe { esp_wifi_set_max_tx_power(20) })
     }
 
+    /// Stops the driver: the radio is off until [`Self::reinit`].
+    ///
+    /// Theo addition (t-493), to save power while Wi-Fi is switched off.
+    /// The driver stays initialized. Leave any network first; a scan or a
+    /// connect fails until the `reinit`.
+    pub fn stop(&mut self) -> Result<(), WifiError> {
+        Self::stop_impl()
+    }
+
     fn stop_impl() -> Result<(), WifiError> {
         set_access_point_state(WifiAccessPointState::Stopping);
         set_station_state(WifiStationState::Stopping);

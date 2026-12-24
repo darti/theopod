@@ -1,5 +1,5 @@
-//! Flash store of the known networks and the language, two
-//! `sequential-storage` map records.
+//! Flash store of the known networks, the language and whether Wi-Fi is on:
+//! three `sequential-storage` map records.
 
 use core::ops::Range;
 
@@ -25,6 +25,10 @@ const NETWORKS_KEY: u8 = 0;
 const LANGUAGE_KEY: u8 = 1;
 /// Layout version of the language record `[version, code]`.
 const LANGUAGE_VERSION: u8 = 1;
+/// The map key of whether Wi-Fi is on (t-493).
+const WIFI_ON_KEY: u8 = 2;
+/// Layout version of the Wi-Fi record `[version, 0 or 1]`.
+const WIFI_ON_VERSION: u8 = 1;
 
 /// Why the store failed. Carries no data, so nothing secret can leak.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Snafu)]
@@ -54,7 +58,7 @@ impl Value<'_> for Encoded<'_> {
     }
 }
 
-/// The known networks persisted in a flash range.
+/// The settings persisted in a flash range.
 ///
 /// The scratch buffer holds passphrases and is zeroed after every call
 /// and on drop.
@@ -136,6 +140,35 @@ impl<F: NorFlash> Store<F> {
         result
     }
 
+    /// Reads whether Wi-Fi is on; `None` when never chosen.
+    pub async fn load_wifi_on(&mut self) -> Result<Option<bool>, StoreError> {
+        let fetched = self
+            .map
+            .fetch_item::<&[u8]>(&mut self.buffer[..], &WIFI_ON_KEY)
+            .await
+            .map_err(map_error);
+        let result = match fetched {
+            Ok(Some([WIFI_ON_VERSION, on @ (0 | 1)])) => Ok(Some(*on == 1)),
+            Ok(Some(_)) => Err(StoreError::Corrupt),
+            Ok(None) => Ok(None),
+            Err(error) => Err(error),
+        };
+        self.buffer.zeroize();
+        result
+    }
+
+    /// Replaces the stored Wi-Fi choice.
+    pub async fn save_wifi_on(&mut self, on: bool) -> Result<(), StoreError> {
+        let record = [WIFI_ON_VERSION, u8::from(on)];
+        let result = self
+            .map
+            .store_item(&mut self.buffer[..], &WIFI_ON_KEY, &record.as_slice())
+            .await
+            .map_err(map_error);
+        self.buffer.zeroize();
+        result
+    }
+
     /// Erases the whole range.
     pub async fn erase(&mut self) -> Result<(), StoreError> {
         self.map.erase_all().await.map_err(map_error)
@@ -144,7 +177,7 @@ impl<F: NorFlash> Store<F> {
 
 /// Removal clears bits in place, so it needs a multiwrite flash.
 impl<F: MultiwriteNorFlash> Store<F> {
-    /// Removes the networks and keeps the language.
+    /// Removes the networks and keeps the other settings.
     pub async fn remove_networks(&mut self) -> Result<(), StoreError> {
         let result = self
             .map

@@ -35,6 +35,8 @@ export global Notices {
         : Pod.erase-state == EraseState.failed && !root.erase-closed ? NoticeKind.erase-failed
         : Pod.charging && root.plugged ? NoticeKind.charging
         : Pod.erase-state == EraseState.erasing ? NoticeKind.erasing
+        // Wi-Fi switched off is a choice, not a fault (t-493).
+        : !Pod.wifi-on ? NoticeKind.none
         : Pod.network == NetworkState.offline ? NoticeKind.offline
         : Pod.network == NetworkState.connecting ? NoticeKind.connecting
         : NoticeKind.none;

@@ -4,30 +4,33 @@
 //! tens of seconds. A full queue drops a `Scan` first, then the oldest
 //! `Connect`, which a newer request supersedes. A `Cancel` drops every
 //! queued `Connect`: run first, one would leave the current network before
-//! the `Cancel` cut it. A `Cancel` or a `Forget` is never dropped: a
-//! repeated one merges with the queued one. Removals go through
+//! the `Cancel` cut it, and so does a `Power(false)`. A `Cancel`, a
+//! `Forget` or a `Power` is never dropped: a repeated one merges with the
+//! queued one, and the last `Power` wins. Removals go through
 //! [`crate::wipe`], so no dropped passphrase stays in the queue's memory.
 
 use crate::known::MAX_KNOWN;
 use crate::session::Request;
 use crate::wipe;
 
-/// Queue capacity that never refuses a `Cancel` or a known network's `Forget`.
+/// Queue capacity that never refuses a `Cancel`, a `Power` or a known
+/// network's `Forget`.
 ///
 /// Without a `Scan` or a `Connect` to drop, the queue holds at most one
-/// `Cancel` and one `Forget` per known network.
-pub const QUEUE: usize = MAX_KNOWN + 1;
+/// `Cancel`, one `Power` and one `Forget` per known network.
+pub const QUEUE: usize = MAX_KNOWN + 2;
 
 /// What [`admit`] did with a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Admission {
-    /// Appended to the queue, after the `Connect`s a `Cancel` drops.
+    /// Appended to the queue, after the `Connect`s a `Cancel` or a
+    /// `Power(false)` drops.
     Queued,
     /// The same queued request already covers it.
     Merged,
     /// Appended after removing the queued request at that index.
     ///
-    /// The index counts after the `Connect`s a `Cancel` drops.
+    /// The index counts after the `Connect`s dropped first.
     Replaced(usize),
     /// Not queued: nothing in the queue may make room for it.
     Refused,
@@ -35,9 +38,10 @@ pub enum Admission {
 
 /// Admits `request` into `queue`, dropping a `Scan` or a `Connect` if full.
 ///
-/// A `Cancel` first drops every queued `Connect`. A second `Cancel`
-/// replaces the queued one at the end: cancelling later covers every
-/// attempt the earlier one would have cut.
+/// A `Cancel` or a `Power(false)` first drops every queued `Connect`. A
+/// second `Cancel` replaces the queued one at the end: cancelling later
+/// covers every attempt the earlier one would have cut. The opposite
+/// `Power` replaces the queued one the same way.
 pub fn admit<const N: usize>(queue: &mut heapless::Vec<Request, N>, request: Request) -> Admission {
     admit_tracked(queue, request, |_| ())
 }
@@ -51,12 +55,13 @@ fn admit_tracked<const N: usize>(
     let same = |queued: &Request| match (queued, &request) {
         (Request::Scan, Request::Scan) => true,
         (Request::Forget(a), Request::Forget(b)) => a == b,
+        (Request::Power(a), Request::Power(b)) => a == b,
         _ => false,
     };
     if queue.iter().any(same) {
         return Admission::Merged;
     }
-    if matches!(request, Request::Cancel) {
+    if matches!(request, Request::Cancel | Request::Power(false)) {
         while let Some(index) = queue
             .iter()
             .position(|r| matches!(r, Request::Connect { .. }))
@@ -66,10 +71,10 @@ fn admit_tracked<const N: usize>(
             removed(index);
         }
     }
-    let victim = if matches!(request, Request::Cancel) {
-        queue.iter().position(|r| matches!(r, Request::Cancel))
-    } else {
-        None
+    let victim = match request {
+        Request::Cancel => queue.iter().position(|r| matches!(r, Request::Cancel)),
+        Request::Power(_) => queue.iter().position(|r| matches!(r, Request::Power(_))),
+        _ => None,
     };
     let victim = victim.or_else(|| {
         if !queue.is_full() {

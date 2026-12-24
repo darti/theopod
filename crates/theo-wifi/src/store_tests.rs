@@ -310,3 +310,6 @@ fn store_power_loss_during_language_write_keeps_networks() {
         }
     }
 }
+
+#[path = "store_wifi_on_tests.rs"]
+mod wifi_on_tests;

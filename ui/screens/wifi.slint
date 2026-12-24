@@ -18,6 +18,9 @@
 // once. ⟳ waits meanwhile: the screen's scan tells the firmware no
 // outcome is awaited.
 //
+// The header's switch turns Wi-Fi off to save power (t-493): one line then
+// replaces the card and the lists, and nothing scans.
+//
 // Focus: none. BOOT is the keyboard's OK (only for a valid password). PWR
 // and the header: keyboard → list; during « Connexion… » they cancel the
 // attempt (a `Connect` still queued with it) and stay; otherwise back to
@@ -28,7 +31,7 @@ import { Theme } from "../theme.slint";
 import { TextTitle, TextBody, TextSmall, TextLabel } from "../text.slint";
 import { Icons } from "../icons.slint";
 import { Pod, WifiState, WifiNetwork, TextEdit } from "../pod.slint";
-import { Icon, Row, Button, ButtonKind, RoundButton, Keyboard, Handwriting } from "../components.slint";
+import { Icon, Row, Button, ButtonKind, RoundButton, Toggle, Keyboard, Handwriting } from "../components.slint";
 import { Header } from "common.slint";
 import { Notice, Notices, NoticeKind } from "notice.slint";
 import { Tr } from "../tr.slint";
@@ -65,6 +68,11 @@ export global WifiCopy {
     // The button that forgets a stored network.
     public pure function forget() -> string {
         return Tr.pick("Oublier", "Forget");
+    }
+    // Instead of the networks while Wi-Fi is off.
+    public pure function off() -> string {
+        return Tr.pick("Wi-Fi coupé pour économiser la batterie. Tes réseaux sont gardés.",
+            "Wi-Fi is off to save battery. Your networks are kept.");
     }
     // The keyboard's placeholder.
     public pure function password() -> string {
@@ -121,7 +129,7 @@ export component Wifi inherits Rectangle {
     // Sent, its attempt not started yet: shown as « Connexion… ».
     property <bool> requested: root.sent && Pod.wifi-attempt-id == root.sent-id;
     // « Connexion… »: PWR cancels.
-    property <bool> connecting: Pod.wifi-state == WifiState.connecting || root.requested;
+    property <bool> connecting: Pod.wifi-on && (Pod.wifi-state == WifiState.connecting || root.requested);
     property <string> shown-name: root.requested ? root.sent-ssid
         : root.connecting && Pod.wifi-attempt != "" ? Pod.wifi-attempt : Pod.wifi-current;
 
@@ -147,12 +155,21 @@ export component Wifi inherits Rectangle {
         }
     }
 
-    // Opened from Paramètres: the list, top, and a new scan.
+    // Opened from Paramètres: the list, top, and a new scan (none while off).
     public function open() {
         root.close-keyboard();
         root.drop-sent();
         list.content-y = 0px;
-        Pod.wifi-scan();
+        if (Pod.wifi-on) {
+            Pod.wifi-scan();
+        }
+    }
+
+    // The header's switch. On scans by itself.
+    function power(on: bool) {
+        root.drop-sent();
+        list.content-y = 0px;
+        Pod.wifi-power(on);
     }
 
     // The keyboard for `ssid`, empty (a new instance: reset).
@@ -259,6 +276,11 @@ export component Wifi inherits Rectangle {
         header := Header {
             title: WifiScreen.asking ? WifiScreen.network : WifiCopy.title();
             back => { root.pwr(); }
+            if !WifiScreen.asking: Rectangle { horizontal-stretch: 1; }
+            if !WifiScreen.asking: power := Toggle {
+                on: Pod.wifi-on;
+                toggled(on) => { root.power(on); }
+            }
         }
         if root.visible && !WifiScreen.asking && Notices.kind != NoticeKind.none: Notice { }
         Rectangle {
@@ -267,7 +289,7 @@ export component Wifi inherits Rectangle {
             list := Flickable {
                 width: parent.width;
                 height: parent.height;
-                visible: !WifiScreen.asking;
+                visible: !WifiScreen.asking && Pod.wifi-on;
                 content-height: root.rows-y + max(1, root.count + root.shift) * root.pitch;
 
                 current := Rectangle {
@@ -402,8 +424,17 @@ export component Wifi inherits Rectangle {
                 }
             }
 
+            if !WifiScreen.asking && !Pod.wifi-on: off := TextBody {
+                x: Theme.list-margin + Theme.s2;
+                y: root.pad;
+                width: parent.width - 2 * (Theme.list-margin + Theme.s2);
+                text: WifiCopy.off();
+                color: Theme.galet;
+                wrap: word-wrap;
+            }
+
             // Scroll indicator, only when the list overflows.
-            if !WifiScreen.asking && list.content-height > list.height: Rectangle {
+            if !WifiScreen.asking && Pod.wifi-on && list.content-height > list.height: Rectangle {
                 x: parent.width - 6px;
                 width: 4px;
                 height: max(24px, parent.height * parent.height / list.content-height);

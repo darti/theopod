@@ -185,7 +185,7 @@ pub fn bind(ui: &MainWindow, language: Option<theo_wifi::Language>) -> Binding {
     let window = ui.as_weak();
     connect(&pod, &state, &window, &models);
     let wifi = wifi_ui::Screen::new();
-    wifi_ui::connect(&pod, &wifi);
+    wifi_ui::connect(&pod, &wifi, ui.as_weak());
     wifi_ui::connect_edit(&ui.global::<TextEdit>());
     let search = search_ui::Search::install(&pod);
     search_ui::Search::connect(&search, &pod, ui.as_weak());

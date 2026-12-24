@@ -1,13 +1,15 @@
 //! The pod's settings in the `nvs` data partition of the internal flash:
-//! the known Wi-Fi networks and the interface language (t-415).
+//! the known Wi-Fi networks, the interface language (t-415) and whether
+//! Wi-Fi is on (t-493).
 //!
 //! This module is the only owner of the store (ADR-0051):
 //! - [`open`]: finds the partition, binds [`theo_wifi::Store`] to it and
-//!   reads the language, once at start.
+//!   reads the language and the Wi-Fi choice, once at start.
 //! - [`load_networks`] / [`save_networks`]: the radio's list.
-//! - [`choose_language`]: records a choice without waiting; [`run`] writes
-//!   it once the flash is free ([`flash_busy::busy`]), [`flush_before_sleep`]
-//!   before sleep.
+//! - [`choose_language`] / [`choose_wifi`]: record a choice without
+//!   waiting; [`run`] writes it once the flash is free
+//!   ([`flash_busy::busy`]), [`flush_before_sleep`] before sleep.
+//! - [`wifi_on`]: the latest Wi-Fi choice, what the toggle shows.
 //!
 //! The default partition table leaves `nvs` unused (ESP-IDF NVS is not
 //! used by this firmware). The range comes from the table read at run
@@ -43,21 +45,42 @@ const PAGE: u32 = FlashStorage::SECTOR_SIZE;
 /// Fewest pages `sequential-storage` needs.
 const MIN_PAGES: u32 = 2;
 
-/// Delay before retrying a language write deferred by [`flash_busy::busy`].
+/// Delay before retrying a write deferred by [`flash_busy::busy`].
 const RETRY: Duration = Duration::from_secs(5);
 
-/// Allowance for one language write before sleep: a 4 KB sector erase (up
-/// to 400 ms on common SPI NOR parts; not measured on this board) and a
-/// record of a few bytes. Counted in `storage::flush_before_sleep`'s bound.
+/// Allowance for the writes before sleep: a 4 KB sector erase (up to
+/// 400 ms on common SPI NOR parts; not measured on this board) and two
+/// records of a few bytes, the language and the Wi-Fi choice, which erase
+/// at most one sector together (tested in `theo-wifi`). Counted in
+/// `storage::flush_before_sleep`'s bound.
 pub(super) const FLUSH_BUDGET: Duration = Duration::from_millis(400);
 
 /// The store; `None` until [`open`], and when the partition is unusable.
 static STORE: Mutex<CriticalSectionRawMutex, Option<Region>> = Mutex::new(None);
 
-/// The language waiting to be written. Whoever queues one signals [`WAKE`]:
+/// The choices waiting to be written.
+struct Choices {
+    language: Pending<Language>,
+    wifi_on: Pending<bool>,
+}
+
+impl Choices {
+    /// Whether one is waiting.
+    const fn waiting(&self) -> bool {
+        self.language.peek().is_some() || self.wifi_on.peek().is_some()
+    }
+}
+
+/// The choices waiting to be written. Whoever queues one signals [`WAKE`]:
 /// an idle [`run`] has no timer.
-static PENDING: blocking_mutex::Mutex<CriticalSectionRawMutex, RefCell<Pending<Language>>> =
-    blocking_mutex::Mutex::new(RefCell::new(Pending::new(None)));
+static PENDING: blocking_mutex::Mutex<CriticalSectionRawMutex, RefCell<Choices>> =
+    blocking_mutex::Mutex::new(RefCell::new(Choices {
+        language: Pending::new(None),
+        wifi_on: Pending::new(None),
+    }));
+
+/// The latest Wi-Fi choice; on when none was ever stored.
+static WIFI_ON: AtomicBool = AtomicBool::new(true);
 
 /// Wakes [`run`] after a choice or a sleep flush request.
 static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -76,11 +99,12 @@ struct Region {
     store: Store<Flash>,
 }
 
-/// Opens the store on the `data/nvs` partition and reads the language.
+/// Opens the store on the `data/nvs` partition and reads the language and
+/// the Wi-Fi choice ([`wifi_on`]).
 ///
 /// `None` when no language is stored, or when the store is unusable or
 /// unreadable (logged; nothing is erased). `erase` (a factory reset,
-/// t-445) first erases the whole store: networks and language. Call once,
+/// t-445) first erases the whole store, so Wi-Fi is on again. Call once,
 /// before [`run`]: the flash peripheral is consumed. Writes park the second
 /// core for their duration (`multicore_auto_park`).
 pub async fn open(flash: esp_hal::peripherals::FLASH<'static>, erase: bool) -> Option<Language> {
@@ -109,7 +133,20 @@ pub async fn open(flash: esp_hal::peripherals::FLASH<'static>, erase: bool) -> O
             None
         }
     };
-    PENDING.lock(|pending| *pending.borrow_mut() = Pending::new(language));
+    let wifi_on = match region.store.load_wifi_on().await {
+        Ok(on) => on,
+        Err(error) => {
+            log::warn!("settings: Wi-Fi choice unreadable ({error:?}); on");
+            None
+        }
+    };
+    WIFI_ON.store(wifi_on.unwrap_or(true), Ordering::Release);
+    PENDING.lock(|pending| {
+        *pending.borrow_mut() = Choices {
+            language: Pending::new(language),
+            wifi_on: Pending::new(wifi_on),
+        };
+    });
     language
 }
 
@@ -127,7 +164,7 @@ fn bind(flash: esp_hal::peripherals::FLASH<'static>) -> Option<Region> {
         })
         .and_then(|entry| usable_range(entry.offset(), entry.len()));
     let Some(range) = range else {
-        log::warn!("settings: no nvs partition; networks and language not stored");
+        log::warn!("settings: no nvs partition; nothing will be stored");
         return None;
     };
     log::info!(
@@ -160,8 +197,12 @@ pub async fn load_networks() -> Option<KnownNetworks> {
             if region.store.remove_networks().await.is_ok() {
                 log::warn!("wifi: credential store corrupt; networks removed");
             } else if region.store.erase().await.is_ok() {
-                // The language went with it: the one shown is written again.
-                PENDING.lock(|pending| pending.borrow_mut().forget_stored());
+                // The choices went with it: those shown are written again.
+                PENDING.lock(|pending| {
+                    let mut pending = pending.borrow_mut();
+                    pending.language.forget_stored();
+                    pending.wifi_on.forget_stored();
+                });
                 // Regression (t-441): `run` waits on `WAKE` alone when idle.
                 WAKE.signal(());
                 log::warn!("settings: credential store corrupt; erased");
@@ -208,12 +249,25 @@ pub async fn save_networks(known: &KnownNetworks) -> Result<(), SaveError> {
 /// Chooses `language`; [`run`] writes it once the flash is free. Never
 /// blocks.
 pub fn choose_language(language: Language) {
-    PENDING.lock(|pending| pending.borrow_mut().choose(language));
+    PENDING.lock(|pending| pending.borrow_mut().language.choose(language));
     WAKE.signal(());
 }
 
-/// Writes the chosen language after each choice; retries a deferred one
-/// after [`RETRY`], and waits on [`WAKE`] alone while nothing is pending.
+/// Chooses whether Wi-Fi is on, stored as [`choose_language`] does. The
+/// caller asks the radio itself (`network::wifi::request`).
+pub fn choose_wifi(on: bool) {
+    WIFI_ON.store(on, Ordering::Release);
+    PENDING.lock(|pending| pending.borrow_mut().wifi_on.choose(on));
+    WAKE.signal(());
+}
+
+/// The latest Wi-Fi choice. The radio follows it, late when it is busy.
+pub fn wifi_on() -> bool {
+    WIFI_ON.load(Ordering::Acquire)
+}
+
+/// Writes the choices after each one; retries a deferred write after
+/// [`RETRY`], and waits on [`WAKE`] alone while nothing is pending.
 #[embassy_executor::task]
 pub async fn run() {
     RUNNING.store(true, Ordering::Release);
@@ -226,67 +280,92 @@ pub async fn run() {
         }
         // Read before the pass: a request made during it waits for the next.
         let flushing = FLUSH_REQUESTED.swap(false, Ordering::AcqRel);
-        let unwritten = write_pending(flushing).await;
+        let kept = write_pending(flushing).await;
         // A deferred write, or a choice made during the pass, is retried.
-        waiting = PENDING.lock(|pending| pending.borrow().peek().is_some());
+        waiting = PENDING.lock(|pending| pending.borrow().waiting());
         if flushing {
-            if let Some(language) = unwritten {
-                log::warn!("settings: language {language:?} not kept across sleep");
+            if !kept {
+                log::warn!("settings: a choice is not kept across sleep");
             }
             FLUSHED.signal(());
         }
     }
 }
 
-/// Writes the pending language once: deferred while the flash is busy,
+/// Writes the pending choices once: deferred while the flash is busy,
 /// dropped (logged) on a failed write.
 ///
-/// Before sleep (`at_sleep`) playback does not defer it: the last moments
-/// of audio may stall, the choice is kept. A job still does. Returns the
-/// language left unwritten, if any.
-async fn write_pending(at_sleep: bool) -> Option<Language> {
-    let language = PENDING.lock(|pending| pending.borrow_mut().take())?;
+/// Before sleep (`at_sleep`) playback does not defer them: the last moments
+/// of audio may stall, the choices are kept. A job still does. Returns
+/// whether nothing is left unwritten.
+async fn write_pending(at_sleep: bool) -> bool {
+    let (language, wifi_on) = PENDING.lock(|pending| {
+        let mut pending = pending.borrow_mut();
+        (pending.language.take(), pending.wifi_on.take())
+    });
+    if language.is_none() && wifi_on.is_none() {
+        return true;
+    }
     let mut store = STORE.lock().await;
     let Some(region) = store.as_mut() else {
-        log::warn!("settings: no store; language {language:?} not kept");
-        return Some(language);
+        log::warn!("settings: no store; choice not kept");
+        return false;
     };
-    // Checked under the lock, just before the write (ADR-0051).
+    // Checked under the lock, just before the writes (ADR-0051).
     let busy = if at_sleep {
         flash_busy::job()
     } else {
         flash_busy::busy()
     };
     if busy {
-        log::debug!("settings: flash busy; language write deferred");
-        PENDING.lock(|pending| pending.borrow_mut().restore());
-        return Some(language);
+        log::debug!("settings: flash busy; write deferred");
+        PENDING.lock(|pending| {
+            let mut pending = pending.borrow_mut();
+            pending.language.restore();
+            pending.wifi_on.restore();
+        });
+        return false;
     }
-    match region.store.save_language(language).await {
-        Ok(()) => {
-            PENDING.lock(|pending| pending.borrow_mut().written(language));
-            log::info!("settings: language {language:?} stored");
-            None
-        }
-        Err(error) => {
-            // Dropped on purpose, so as not to hammer a failing erase.
-            log::warn!("settings: language not stored: {error:?}");
-            Some(language)
+    // A failed write is dropped on purpose, so as not to hammer a failing
+    // erase.
+    let mut kept = true;
+    if let Some(language) = language {
+        match region.store.save_language(language).await {
+            Ok(()) => {
+                PENDING.lock(|pending| pending.borrow_mut().language.written(language));
+                log::info!("settings: language {language:?} stored");
+            }
+            Err(error) => {
+                log::warn!("settings: language not stored: {error:?}");
+                kept = false;
+            }
         }
     }
+    if let Some(on) = wifi_on {
+        match region.store.save_wifi_on(on).await {
+            Ok(()) => {
+                PENDING.lock(|pending| pending.borrow_mut().wifi_on.written(on));
+                log::info!("settings: Wi-Fi {} stored", if on { "on" } else { "off" });
+            }
+            Err(error) => {
+                log::warn!("settings: Wi-Fi choice not stored: {error:?}");
+                kept = false;
+            }
+        }
+    }
+    kept
 }
 
-/// Writes a pending language before sleep, once.
+/// Writes the pending choices before sleep, once.
 ///
 /// Called by `storage::flush_before_sleep` once the radio stopped, inside
-/// its bound ([`FLUSH_BUDGET`]). [`run`] makes the write: awaited here, the
+/// its bound ([`FLUSH_BUDGET`]). [`run`] makes the writes: awaited here, the
 /// write's future made the sleep path's static future 2.5 KB larger.
 pub async fn flush_before_sleep() {
     if !RUNNING.load(Ordering::Acquire) {
         // No task to write it.
-        let pending = PENDING.lock(|pending| pending.borrow().peek());
-        if let Some(language) = pending {
-            log::warn!("settings: no settings task; language {language:?} not kept across sleep");
+        if PENDING.lock(|pending| pending.borrow().waiting()) {
+            log::warn!("settings: no settings task; a choice is not kept across sleep");
         }
         return;
     }

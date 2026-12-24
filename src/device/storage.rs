@@ -68,7 +68,7 @@ pub async fn command_boxed(command: sd::PodcastRequest) -> Result<Reply, ()> {
 }
 const IO_TIMEOUT: Duration = Duration::from_millis(500);
 /// Bound on the stop before sleep: an in-flight podcast request
-/// (`PODCAST_BUDGET`), a pending language write (`settings::FLUSH_BUDGET`)
+/// (`PODCAST_BUDGET`), the pending settings writes (`settings::FLUSH_BUDGET`)
 /// then the final log append (`IO_TIMEOUT`). User-approved 2026-11-12
 /// (t-133): 2 s, up from 1.2 s once podcast requests got 1 s.
 const SLEEP_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);

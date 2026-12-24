@@ -75,3 +75,4 @@
 | [0071](0071-trust-an-unchanged-first-page-between-full-walks.md) | Trust an unchanged first page between full walks | Accepted; board check pending; amends ADR-0017, ADR-0045 |
 | [0072](0072-restart-a-half-deaf-wifi-radio.md) | Restart a half-deaf Wi-Fi radio | Accepted; board check pending; amends ADR-0064, ADR-0065 |
 | [0073](0073-run-i2c-transactions-without-yielding.md) | Run I2C transactions without yielding | Accepted; amends ADR-0005 |
+| [0074](0074-stop-the-radio-when-wifi-is-switched-off.md) | Stop the radio when Wi-Fi is switched off | Accepted; board check pending; amends ADR-0051 |

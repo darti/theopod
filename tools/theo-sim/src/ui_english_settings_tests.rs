@@ -103,6 +103,10 @@ fn english_wifi_states_and_failures() {
         .invoke_failure(WifiState::Offline)
         .to_string()))
     .is_equal_to(pair("", ""));
+    assert_that!(both(&air.ui, |_| copy.invoke_off().to_string())).is_equal_to(pair(
+        "Wi-Fi coupé pour économiser la batterie. Tes réseaux sont gardés.",
+        "Wi-Fi is off to save battery. Your networks are kept.",
+    ));
     assert_that!(both(&air.ui, |_| copy.invoke_nearby(true, 3).to_string()))
         .is_equal_to(pair("Recherche…", "Scanning…"));
     assert_that!(both(&air.ui, |_| copy.invoke_nearby(false, 0).to_string()))
@@ -142,6 +146,19 @@ fn scene_wifi(size: PhysicalSize) {
     snap(&air.ui, "wifi");
 }
 sizes!(scene_wifi);
+
+fn scene_wifi_off(size: PhysicalSize) {
+    if snapshot_dir().is_none() {
+        return;
+    }
+    let air = Air::sized(Scenario::Normal, size);
+    air.ui.set_language(Language::En);
+    air.open();
+    air.ui.tap_id("Wifi::power", 0);
+    air.sync();
+    snap(&air.ui, "wifi-off");
+}
+sizes!(scene_wifi_off);
 
 fn scene_wifi_away(size: PhysicalSize) {
     if snapshot_dir().is_none() {

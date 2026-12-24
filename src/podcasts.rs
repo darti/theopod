@@ -170,6 +170,11 @@ async fn setup(usb: USB_DEVICE<'static>) {
                     Ok(SetupCommand::Play(_) | SetupCommand::Stop | SetupCommand::Volume(_)) => {
                         Err(())
                     }
+                    // Refused: joining would not switch it back on (t-493).
+                    Ok(SetupCommand::Wifi { .. }) if !crate::device::settings::wifi_on() => {
+                        log::warn!("podcasts: Wi-Fi is off");
+                        Err(())
+                    }
                     // Joins like the Wi-Fi screen, stored on success (t-342).
                     // The network task logs the request, password redacted.
                     Ok(SetupCommand::Wifi { ssid, passphrase }) => {

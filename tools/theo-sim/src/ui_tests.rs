@@ -46,6 +46,9 @@ mod keyboard;
 #[path = "ui_wifi_tests.rs"]
 mod wifi;
 
+#[path = "ui_wifi_power_tests.rs"]
+mod wifi_power;
+
 #[path = "ui_search_tests.rs"]
 mod search;
 

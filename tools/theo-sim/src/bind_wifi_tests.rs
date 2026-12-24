@@ -52,7 +52,7 @@ fn bind_wifi_waiting_for_time_maps_to_connected() {
     joined.current = Some(ssid("Maison-Box"));
     joined.attempt_id = 4;
 
-    push(&joined, &pod);
+    push(true, &joined, &pod);
 
     assert_that!(pod.get_wifi_state()).is_equal_to(WifiState::Connected);
     assert_that!(pod.get_wifi_current().as_str()).is_equal_to("Maison-Box");
@@ -77,7 +77,7 @@ fn bind_wifi_rejected_row_is_flagged() {
         .push(ssid("Maison-Box"))
         .expect("room for one network");
 
-    push(&scanned, &pod);
+    push(true, &scanned, &pod);
     let rows: Vec<WifiNetwork> = pod.get_wifi_networks().iter().collect();
 
     assert_that!(pod.get_wifi_scanning()).is_true();
@@ -108,12 +108,12 @@ fn bind_wifi_last_failure_maps_to_failed_ssid() {
     let mut failed = view(State::Offline);
     failed.last_failure = Some((ssid("Livebox-12AB"), Failure::WrongPassword));
 
-    push(&failed, &pod);
+    push(true, &failed, &pod);
     let wrong = (pod.get_wifi_failed_ssid(), pod.get_wifi_failure());
     failed.last_failure = Some((ssid("Mamie"), Failure::Unreachable));
-    push(&failed, &pod);
+    push(true, &failed, &pod);
     let unreachable = (pod.get_wifi_failed_ssid(), pod.get_wifi_failure());
-    push(&view(State::Connected), &pod);
+    push(true, &view(State::Connected), &pod);
     let none = (pod.get_wifi_failed_ssid(), pod.get_wifi_failure());
 
     assert_that!(pod.get_wifi_state()).is_equal_to(WifiState::Connected);

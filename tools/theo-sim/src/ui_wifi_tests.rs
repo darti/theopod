@@ -63,6 +63,11 @@ impl Air {
             log.borrow_mut().push("wifi-cancel".to_owned());
             w.borrow_mut().request(Request::Cancel);
         });
+        let (log, w) = (ui.calls.clone(), wifi.clone());
+        pod.on_wifi_power(move |on| {
+            log.borrow_mut().push(format!("wifi-power {on}"));
+            w.borrow_mut().request(Request::Power(on));
+        });
         let air = Self { ui, wifi };
         air.run(10);
         air
@@ -75,8 +80,9 @@ impl Air {
     }
 
     /// Pushes the radio's view, as the simulator's tick does.
-    fn sync(&self) {
-        bind_wifi::push(&self.wifi.borrow().view(), &self.ui.window.global::<Pod>());
+    pub(super) fn sync(&self) {
+        let (on, view) = (self.wifi.borrow().on(), self.wifi.borrow().view());
+        bind_wifi::push(on, &view, &self.ui.window.global::<Pod>());
         mock_elapsed_time(Duration::ZERO);
     }
 
@@ -151,7 +157,7 @@ impl Air {
     }
 }
 
-fn calls(list: &[&str]) -> Vec<String> {
+pub(super) fn calls(list: &[&str]) -> Vec<String> {
     list.iter().map(|&c| c.to_owned()).collect()
 }
 

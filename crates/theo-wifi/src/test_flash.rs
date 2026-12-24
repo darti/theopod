@@ -24,6 +24,7 @@ impl NorFlashError for Interrupted {
 pub(crate) struct FaultFlash {
     data: std::vec::Vec<u8>,
     ops: usize,
+    erases: usize,
     fail_at: Option<usize>,
 }
 
@@ -33,6 +34,7 @@ impl FaultFlash {
         Self {
             data: vec![0xFF; pages * ERASE],
             ops: 0,
+            erases: 0,
             fail_at: None,
         }
     }
@@ -56,6 +58,16 @@ impl FaultFlash {
     /// Restarts the operation count.
     pub(crate) fn reset_ops(&mut self) {
         self.ops = 0;
+    }
+
+    /// Sectors erased since the last `reset_erases`.
+    pub(crate) fn erases(&self) -> usize {
+        self.erases
+    }
+
+    /// Restarts the count of erased sectors.
+    pub(crate) fn reset_erases(&mut self) {
+        self.erases = 0;
     }
 
     /// Overwrites the raw content.
@@ -104,6 +116,7 @@ impl NorFlash for FaultFlash {
             "unaligned erase"
         );
         let fail = self.tick();
+        self.erases += (to - from) / ERASE;
         // A fault erases only the first page of the range.
         let end = if fail { (from + ERASE).min(to) } else { to };
         self.data.get_mut(from..end).ok_or(Interrupted)?.fill(0xFF);

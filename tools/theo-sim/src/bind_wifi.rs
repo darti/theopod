@@ -40,12 +40,13 @@ fn network_key(row: &WifiNetwork) -> i32 {
     theo_wifi::row_key(&row.ssid)
 }
 
-/// Writes the session's view into the `Pod` Wi-Fi members ([`Shown`]).
+/// Writes the switch and the session's view into the `Pod` Wi-Fi members ([`Shown`]).
 ///
 /// The networks model installed by the first push is updated in place
 /// afterwards, so a bound list keeps its scroll position.
-pub fn push(view: &View, pod: &Pod<'_>) {
+pub fn push(on: bool, view: &View, pod: &Pod<'_>) {
     let shown = Shown::of(view);
+    pod.set_wifi_on(on);
     pod.set_wifi_current(shown.current.into());
     pod.set_wifi_attempt(shown.attempt.into());
     pod.set_wifi_state(state(shown.state));
@@ -79,6 +80,8 @@ pub fn connect(backend: &Rc<RefCell<fake::Backend>>, pod: &Pod<'_>) {
     pod.on_wifi_forget(move |ssid| request(&b, Ssid::new(&ssid).ok().map(Request::Forget)));
     let b = backend.clone();
     pod.on_wifi_cancel(move || request(&b, Some(Request::Cancel)));
+    let b = backend.clone();
+    pod.on_wifi_power(move |on| request(&b, Some(Request::Power(on))));
 }
 
 /// Fills a gallery's `Pod` Wi-Fi members: a password just refused.

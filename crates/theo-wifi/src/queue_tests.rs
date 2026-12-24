@@ -34,6 +34,7 @@ fn kinds(queue: &Queue) -> Vec<String> {
             Request::Connect { ssid, .. } => format!("connect {}", ssid.as_str()),
             Request::Forget(ssid) => format!("forget {}", ssid.as_str()),
             Request::Cancel => "cancel".to_owned(),
+            Request::Power(on) => format!("power {on}"),
         })
         .collect()
 }
@@ -84,6 +85,7 @@ fn queue_full_drops_the_oldest_scan_first() {
         forget("Gare"),
         connect("Café"),
         forget("École"),
+        forget("Bureau"),
     ]);
 
     assert_that!(admit(&mut queue, connect("École"))).is_equal_to(Admission::Replaced(1));
@@ -100,6 +102,7 @@ fn queue_full_without_scan_drops_the_oldest_connect() {
         connect("Café"),
         forget("École"),
         connect("Gare"),
+        connect("École"),
     ]);
 
     assert_that!(admit(&mut queue, forget("Maison"))).is_equal_to(Admission::Replaced(0));
@@ -116,6 +119,7 @@ fn queue_full_cancel_drops_every_connect() {
         connect("Café"),
         forget("École"),
         connect("Gare"),
+        connect("École"),
     ]);
 
     assert_that!(admit(&mut queue, Request::Cancel)).is_equal_to(Admission::Queued);
@@ -132,7 +136,7 @@ fn queue_full_without_scan_refuses_a_scan() {
         NAMES
             .iter()
             .map(|name| connect(name))
-            .chain([forget("Maison")])
+            .chain([forget("Maison"), forget("Gare")])
             .collect(),
     );
 
@@ -140,9 +144,22 @@ fn queue_full_without_scan_refuses_a_scan() {
     assert_that!(queue.len()).is_equal_to(QUEUE);
 }
 
+/// The queued `Power`, the only one there may be.
+fn queued_power(queue: &Queue) -> Option<String> {
+    let mut powers = kinds(queue).into_iter().filter(|k| k.starts_with("power"));
+    let first = powers.next();
+    assert_that!(powers.next()).is_none();
+    first
+}
+
 /// Every request a sequence may hold: the cases [`admit`] tells apart.
 fn alphabet() -> Vec<Request> {
-    let mut all = vec![Request::Scan, Request::Cancel];
+    let mut all = vec![
+        Request::Scan,
+        Request::Cancel,
+        Request::Power(false),
+        Request::Power(true),
+    ];
     for name in NAMES {
         all.push(connect(name));
         all.push(forget(name));
@@ -151,7 +168,7 @@ fn alphabet() -> Vec<Request> {
 }
 
 #[test]
-fn queue_any_sequence_never_refuses_or_drops_cancel_and_forget() {
+fn queue_any_sequence_never_refuses_or_drops_cancel_power_and_forget() {
     let alphabet = alphabet();
     // Deterministic pseudo-random sequences (64-bit LCG).
     let mut seed: u64 = 0x5eed;
@@ -162,7 +179,14 @@ fn queue_any_sequence_never_refuses_or_drops_cancel_and_forget() {
                 .wrapping_mul(6_364_136_223_846_793_005)
                 .wrapping_add(1_442_695_040_888_963_407);
             let request = alphabet[(seed >> 33) as usize % alphabet.len()].clone();
-            let sticky = matches!(request, Request::Cancel | Request::Forget(_));
+            let sticky = matches!(
+                request,
+                Request::Cancel | Request::Forget(_) | Request::Power(_)
+            );
+            let power = match request {
+                Request::Power(on) => Some(format!("power {on}")),
+                _ => queued_power(&queue),
+            };
             let before = kinds(&queue);
             let admission = admit(&mut queue, request);
             let after = kinds(&queue);
@@ -172,6 +196,10 @@ fn queue_any_sequence_never_refuses_or_drops_cancel_and_forget() {
                     .named(&label)
                     .is_not_equal_to(Admission::Refused);
             }
+            // The last `Power` asked for is the one that stays.
+            assert_that!(queued_power(&queue))
+                .named(&label)
+                .is_equal_to(power);
             for kept in before
                 .iter()
                 .filter(|k| k.starts_with("forget") || *k == "cancel")
@@ -214,14 +242,15 @@ fn queue_merged_request_has_no_ticket() {
 fn queue_replaced_request_takes_its_ticket_along() {
     let mut queue = super::Queue::new();
     assert_that!(queue.push(Request::Scan)).is_equal_to(Ok(1));
-    for (offset, name) in (2_u32..).zip(NAMES.iter().take(QUEUE - 1)) {
+    for (offset, name) in (2_u32..).zip(NAMES.iter()) {
         assert_that!(queue.push(forget(name))).is_equal_to(Ok(offset));
     }
+    assert_that!(queue.push(Request::Power(true))).is_equal_to(Ok(7));
 
     // Full: the Scan (ticket 1) makes room.
-    assert_that!(queue.push(connect("Maison"))).is_equal_to(Ok(7));
+    assert_that!(queue.push(connect("Maison"))).is_equal_to(Ok(8));
     let tickets: Vec<u32> = core::iter::from_fn(|| queue.pop().map(|(ticket, _)| ticket)).collect();
-    assert_that!(tickets).is_equal_to(vec![2, 3, 4, 5, 6, 7]);
+    assert_that!(tickets).is_equal_to(vec![2, 3, 4, 5, 6, 7, 8]);
 }
 
 fn kinds_of(request: &Request) -> String {
@@ -320,4 +349,31 @@ fn queue_cancel_after_admit_leaves_no_connect() {
             }
         }
     }
+}
+
+#[test]
+fn queue_opposite_power_replaces_the_queued_one() {
+    let mut queue = filled(vec![Request::Power(false), forget("Gare")]);
+
+    assert_that!(admit(&mut queue, Request::Power(true))).is_equal_to(Admission::Replaced(0));
+    assert_that!(kinds(&queue))
+        .is_equal_to(vec!["forget Gare".to_owned(), "power true".to_owned()]);
+}
+
+#[test]
+fn queue_same_power_is_merged() {
+    // Moved behind the `Connect`, the second would let it run while off.
+    let mut queue = filled(vec![Request::Power(true), connect("Gare")]);
+
+    assert_that!(admit(&mut queue, Request::Power(true))).is_equal_to(Admission::Merged);
+    assert_that!(kinds(&queue))
+        .is_equal_to(vec!["power true".to_owned(), "connect Gare".to_owned()]);
+}
+
+#[test]
+fn queue_power_off_drops_every_connect() {
+    let mut queue = filled(vec![connect("Gare"), Request::Scan, connect("Bureau")]);
+
+    assert_that!(admit(&mut queue, Request::Power(false))).is_equal_to(Admission::Queued);
+    assert_that!(kinds(&queue)).is_equal_to(vec!["scan".to_owned(), "power false".to_owned()]);
 }

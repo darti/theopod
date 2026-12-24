@@ -75,6 +75,8 @@ pub enum Request {
     Forget(Ssid),
     /// Abandon the attempt in progress.
     Cancel,
+    /// Switch the radio on or off (t-493).
+    Power(bool),
 }
 
 impl fmt::Debug for Request {
@@ -88,6 +90,7 @@ impl fmt::Debug for Request {
                 .finish(),
             Self::Forget(ssid) => f.debug_tuple("Forget").field(ssid).finish(),
             Self::Cancel => f.write_str("Cancel"),
+            Self::Power(on) => f.debug_tuple("Power").field(on).finish(),
         }
     }
 }
@@ -145,9 +148,13 @@ pub enum Action {
     Disconnect,
     /// Write the known networks to flash.
     Save,
-    /// Stop and start the radio: [`DEAF_SCANS`] deaf scans, or a refused
-    /// stored secret (t-464).
+    /// Stop and start the radio: [`DEAF_SCANS`] deaf scans, a refused
+    /// stored secret (t-464), or a radio switched back on (t-493).
     RestartRadio,
+    /// Leave any network and stop the radio until `RestartRadio` (t-493).
+    ///
+    /// The driver drops the radio actions queued before it.
+    StopRadio,
 }
 
 impl fmt::Debug for Action {
@@ -163,6 +170,7 @@ impl fmt::Debug for Action {
             Self::Disconnect => f.write_str("Disconnect"),
             Self::Save => f.write_str("Save"),
             Self::RestartRadio => f.write_str("RestartRadio"),
+            Self::StopRadio => f.write_str("StopRadio"),
         }
     }
 }
@@ -263,6 +271,8 @@ pub struct Session {
     refusals: Option<(Ssid, u8)>,
     /// Minutes since the last rejection, while any network is rejected.
     rejected_minutes: u8,
+    /// Whether the user wants the radio on (t-493).
+    on: bool,
 }
 
 /// Appends `action`; three slots cover the longest lists (Disconnect, Save,
@@ -273,7 +283,8 @@ fn push(actions: &mut Actions, action: Action) {
 }
 
 impl Session {
-    /// A session over the stored networks; `storable` is false without flash.
+    /// A session over the stored networks, the radio on; `storable` is
+    /// false without flash.
     pub fn new(known: KnownNetworks, storable: bool) -> Self {
         Self {
             known,
@@ -295,6 +306,7 @@ impl Session {
             deaf_armed: false,
             refusals: None,
             rejected_minutes: 0,
+            on: true,
         }
     }
 
@@ -302,6 +314,8 @@ impl Session {
     pub fn request(&mut self, request: Request) -> Actions {
         let mut actions = Actions::new();
         match request {
+            // The radio is off: nothing to scan or join with.
+            Request::Scan | Request::Connect { .. } if !self.on => {}
             Request::Scan => {
                 if !self.scanning {
                     self.scan(&mut actions);
@@ -319,6 +333,7 @@ impl Session {
                     }
                 }
             }
+            Request::Power(on) => self.power(on, &mut actions),
         }
         actions
     }
@@ -327,6 +342,9 @@ impl Session {
     pub fn event(&mut self, event: Event) -> Actions {
         let mut actions = Actions::new();
         match event {
+            // Stale: the radio was switched off meanwhile. The other radio
+            // events need an attempt or a network, and there is none.
+            Event::ScanDone(_) | Event::ScanFailed if !self.on => {}
             Event::ScanDone(seen) => {
                 let deaf = self.deaf_scan(&seen);
                 let restart = self.deaf(deaf, &mut actions);
@@ -423,7 +441,7 @@ impl Session {
             self.save_retry = false;
             self.save(&mut actions);
         }
-        if self.current.is_none() && self.attempt.is_none() && !self.known.is_empty() {
+        if self.on && self.current.is_none() && self.attempt.is_none() && !self.known.is_empty() {
             self.scan(&mut actions);
         }
         actions
@@ -540,6 +558,8 @@ impl Session {
     }
 }
 
+#[path = "session_power.rs"]
+mod power;
 #[path = "session_rules.rs"]
 mod rules;
 

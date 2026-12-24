@@ -36,7 +36,7 @@ use theo_wifi::{
     radio, wipe,
 };
 
-use super::{Clock, LINK_UP, LinkState, job, sync};
+use super::{Clock, LINK_UP, LinkState, RF_READY, job, sync};
 use crate::device::{
     flash_busy::busy,
     settings::{self, SaveError},
@@ -73,7 +73,8 @@ static VIEW: Mutex<CriticalSectionRawMutex, RefCell<Option<(View, u32)>>> =
 /// Queues `request` for the network task; its ticket. Never blocks.
 ///
 /// Full, the queue drops a `Scan`, then the oldest `Connect`; a `Cancel`
-/// drops every queued `Connect`; a `Cancel` or a `Forget` is never dropped
+/// or a `Power(false)` drops every queued `Connect`; a `Cancel`, a `Power`
+/// or a `Forget` is never dropped
 /// ([`theo_wifi::queue::admit`]). `None` when a queued request covers it,
 /// or when it was dropped.
 pub fn request(request: Request) -> Option<u32> {
@@ -165,7 +166,7 @@ struct Radio<'a, 'c> {
     stack: Stack<'a>,
     session: Session,
     link: Link,
-    /// Actions not run yet, in order; `StartScan`, `Save` and `RestartRadio` coalesce.
+    /// Actions not run yet, in order ([`enqueue`]).
     pending: heapless::Vec<Action, 8>,
     /// Last `Busy` fed to the session.
     busy: bool,
@@ -175,8 +176,9 @@ struct Radio<'a, 'c> {
     handled: u32,
 }
 
-/// Appends `actions` to `pending`, coalescing `StartScan`, `Save` and
-/// `RestartRadio`.
+/// Appends `actions` to `pending`, coalescing `StartScan`, `Save`,
+/// `RestartRadio` and `StopRadio`. A `StopRadio` drops the radio actions
+/// before it: none may run once the user switched Wi-Fi off (t-493).
 fn enqueue(pending: &mut heapless::Vec<Action, 8>, actions: Actions) {
     for action in actions {
         let duplicate = match action {
@@ -187,6 +189,16 @@ fn enqueue(pending: &mut heapless::Vec<Action, 8>, actions: Actions) {
                 // radio and swallow the rescan the session sends after it.
                 pending.retain(|a| !matches!(a, Action::StartScan));
                 pending.iter().any(|a| matches!(a, Action::RestartRadio))
+            }
+            Action::StopRadio => {
+                // `wipe::remove`: no copy of a `Connect`'s passphrase stays.
+                while let Some(index) = pending
+                    .iter()
+                    .position(|a| !matches!(a, Action::Save | Action::StopRadio))
+                {
+                    drop(wipe::remove(pending, index));
+                }
+                pending.iter().any(|a| matches!(a, Action::StopRadio))
             }
             _ => false,
         };
@@ -218,8 +230,15 @@ pub(super) async fn serve(
         time: None,
         handled: 0,
     };
-    if first_scan {
-        let actions = radio.session.request(Request::Scan);
+    // Switched off before this start: the driver, started by its init,
+    // stops before any scan (t-493).
+    let first = if settings::wifi_on() {
+        first_scan.then_some(Request::Scan)
+    } else {
+        Some(Request::Power(false))
+    };
+    if let Some(request) = first {
+        let actions = radio.session.request(request);
         enqueue(&mut radio.pending, actions);
     }
     radio.run().await
@@ -380,6 +399,9 @@ impl Radio<'_, '_> {
     async fn link_changed(&mut self, event: Event) {
         match event {
             Event::DhcpUp => {
+                // An association proves the radio runs, even when the end of
+                // a `reinit` failed: TLS asserts this once the link is up.
+                RF_READY.store(true, Ordering::Release);
                 LINK_UP.store(true, Ordering::Release);
                 self.link = Link::Up;
                 log::info!("wifi: DHCP up; {}", LinkState(self.controller, self.stack));
@@ -430,6 +452,11 @@ impl Radio<'_, '_> {
                 self.leave().await;
                 self.reinit();
             }
+            Action::StopRadio => {
+                let _cut = job::abort_job().await;
+                self.leave().await;
+                self.stop();
+            }
             Action::Connect {
                 ssid,
                 passphrase,
@@ -473,7 +500,20 @@ impl Radio<'_, '_> {
         }
     }
 
-    /// Reinitializes the deaf radio's driver.
+    /// Stops the radio, to save power while Wi-Fi is off (t-493).
+    ///
+    /// A failure leaves it idle but powered; [`Self::reinit`] recovers both.
+    fn stop(&mut self) {
+        // The hardware RNG draws on the radio's noise: no TLS until it is
+        // back. Nothing asks for any, the link being down.
+        RF_READY.store(false, Ordering::Release);
+        match self.controller.stop() {
+            Ok(()) => log::info!("wifi: radio stopped"),
+            Err(error) => log::warn!("wifi: radio not stopped: {error:?}"),
+        }
+    }
+
+    /// Reinitializes the driver of a deaf or stopped radio.
     ///
     /// A stop and start, even with the station's network cleared, left it
     /// deaf; a full deinit and init cured it (t-453, ADR-0064). A failure
@@ -481,7 +521,10 @@ impl Radio<'_, '_> {
     /// session asks for the next reinit.
     fn reinit(&mut self) {
         match self.controller.reinit(&super::controller_config()) {
-            Ok(()) => log::warn!("wifi: radio reinitialized"),
+            Ok(()) => {
+                RF_READY.store(true, Ordering::Release);
+                log::warn!("wifi: radio reinitialized");
+            }
             Err(error) => log::warn!("wifi: radio not reinitialized: {error:?}"),
         }
     }
@@ -529,7 +572,9 @@ impl Radio<'_, '_> {
                         log::info!("wifi: {request:?}");
                         self.handled = ticket;
                         let actions = self.session.request(request);
-                        let cut = actions.iter().any(|a| matches!(a, Action::Disconnect));
+                        let cut = actions
+                            .iter()
+                            .any(|a| matches!(a, Action::Disconnect | Action::StopRadio));
                         enqueue(&mut self.pending, actions);
                         publish(&self.session, self.handled);
                         if cut {
@@ -543,8 +588,8 @@ impl Radio<'_, '_> {
             None => {
                 log::info!("wifi: attempt on {ssid:?} cut");
                 // Leave now: a queued scan must not run while the driver
-                // is still connecting. The queued `Disconnect` then finds
-                // nothing to end.
+                // is still connecting. The queued `Disconnect` or
+                // `StopRadio` then finds nothing to end.
                 self.leave().await;
             }
             Some(Ok(Ok(info))) => {

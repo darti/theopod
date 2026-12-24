@@ -90,6 +90,11 @@
 // shared by the simulator and the firmware; the UI only shows its `View`.
 // Firmware binding: src/wifi_ui.rs (the network task's view, pushed on the
 // 250 ms tick).
+// - `wifi-on`: Wi-Fi is on, the user's choice, kept across restarts. Off,
+//   the radio is stopped to save power (t-493, ADR-0074): the other members
+//   read offline and empty, `wifi-scan` and `wifi-connect` do nothing, and
+//   the stored networks are kept. `wifi-power(on)` changes it; on scans
+//   and rejoins by itself.
 // - `wifi-current`: the joined network, "" when none. `wifi-attempt`: the
 //   network being tried, "" when none.
 // - `wifi-state`: `connected` also while the clock is not set yet;
@@ -298,6 +303,8 @@ export global Pod {
     // (id, new index)
     callback wake-move(int, int);
 
+    in property <bool> wifi-on: true;
+    callback wifi-power(bool);
     in property <string> wifi-current;
     in property <string> wifi-attempt;
     in property <WifiState> wifi-state;

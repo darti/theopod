@@ -12,7 +12,10 @@ use core::cell::RefCell;
 use slint::{Model, ModelRc, VecModel};
 use theo_wifi::{Held, Passphrase, Request, Row, Shade, Shown, Ssid, View};
 
-use crate::{Pod, TextEdit, WifiNetwork, WifiState, device::network::wifi};
+use crate::{
+    Pod, TextEdit, WifiNetwork, WifiState,
+    device::{network::wifi, settings},
+};
 
 /// Pushes a screen `Connect` waits for, at most: 90 s at 4 a second. The
 /// network task takes a request within about 50 s (a cut job, a leave and
@@ -57,8 +60,10 @@ fn network_row(row: &Row<'_>) -> WifiNetwork {
 
 /// Pushes the network task's view, unless the screen must keep its own.
 ///
-/// The attempt, its id and the failure go in one push, from one view.
+/// The attempt, its id and the failure go in one push, from one view. The
+/// toggle shows the choice, not the radio, which may take seconds to follow.
 pub fn push(pod: &Pod<'_>, screen: &Screen) {
+    pod.set_wifi_on(settings::wifi_on());
     let (latest, handled) = wifi::view();
     let mut held = screen.held.borrow_mut();
     if let Some(view) = held.next(latest, handled) {
@@ -89,7 +94,10 @@ fn show(pod: &Pod<'_>, view: &View) {
 }
 
 /// Registers the `Pod` Wi-Fi callbacks; the next tick pushes the result.
-pub fn connect(pod: &Pod<'_>, screen: &Rc<Screen>) {
+///
+/// The switch alone is written at once, so a second quick tap undoes the
+/// first instead of repeating it.
+pub fn connect(pod: &Pod<'_>, screen: &Rc<Screen>, window: slint::Weak<crate::MainWindow>) {
     let s = screen.clone();
     pod.on_wifi_scan(move || {
         // The screen scans when it opens, and never while its `Connect`
@@ -115,6 +123,16 @@ pub fn connect(pod: &Pod<'_>, screen: &Rc<Screen>) {
     pod.on_wifi_cancel(move || {
         s.held.borrow_mut().release();
         wifi::request(Request::Cancel);
+    });
+    let s = screen.clone();
+    pod.on_wifi_power(move |on| {
+        // Off drops a waiting `Connect`: no outcome is awaited.
+        s.held.borrow_mut().release();
+        settings::choose_wifi(on);
+        wifi::request(Request::Power(on));
+        if let Some(window) = window.upgrade() {
+            slint::ComponentHandle::global::<Pod>(&window).set_wifi_on(on);
+        }
     });
 }
 

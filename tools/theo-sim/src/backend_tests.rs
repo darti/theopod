@@ -221,14 +221,23 @@ fn backend_failed_stays_failed_and_queue_moves_on() {
 
 /// A backend online with one show of 8 queued episodes, ids 1..=8
 /// published one month apart (8 newest).
-pub(super) fn eight_queued() -> Backend {
+/// The newest of [`queued_past_window`]'s episodes: 1 to 3 are older
+/// than the window, `NEWEST` down to 4 fill it.
+pub(super) const NEWEST: u32 = AUTO_DOWNLOADS as u32 + 3;
+
+/// The window, newest first, from `top` down to episode 4.
+pub(super) fn window_from(top: u32) -> Vec<u32> {
+    (4..=top).rev().collect()
+}
+
+pub(super) fn queued_past_window() -> Backend {
     let mut b = online(Scenario::EmptyLibrary);
     b.shows.push(Show {
         id: 9,
         title: "Show".into(),
         cover_rgb: [0; 3],
     });
-    for id in 1..=8 {
+    for id in 1..=NEWEST {
         b.episodes.push(Episode {
             id,
             show_id: 9,
@@ -237,7 +246,11 @@ pub(super) fn eight_queued() -> Backend {
             position_s: 0,
             played: false,
             download: Download::Queued,
-            published: (2026, u8::try_from(id).unwrap_or(1)),
+            // Months 1 to 12, then the next year: newer as the id grows.
+            published: (
+                u16::try_from(2025 + (id - 1) / 12).unwrap_or(2025),
+                u8::try_from((id - 1) % 12 + 1).unwrap_or(1),
+            ),
         });
     }
     b
@@ -267,17 +280,17 @@ pub(super) fn drain(b: &mut Backend) -> Vec<u32> {
 
 // Regression (t-463): the sim downloaded a show's whole feed.
 #[test]
-fn backend_downloads_only_five_newest_per_show() {
-    let mut b = eight_queued();
-    assert_that!(drain(&mut b)).is_equal_to(vec![8, 7, 6, 5, 4]);
+fn backend_downloads_only_the_window_per_show() {
+    let mut b = queued_past_window();
+    assert_that!(drain(&mut b)).is_equal_to(window_from(NEWEST));
     assert_that!(download(&b, 3)).is_equal_to(Some(Download::Queued));
 }
 
 #[test]
 fn backend_refills_after_mark_played() {
-    let mut b = eight_queued();
+    let mut b = queued_past_window();
     drain(&mut b);
-    b.mark_played(8);
+    b.mark_played(NEWEST);
     assert_that!(drain(&mut b)).is_equal_to(vec![3]);
     assert_that!(download(&b, 2)).is_equal_to(Some(Download::Queued));
 }
@@ -286,36 +299,42 @@ fn backend_refills_after_mark_played() {
 // downloaded; a tap starts it right after the running one.
 #[test]
 fn backend_download_starts_the_tapped_episode_next() {
-    let mut b = eight_queued();
+    let mut b = queued_past_window();
     secs(&mut b, 1);
-    assert_that!(download(&b, 8)).is_equal_to(Some(Download::Downloading(0)));
+    assert_that!(download(&b, NEWEST)).is_equal_to(Some(Download::Downloading(0)));
     b.want(1);
-    assert_that!(drain(&mut b)).is_equal_to(vec![8, 1, 7, 6, 5, 4]);
-    assert_that!(download(&b, 8)).is_equal_to(Some(Download::Downloaded));
+    let mut want = vec![NEWEST, 1];
+    want.extend(window_from(NEWEST - 1));
+    assert_that!(drain(&mut b)).is_equal_to(want);
+    assert_that!(download(&b, NEWEST)).is_equal_to(Some(Download::Downloaded));
     assert_that!(download(&b, 1)).is_equal_to(Some(Download::Downloaded));
 }
 
 // Regression (t-463): a second tap during a download dropped the first.
 #[test]
 fn backend_taps_download_in_order() {
-    let mut b = eight_queued();
+    let mut b = queued_past_window();
     secs(&mut b, 1);
     b.want(1);
     b.want(2);
     b.want(1);
-    assert_that!(drain(&mut b)).is_equal_to(vec![8, 1, 2, 7, 6, 5, 4]);
+    let mut want = vec![NEWEST, 1, 2];
+    want.extend(window_from(NEWEST - 1));
+    assert_that!(drain(&mut b)).is_equal_to(want);
 }
 
 #[test]
 fn backend_want_retries_a_failed_episode_and_ignores_the_rest() {
-    let mut b = eight_queued();
+    let mut b = queued_past_window();
     b.episodes[0].download = Download::Failed;
     b.want(1);
     assert_that!(download(&b, 1)).is_equal_to(Some(Download::Queued));
     b.mark_played(2);
     b.want(2); // Played: nothing.
     b.want(99); // Unknown: nothing.
-    assert_that!(drain(&mut b)).is_equal_to(vec![1, 8, 7, 6, 5, 4]);
+    let mut want = vec![1];
+    want.extend(window_from(NEWEST));
+    assert_that!(drain(&mut b)).is_equal_to(want);
     assert_that!(download(&b, 2)).is_equal_to(Some(Download::Queued));
 }
 
@@ -648,7 +667,7 @@ fn backend_select_show_lists_only_its_episodes() {
     assert_that!(b.episodes_of_selected().is_empty()).is_true();
     b.select_month(Some(9));
     let ids: Vec<u32> = b.episodes_of_selected().iter().map(|e| e.id).collect();
-    assert_that!(ids).is_equal_to(vec![203, 204, 205, 206]);
+    assert_that!(ids).is_equal_to((203..=211).collect::<Vec<_>>());
 }
 
 // Regression guard (t-286): a show of a single year and month lists its

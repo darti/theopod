@@ -53,7 +53,7 @@ fn ep(
 
 /// Show 1 spans two years and undated episodes, show 2 two months of one
 /// year, shows 3 and 4 a single month (t-286). Show 2 has more unread
-/// episodes than its download window: 203 stays off the pod (t-474).
+/// episodes than its download window: 203 stays off the pod (t-474, t-499).
 fn episodes() -> Vec<Episode> {
     use Download::{Downloaded, Downloading, Queued};
     vec![
@@ -108,6 +108,11 @@ fn episodes() -> Vec<Episode> {
         ep(204, 2, "Le cerveau des pieuvres", 22, 0, Queued, (2026, 9)),
         ep(205, 2, "La lumière des lucioles", 17, 0, Queued, (2026, 9)),
         ep(206, 2, "Le chant des baleines", 29, 0, Queued, (2026, 9)),
+        ep(207, 2, "Les aurores boréales", 21, 0, Queued, (2026, 9)),
+        ep(208, 2, "La migration des oiseaux", 25, 0, Queued, (2026, 9)),
+        ep(209, 2, "Le sommeil des plantes", 18, 0, Queued, (2026, 9)),
+        ep(210, 2, "Les étoiles à neutrons", 31, 0, Queued, (2026, 9)),
+        ep(211, 2, "La mémoire de l'eau", 23, 0, Queued, (2026, 9)),
         ep(
             301,
             3,

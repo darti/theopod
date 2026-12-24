@@ -6,7 +6,7 @@ use core::ops::Bound;
 use redb::{ReadableDatabase, ReadableTable};
 
 /// Episodes of each show kept downloaded ahead of the listener.
-pub const AUTO_DOWNLOADS: u8 = 5;
+pub const AUTO_DOWNLOADS: u8 = 10;
 
 /// A `SHOW_INDEX` key without its show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

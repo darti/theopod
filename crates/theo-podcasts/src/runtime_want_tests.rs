@@ -1,5 +1,5 @@
 //! `Want` puts an episode the listener asked for next in line (t-463).
-use super::jobs_tests::{Owner, mark_read, newest, next, pass, setup};
+use super::jobs_tests::{Owner, W, mark_read, newest, next, pass, setup};
 use super::*;
 use futures::executor::block_on;
 use std::vec::Vec;
@@ -70,11 +70,11 @@ pub(super) async fn keep_partial(owner: &mut Owner, id: EpisodeId) {
 #[test]
 fn want_moves_an_old_episode_ahead_of_the_window() {
     block_on(async {
-        let (s, mut owner) = setup(&[8]);
+        let (s, mut owner) = setup(&[W as u64 + 3]);
         let ids = &s.episodes[0];
         assert!(matches!(want(&mut owner, ids[0]).await, Reply::Done));
         let mut offered = Vec::from([ids[0]]);
-        offered.extend(newest(ids, 5));
+        offered.extend(newest(ids, W));
         assert_eq!(pass(&mut owner).await, offered);
     });
 }

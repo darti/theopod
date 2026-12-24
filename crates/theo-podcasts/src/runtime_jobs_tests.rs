@@ -9,6 +9,9 @@ use std::{format, vec::Vec};
 
 pub(super) type Owner = Runtime<HostMedia>;
 
+/// A show's download window, [`AUTO_DOWNLOADS`] episodes.
+pub(super) const W: usize = AUTO_DOWNLOADS as usize;
+
 fn feed(n: u64) -> std::string::String {
     format!("https://rss-rf.aerion.me/rss/00000000-0000-0000-0000-{n:012}")
 }
@@ -122,28 +125,28 @@ pub(super) fn newest(ids: &[EpisodeId], n: usize) -> Vec<EpisodeId> {
 
 // Regression (t-463): a show's whole feed was downloaded.
 #[test]
-fn next_job_offers_only_five_newest_unread_per_show() {
+fn next_job_offers_only_window_newest_unread_per_show() {
     block_on(async {
-        let (s, mut owner) = setup(&[8]);
-        assert_eq!(pass(&mut owner).await, newest(&s.episodes[0], 5));
+        let (s, mut owner) = setup(&[W as u64 + 3]);
+        assert_eq!(pass(&mut owner).await, newest(&s.episodes[0], W));
     });
 }
 
 #[test]
 fn next_job_refills_window_after_mark_read() {
     block_on(async {
-        let (s, mut owner) = setup(&[8]);
+        let (s, mut owner) = setup(&[W as u64 + 3]);
         let ids = &s.episodes[0];
         pass(&mut owner).await;
-        mark_read(&mut owner, ids[7]).await;
-        assert_eq!(pass(&mut owner).await, newest(&ids[..7], 5));
+        mark_read(&mut owner, ids[W + 2]).await;
+        assert_eq!(pass(&mut owner).await, newest(&ids[..W + 2], W));
     });
 }
 
 #[test]
 fn next_job_mark_read_mid_pass_skips_nothing() {
     block_on(async {
-        let (s, mut owner) = setup(&[8]);
+        let (s, mut owner) = setup(&[W as u64 + 3]);
         let (first, after, _) = next(&mut owner, None).await;
         let (second, mut after2, _) = next(&mut owner, after).await;
         mark_read(&mut owner, first.unwrap()).await;
@@ -156,14 +159,14 @@ fn next_job_mark_read_mid_pass_skips_nothing() {
             }
             after2 = a;
         }
-        assert_eq!(offered, newest(&s.episodes[0], 5));
+        assert_eq!(offered, newest(&s.episodes[0], W));
     });
 }
 
 #[test]
 fn next_job_new_episode_mid_pass_repeats_nothing() {
     block_on(async {
-        let (s, mut owner) = setup(&[8]);
+        let (s, mut owner) = setup(&[W as u64 + 3]);
         let (first, mut after, _) = next(&mut owner, None).await;
         let mut scratch = [0; MAX_RECORD_BYTES];
         add(
@@ -186,16 +189,16 @@ fn next_job_new_episode_mid_pass_repeats_nothing() {
         unique.sort_by_key(|id| id.0);
         unique.dedup();
         assert_eq!(unique.len(), offered.len(), "{offered:?}");
-        assert_eq!(offered, newest(&s.episodes[0], 5));
+        assert_eq!(offered, newest(&s.episodes[0], W));
     });
 }
 
 #[test]
 fn next_job_walks_every_show() {
     block_on(async {
-        let (s, mut owner) = setup(&[2, 6]);
-        let mut want = newest(&s.episodes[0], 5);
-        want.extend(newest(&s.episodes[1], 5));
+        let (s, mut owner) = setup(&[2, W as u64 + 1]);
+        let mut want = newest(&s.episodes[0], W);
+        want.extend(newest(&s.episodes[1], W));
         assert_eq!(pass(&mut owner).await, want);
     });
 }
@@ -203,39 +206,39 @@ fn next_job_walks_every_show() {
 #[test]
 fn next_job_counts_downloaded_in_window() {
     block_on(async {
-        let (s, mut owner) = setup(&[8]);
+        let (s, mut owner) = setup(&[W as u64 + 3]);
         let ids = &s.episodes[0];
         let mut scratch = [0; MAX_RECORD_BYTES];
         for state in [AudioState::Downloading, AudioState::Available] {
             owner
                 .catalogue
-                .transition_audio(ids[7], state, &mut scratch)
+                .transition_audio(ids[W + 2], state, &mut scratch)
                 .unwrap();
         }
-        assert_eq!(pass(&mut owner).await, newest(&ids[..7], 4));
+        assert_eq!(pass(&mut owner).await, newest(&ids[..W + 2], W - 1));
     });
 }
 
 #[test]
 fn next_job_failed_episode_does_not_block() {
     block_on(async {
-        let (s, mut owner) = setup(&[6, 1]);
+        let (s, mut owner) = setup(&[W as u64 + 1, 1]);
         // Nothing is downloaded: every offered episode "fails" and stays
         // queued, yet the pass goes on and the next pass offers it again.
-        let mut want = newest(&s.episodes[0], 5);
-        want.extend(newest(&s.episodes[1], 5));
+        let mut want = newest(&s.episodes[0], W);
+        want.extend(newest(&s.episodes[1], W));
         assert_eq!(pass(&mut owner).await, want);
         assert_eq!(pass(&mut owner).await, want);
     });
 }
 
 #[test]
-fn next_job_all_five_fail_moves_to_next_show() {
+fn next_job_whole_window_fails_moves_to_next_show() {
     block_on(async {
-        let (s, mut owner) = setup(&[7, 3]);
+        let (s, mut owner) = setup(&[W as u64 + 2, 3]);
         let offered = pass(&mut owner).await;
-        assert_eq!(&offered[..5], newest(&s.episodes[0], 5));
-        assert_eq!(&offered[5..], newest(&s.episodes[1], 5));
+        assert_eq!(&offered[..W], newest(&s.episodes[0], W));
+        assert_eq!(&offered[W..], newest(&s.episodes[1], W));
     });
 }
 

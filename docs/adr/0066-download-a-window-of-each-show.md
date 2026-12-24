@@ -15,12 +15,14 @@ would play.
 
 ## Decision
 
-- **A window of `AUTO_DOWNLOADS` (5) per show.** `NextJob` walks each
+- **A window of `AUTO_DOWNLOADS` (10) per show.** `NextJob` walks each
   show's unread episodes newest first, through `SHOW_INDEX` keys only
-  (`Catalogue::unread_below`), and offers the queued ones among the five
+  (`Catalogue::unread_below`), and offers the queued ones among the ten
   newest unread; downloaded and downloading ones fill window slots too.
   Marking an episode read frees its slot: the next pass offers the next
-  older one.
+  older one. The window was 5 until 2026-12-24, then 10 at the user's
+  request: at some 70 MB an episode, 700 MB a show, well within the
+  board's 64 GB card.
 - **A key cursor.** `JobCursor` holds the show and the last `ShowKey`
   walked, never a rank: an episode read or added during a pass neither
   skips nor repeats one. A walk visits at most `MAX_VISITED` keys per reply

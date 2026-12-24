@@ -1,7 +1,8 @@
 //! esp-radio's reports in `theo_wifi::radio` terms, and its station config.
 use esp_radio::wifi::{
-    AuthenticationMethod, AuthenticationMethodConfig, DisconnectReason, ap::AccessPointInfo,
-    sta::StationConfig,
+    AuthenticationMethod, AuthenticationMethodConfig, DisconnectReason,
+    ap::AccessPointInfo,
+    sta::{ScanMethod, StationConfig},
 };
 use theo_wifi::{
     Event, Failure, Passphrase, Security, Ssid,
@@ -105,6 +106,11 @@ pub(super) fn station(
     Some(
         StationConfig::default()
             .with_ssid(ssid.as_str().try_into().ok()?)
-            .with_authentication(authentication),
+            .with_authentication(authentication)
+            // A fast scan joins the first access point of the network found,
+            // in channel order: a mesh's weakest one timed out at -82 dBm
+            // with -60 dBm in range. All channels let the driver sort by
+            // signal (t-496).
+            .with_scan_method(ScanMethod::AllChannels),
     )
 }

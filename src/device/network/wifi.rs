@@ -174,6 +174,8 @@ struct Radio<'a, 'c> {
     time: Option<bool>,
     /// Ticket of the last request handed to the session.
     handled: u32,
+    /// The radio was stopped ([`Radio::stop`]): only a reinit starts it.
+    stopped: bool,
 }
 
 /// Appends `actions` to `pending`, coalescing `StartScan`, `Save`,
@@ -229,6 +231,7 @@ pub(super) async fn serve(
         busy: false,
         time: None,
         handled: 0,
+        stopped: false,
     };
     // Switched off before this start: the driver, started by its init,
     // stops before any scan (t-493).
@@ -450,7 +453,14 @@ impl Radio<'_, '_> {
             Action::RestartRadio => {
                 let _cut = job::abort_job().await;
                 self.leave().await;
-                self.reinit();
+                if self.stopped {
+                    self.reinit();
+                } else {
+                    // The reinit of a running radio panicked the SD core
+                    // in the radio's timer task, the SD card lost until
+                    // reboot (t-497): a deaf radio waits for the reboot.
+                    log::warn!("wifi: radio restart skipped (t-497)");
+                }
             }
             Action::StopRadio => {
                 let _cut = job::abort_job().await;
@@ -507,6 +517,8 @@ impl Radio<'_, '_> {
         // The hardware RNG draws on the radio's noise: no TLS until it is
         // back. Nothing asks for any, the link being down.
         RF_READY.store(false, Ordering::Release);
+        // Even a failed stop asks for the reinit, which recovers it.
+        self.stopped = true;
         match self.controller.stop() {
             Ok(()) => log::info!("wifi: radio stopped"),
             Err(error) => log::warn!("wifi: radio not stopped: {error:?}"),
@@ -523,6 +535,7 @@ impl Radio<'_, '_> {
         match self.controller.reinit(&super::controller_config()) {
             Ok(()) => {
                 RF_READY.store(true, Ordering::Release);
+                self.stopped = false;
                 log::warn!("wifi: radio reinitialized");
             }
             Err(error) => log::warn!("wifi: radio not reinitialized: {error:?}"),

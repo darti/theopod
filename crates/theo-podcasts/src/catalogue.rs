@@ -2,11 +2,10 @@
 use crate::tables::*;
 use core::{borrow::Borrow, ops::Bound};
 use redb::{
-    Database, Key, ReadTransaction, ReadableDatabase, ReadableTable, StorageBackend,
-    TableDefinition, WriteTransaction,
+    Database, Key, ReadTransaction, ReadableDatabase, ReadableTable, TableDefinition,
+    WriteTransaction,
 };
 use sha2::{Digest, Sha256};
-use theo_storage::{redb_backend::RegionBackend, sector::SectorIo};
 
 pub const MAX_RECORD_BYTES: usize = 4096;
 pub const MAX_SCAN_RECORDS: usize = 16;
@@ -167,6 +166,8 @@ pub struct Catalogue {
     limit: u64,
     /// Every episode is in the show index (ADR-0041).
     shows_indexed: bool,
+    /// What the open did (t-498).
+    opened: Opened,
 }
 
 /// Reads see the last committed state, or a batch's held writes.
@@ -224,87 +225,6 @@ pub(crate) fn number<'k, K: Key + 'static>(
 }
 
 impl Catalogue {
-    /// Open the catalogue; create its tables if the database has none.
-    ///
-    /// Only an explicitly provisioned region holds a database without
-    /// tables (`RegionBackend` refuses a missing length record), so this
-    /// never formats user data. A database with tables is only validated:
-    /// a missing table or another schema is refused: no catalogue table is
-    /// created or rewritten (redb still writes its own header and allocator
-    /// state).
-    ///
-    /// A fresh region (provisioned, catalogue not yet created) whose redb
-    /// file lacks its magic is a creation cut short: it is reset to empty
-    /// and created again. The fresh flag is cleared once the tables are
-    /// durable, so a region that may hold data is never reset (ADR-0015).
-    pub fn open<D: SectorIo + 'static>(backend: RegionBackend<D>) -> Result<Self, Error> {
-        backend.reset_unfinished_creation().map_err(db_error)?;
-        let fresh_flag = backend.fresh_flag();
-        let catalogue = Self::open_database(backend)?;
-        if let Some(flag) = fresh_flag {
-            flag.clear().map_err(db_error)?;
-        }
-        Ok(catalogue)
-    }
-
-    fn open_database(backend: impl StorageBackend) -> Result<Self, Error> {
-        let db = Database::builder()
-            .set_cache_size(CACHE_BYTES)
-            .create_with_backend(backend)
-            .map_err(open_error)?;
-        let mut catalogue = Self {
-            tx: None,
-            db,
-            next: 0,
-            enabled: true,
-            batch: false,
-            commits: 0,
-            limit: MAX_EPISODES,
-            shows_indexed: false,
-        };
-        let fresh = {
-            let tx = catalogue.db.begin_read().map_err(db_error)?;
-            tx.list_tables().map_err(db_error)?.next().is_none()
-        };
-        if fresh {
-            catalogue.create_tables()?;
-        }
-        catalogue.validate()?;
-        Ok(catalogue)
-    }
-
-    fn create_tables(&mut self) -> Result<(), Error> {
-        let mut tx = self.db.begin_write().map_err(db_error)?;
-        tx.set_quick_repair(true);
-        tx.open_table(EPISODES).map_err(db_error)?;
-        tx.open_table(EPISODE_IDENTITY).map_err(db_error)?;
-        tx.open_table(AUDIO).map_err(db_error)?;
-        tx.open_table(SUBSCRIPTIONS).map_err(db_error)?;
-        tx.open_table(SHOWS).map_err(db_error)?;
-        tx.open_table(SYNC).map_err(db_error)?;
-        tx.open_table(UNIT_PAGES).map_err(db_error)?;
-        tx.open_table(UNIT_EXTENTS).map_err(db_error)?;
-        tx.open_table(EVICTABLE).map_err(db_error)?;
-        tx.open_table(PRUNABLE).map_err(db_error)?;
-        tx.open_table(SUBSCRIPTION_EPISODES).map_err(db_error)?;
-        tx.open_table(SUBSCRIPTION_SIZES).map_err(db_error)?;
-        tx.open_table(SHOW_INDEX).map_err(db_error)?;
-        tx.open_table(SHOW_UNPLAYED).map_err(db_error)?;
-        {
-            let mut counters = tx.open_table(COUNTERS).map_err(db_error)?;
-            for (key, value) in [
-                (SCHEMA_KEY, SCHEMA),
-                (NEXT_EPISODE, 1),
-                (NEXT_SUBSCRIPTION, 1),
-                (UNITS_USED, 0),
-                (SHOW_INDEXED, shows::INDEXED),
-            ] {
-                counters.insert(key, value).map_err(db_error)?;
-            }
-        }
-        tx.commit().map_err(db_error)
-    }
-
     /// Schema check. Never formats; the only migration gives a schema 4 or 5
     /// catalogue an empty show index for the backfill (ADR-0041, ADR-0042).
     fn validate(&mut self) -> Result<(), Error> {
@@ -952,6 +872,9 @@ use codec::{decode, encode};
 mod covers;
 #[path = "catalogue_erase.rs"]
 mod erase;
+#[path = "catalogue_open.rs"]
+mod open;
+pub use open::Opened;
 #[path = "catalogue_index.rs"]
 mod index;
 #[cfg(test)]

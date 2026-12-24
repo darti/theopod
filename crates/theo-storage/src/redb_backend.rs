@@ -140,6 +140,16 @@ impl<D: SectorIo> RegionBackend<D> {
         })
     }
 
+    /// The current length record, for the boot log (t-498).
+    pub fn record(&self) -> LengthRecord {
+        let inner = self.inner.borrow();
+        LengthRecord {
+            generation: inner.generation,
+            len: inner.len,
+            fresh: inner.fresh,
+        }
+    }
+
     /// Whether the region is fresh: provisioned, catalogue not yet created.
     pub fn is_fresh(&self) -> bool {
         self.inner.borrow().fresh
@@ -191,8 +201,8 @@ impl<D: SectorIo> FreshFlag<D> {
 fn current(
     copies: &[[u8; SECTOR_SIZE]; LENGTH_SECTORS as usize],
     capacity: u64,
-) -> Option<(u32, Record)> {
-    let mut best: Option<(u32, Record)> = None;
+) -> Option<(u32, LengthRecord)> {
+    let mut best: Option<(u32, LengthRecord)> = None;
     for (index, sector) in (0..).zip(copies) {
         let Some(copy) = decode(sector).filter(|copy| copy.len <= capacity) else {
             continue;
@@ -257,10 +267,13 @@ pub fn region_has_database(
 
 /// One decoded copy of the length record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Record {
-    generation: u64,
-    len: u64,
-    fresh: bool,
+pub struct LengthRecord {
+    /// Bumped by every write of the record.
+    pub generation: u64,
+    /// Length of the redb file, in bytes.
+    pub len: u64,
+    /// Provisioned, catalogue not yet created.
+    pub fresh: bool,
 }
 
 /// Layout: magic (8: `THEORDB1`, or `THEORDBF` while fresh), generation
@@ -275,7 +288,7 @@ fn record(generation: u64, len: u64, fresh: bool) -> [u8; SECTOR_SIZE] {
     sector[24..28].copy_from_slice(&crc.to_le_bytes());
     sector
 }
-fn decode(sector: &[u8; SECTOR_SIZE]) -> Option<Record> {
+fn decode(sector: &[u8; SECTOR_SIZE]) -> Option<LengthRecord> {
     let crc = u32::from_le_bytes(sector[24..28].try_into().ok()?);
     let fresh = match &sector[..8] {
         magic if magic == MAGIC => false,
@@ -285,7 +298,7 @@ fn decode(sector: &[u8; SECTOR_SIZE]) -> Option<Record> {
     if crc != crc32(&sector[..24]) {
         return None;
     }
-    Some(Record {
+    Some(LengthRecord {
         generation: u64::from_le_bytes(sector[8..16].try_into().ok()?),
         len: u64::from_le_bytes(sector[16..24].try_into().ok()?),
         fresh,

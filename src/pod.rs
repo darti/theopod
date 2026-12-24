@@ -555,7 +555,10 @@ fn list(pod: &Pod<'_>, state: &mut State, models: &Models) {
         state.listed = Some(listed);
         pod.set_storage_ready(library::storage_ready());
         // Converted outside any lock: `read` only clones the pointer.
-        if let Some(snapshot) = library::read() {
+        let snapshot = library::read();
+        // Loading screen, not "No shows", until the first listing (t-498).
+        pod.set_shows_listed(snapshot.is_some());
+        if let Some(snapshot) = snapshot {
             fill(state, models, &snapshot);
             pod.set_unplayed_total(int(unplayed_total(&snapshot.library.shows)));
         }

@@ -454,3 +454,23 @@ fn region_has_database_only_with_a_non_empty_file_with_magic() {
     assert!(region_has_database(&head(&disk), SECTORS));
     assert!(!region_has_database(&head(&disk), LENGTH_SECTORS));
 }
+
+#[test]
+fn record_reports_the_current_length_copy() {
+    // Regression (t-498): a catalogue recreated without a reset left no
+    // trace; the boot now logs the length record it opens.
+    let disk = formatted();
+    let fresh = LengthRecord {
+        generation: 1,
+        len: 0,
+        fresh: true,
+    };
+    assert_eq!(backend(&disk).record(), fresh);
+    backend(&disk).set_len(512).unwrap();
+    let grown = LengthRecord {
+        generation: 2,
+        len: 512,
+        ..fresh
+    };
+    assert_eq!(backend(&disk).record(), grown);
+}

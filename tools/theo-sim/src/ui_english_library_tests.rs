@@ -124,6 +124,34 @@ fn english_library_full_screens_in_both_orientations(size: PhysicalSize) {
 }
 sizes!(english_library_full_screens_in_both_orientations);
 
+fn library_shows_loading_until_the_first_listing(size: PhysicalSize) {
+    // Regression (t-498): before the library was listed once, the pod said
+    // "No shows" for minutes over a catalogue still loading.
+    let ui = Ui::speaking(Language::En, size);
+    let copy = ui.window.global::<LibraryCopy>();
+    ui.shows.clear();
+    ui.pod().set_shows_listed(false);
+    ui.settle();
+
+    assert_that!(ui.count("Loading")).is_equal_to(1);
+    assert_that!(ui.count("NoShow")).is_equal_to(0);
+    assert_that!(copy.get_loading_title().as_str()).is_equal_to("Loading shows…");
+    assert_that!(copy.get_loading_body().as_str()).is_equal_to("This can take a minute.");
+    ui.pod().set_storage_ready(false);
+    ui.settle();
+    assert_that!(ui.count("NoCard")).is_equal_to(1);
+    assert_that!(ui.count("Loading")).is_equal_to(0);
+    ui.pod().set_storage_ready(true);
+    ui.pod().set_shows_listed(true);
+    ui.settle();
+    assert_that!(ui.count("NoShow")).is_equal_to(1);
+    assert_that!(ui.count("Loading")).is_equal_to(0);
+    ui.set_language(Language::Fr);
+    assert_that!(copy.get_loading_title().as_str()).is_equal_to("Chargement des émissions…");
+    assert_that!(copy.get_loading_body().as_str()).is_equal_to("Ça peut prendre une minute.");
+}
+sizes!(library_shows_loading_until_the_first_listing);
+
 #[test]
 fn english_period_names() {
     let ui = Ui::speaking(Language::En, PORTRAIT);

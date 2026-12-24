@@ -198,6 +198,9 @@ export struct WakeEpisode {
 export global Pod {
     // Defaults until the host's first push: no full screen, no banner (t-244).
     in property <bool> storage-ready: true;
+    // False until the library was listed once: a loading screen, not
+    // "No shows" (t-498).
+    in property <bool> shows-listed: true;
     in property <[Show]> shows;
     in property <int> unplayed-total;
     in property <int> selected-show: -1;

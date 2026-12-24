@@ -30,6 +30,10 @@ export global LibraryCopy {
     out property <string> no-show-body: Tr.pick(
         "Ajoute une émission dans Paramètres › Ajouter une émission.",
         "Add a show in Settings › Add a show.");
+    out property <string> loading-title: Tr.pick("Chargement des émissions…", "Loading shows…");
+    out property <string> loading-body: Tr.pick(
+        "Ça peut prendre une minute.",
+        "This can take a minute.");
 }
 
 // Vertical list of fixed-pitch rows in a Flickable, with the 4 px galet
@@ -152,7 +156,16 @@ component NoShow inherits EmptyState {
     body: LibraryCopy.no-show-body;
 }
 
-// The full screen that takes the list's place: no card wins over no show.
+// Until the library's first listing (t-498): not yet "no show".
+component Loading inherits EmptyState {
+    icon: Icons.headphones-48;
+    accent: Theme.galet;
+    title: LibraryCopy.loading-title;
+    body: LibraryCopy.loading-body;
+}
+
+// The full screen that takes the list's place: no card wins over loading,
+// loading over no show.
 component Empty inherits Rectangle {
     in property <bool> wide;
     if !Pod.storage-ready: NoCard {
@@ -160,7 +173,12 @@ component Empty inherits Rectangle {
         height: 100%;
         wide: root.wide;
     }
-    if Pod.storage-ready: NoShow {
+    if Pod.storage-ready && !Pod.shows-listed: Loading {
+        width: 100%;
+        height: 100%;
+        wide: root.wide;
+    }
+    if Pod.storage-ready && Pod.shows-listed: NoShow {
         width: 100%;
         height: 100%;
         wide: root.wide;
@@ -176,7 +194,7 @@ export component Library inherits Rectangle {
     callback back();
 
     property <bool> playing: Pod.playback != PlaybackState.stopped;
-    property <bool> empty: !Pod.storage-ready || Pod.shows.length == 0;
+    property <bool> empty: !Pod.storage-ready || !Pod.shows-listed || Pod.shows.length == 0;
     // The ring shows what BOOT will do: the mini-player gone (playback
     // stopped) falls back to the first row, a row past a shrunk list to the
     // last one.

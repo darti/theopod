@@ -256,8 +256,27 @@ fn open_catalogue(db: RegionIo<CardIo>, layout: CardLayout) -> Option<Catalogue>
             return None;
         }
     };
+    // Regression (t-498): a catalogue recreated without a factory reset left
+    // no trace; log the record it opens and what the open did.
+    let record = backend.record();
+    log::info!(
+        "podcasts: database record gen {} len {} fresh {}",
+        record.generation,
+        record.len,
+        record.fresh
+    );
     match Catalogue::open(backend) {
-        Ok(catalogue) => Some(catalogue),
+        Ok(catalogue) => {
+            let opened = catalogue.opened();
+            if opened.created || opened.reset_creation {
+                log::warn!(
+                    "podcasts: new empty catalogue (created {}, unfinished creation reset {})",
+                    opened.created,
+                    opened.reset_creation
+                );
+            }
+            Some(catalogue)
+        }
         Err(CatalogueError::Corrupt) => {
             log::warn!("podcasts offline: catalogue open failed: {CORRUPT_HINT}");
             None

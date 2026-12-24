@@ -238,3 +238,29 @@ fn reformatted_region_opens_without_shows_or_episodes() {
         show
     );
 }
+
+#[test]
+fn opened_reports_creation_on_the_first_open_only() {
+    // Regression (t-498): a catalogue recreated without a reset left no
+    // trace; the boot now logs that the tables were created.
+    let image = Image::new();
+    let created = Opened {
+        created: true,
+        reset_creation: false,
+    };
+    assert_eq!(image.create().opened(), created);
+    assert_eq!(image.reopen().opened(), Opened::default());
+}
+
+#[test]
+fn opened_reports_an_unfinished_creation_reset() {
+    // Regression (t-498): the reset of a creation cut short is logged too.
+    let image = Image::new();
+    damage_header(&image);
+    let cat = Catalogue::open(image.backend()).unwrap();
+    let expected = Opened {
+        created: true,
+        reset_creation: true,
+    };
+    assert_eq!(cat.opened(), expected);
+}

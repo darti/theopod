@@ -339,7 +339,16 @@ export component Wifi inherits Rectangle {
                     }
                 }
 
-                // « Réseaux à proximité », or « Recherche… », and ⟳.
+                // « Réseaux à proximité », or « Recherche… », and ⟳. The whole
+                // row rescans like ⟳ (t-494); ⟳, above it, takes its own taps.
+                heading-tap := TouchArea {
+                    x: Theme.list-margin + Theme.s2;
+                    y: root.heading-y;
+                    width: parent.width - 2 * Theme.list-margin - Theme.s2;
+                    height: Theme.touch-min;
+                    enabled: !Pod.wifi-scanning && !root.requested;
+                    clicked => { Pod.wifi-scan(); }
+                }
                 HorizontalLayout {
                     x: Theme.list-margin + Theme.s2;
                     y: root.heading-y;

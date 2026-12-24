@@ -89,3 +89,27 @@ fn wifi_off_shows_no_offline_banner() {
 
     assert_that!(air.ui.banner()).is_none();
 }
+
+// Regression (t-494): the « Réseaux à proximité » heading looked like a
+// rescan target but only the ⟳ button scanned; a tap on the heading did
+// nothing and the list stayed empty.
+#[test]
+fn wifi_heading_tap_rescans_and_is_ignored_while_scanning() {
+    let air = Air::new(Scenario::Normal);
+    air.open();
+    // The scan of `open` runs: the heading is not a target meanwhile.
+    air.ui.tap_id("Wifi::heading-tap", 0);
+    air.sync();
+    assert_that!(air.ui.calls()).is_equal_to(calls(&["wifi-scan"]));
+
+    // Idle again: a tap on the heading rescans.
+    air.run(SCAN_SECONDS + 1);
+    air.ui.tap_id("Wifi::heading-tap", 0);
+    air.sync();
+    assert_that!(air.ui.calls()).is_equal_to(calls(&["wifi-scan", "wifi-scan"]));
+
+    // That scan is running: another tap is ignored.
+    air.ui.tap_id("Wifi::heading-tap", 0);
+    air.sync();
+    assert_that!(air.ui.calls()).is_equal_to(calls(&["wifi-scan", "wifi-scan"]));
+}
